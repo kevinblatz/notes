@@ -9,7 +9,7 @@ import { defaultJournalConfig } from '@shared/trades/defaults'
 import { QUICK_REENTRY_MIN } from '@shared/trades/query'
 import { addDays, momentOf } from '@shared/trades/time'
 import type { Book, Entry, EntryData, JournalConfig, Leg } from '@shared/trades/types'
-import { LIST_MAX, ownCuts, searchCuts, type Cut } from '../../src/renderer/src/q/findings/cuts'
+import { LIST_MAX, ownCuts, searchCuts, SHORT_SLEEP, type Cut } from '../../src/renderer/src/q/findings/cuts'
 import { emptyLedger, heldFrom, noted, readLedger, toTell, told, writeLedger, type Ledger } from '../../src/renderer/src/q/findings/ledger'
 import { bestWas, callsAt, faded, findingsOf, leader, one, onlySoFar, soFar, verdict, worstWas, type Finding, type Findings, type Level, type Side } from '../../src/renderer/src/q/findings/level'
 import { factsIn, tableOf, type DayOf, type Row, type Table } from '../../src/renderer/src/q/findings/table'
@@ -279,21 +279,28 @@ describe('the words, and what each level allows', () => {
       const f = (more: Partial<Finding>): Finding => ({ id: 'x', version: 1, level: 'holds', own: false, a: side(name), b: side('the rest'), apart: null, leads: null, why: null, side: null, lost: false, late: false, seen: null, newer: { a: side(name), b: side('the rest') }, ...more })
       return [verdict(f({ leads: 'a' })), verdict(f({ why: 'split', side: 'a' })), leader(f({ leads: 'a' })), faded(f({ level: 'faded', side: 'b' }))]
     }
-    const said: Record<string, string[]> = {
-      'after 10': ['After 10 works better.', 'Fewer wins after 10, but more money.', 'Your best is after 10.', 'I told you after 10 looked bad. The last 14 say no.'],
-      'your first 3': ['Your first 3 work better.', 'Fewer wins on your first 3, but more money.', 'Your best is your first 3.', 'I told you your first 3 looked bad. The last 14 say no.'],
-      'going back in within 15 minutes of a loss': ['Going back in within 15 minutes of a loss works better.', 'Fewer wins going back in within 15 minutes of a loss, but more money.', 'Your best is going back in within 15 minutes of a loss.', 'I told you going back in within 15 minutes of a loss looked bad. The last 14 say no.'],
-      '9 to 10': ['9 to 10 works better.', 'Fewer wins from 9 to 10, but more money.', 'Your best is 9 to 10.', 'I told you 9 to 10 looked bad. The last 14 say no.'],
-      'other hours': ['Other hours work better.', 'Fewer wins in other hours, but more money.', 'Your best is other hours.', 'I told you other hours looked bad. The last 14 say no.'],
-      Fridays: ['Fridays work better.', 'Fewer wins on Fridays, but more money.', 'Your best is Friday.', 'I told you Fridays looked bad. The last 14 say no.'],
-      'the first trade of the day': ['The first trade of the day works better.', 'Fewer wins on the first trade of the day, but more money.', 'Your best is the first trade of the day.', 'I told you the first trade of the day looked bad. The last 14 say no.'],
-      'later ones': ['Later ones work better.', 'Fewer wins on later ones, but more money.', 'Your best is later ones.', 'I told you later ones looked bad. The last 14 say no.'],
-      '5 hours of sleep or less': ['5 hours of sleep or less works better.', 'Fewer wins with 5 hours of sleep or less, but more money.', 'Your best is 5 hours of sleep or less.', 'I told you 5 hours of sleep or less looked bad. The last 14 say no.'],
-      'a plan before the open': ['A plan before the open works better.', 'Fewer wins with a plan before the open, but more money.', 'Your best is a plan before the open.', 'I told you a plan before the open looked bad. The last 14 say no.'],
-      Funded: ['Funded works better.', 'Fewer wins in Funded, but more money.', 'Your best is Funded.', 'I told you Funded looked bad. The last 14 say no.'],
-      'FVG + Liquidity sweep': ['FVG + Liquidity sweep works better.', 'Fewer wins with FVG + Liquidity sweep, but more money.', 'Your best is FVG + Liquidity sweep.', 'I told you FVG + Liquidity sweep looked bad. The last 14 say no.']
+    // Behind "fewer wins"; one thing or several; and the best one, when it is not called by its name.
+    const said: Record<string, [little: string, many: 'work' | 'works', best?: string]> = {
+      'after 10': ['', 'works'],
+      'your first 3': ['on ', 'work'],
+      'going back in within 15 minutes of a loss': ['', 'works'],
+      '9 to 10': ['from ', 'works'],
+      'other hours': ['in ', 'work'],
+      Fridays: ['on ', 'work', 'Friday'],
+      'the first trade of the day': ['on ', 'works'],
+      'later ones': ['on ', 'work'],
+      [`${SHORT_SLEEP} hours of sleep or less`]: ['with ', 'works'],
+      'a plan before the open': ['with ', 'works'],
+      Funded: ['in ', 'works'],
+      'FVG + Liquidity sweep': ['with ', 'works']
     }
-    for (const [name, sentences] of Object.entries(said)) expect(say(name)).toEqual(sentences)
+    for (const [name, [little, many, best = name]] of Object.entries(said))
+      expect(say(name)).toEqual([
+        `${name.charAt(0).toUpperCase()}${name.slice(1)} ${many} better.`,
+        `Fewer wins ${little}${name}, but more money.`,
+        `Your best is ${best}.`,
+        `I told you ${name} looked bad. The last 14 say no.`
+      ])
     const { journal, source } = journalOf(madeTrades(41, { days: 60 }).map((trade, i) => ({ ...trade, market: i % 5 ? 'MES' : i % 2 ? 'ES' : 'MNQ' })))
     const { rows, names } = tableOf(journal, source)
     const list = [...ownCuts({ max: 1, cutoff: 600, start: 510, losses: 2 }), ...searchCuts(rows, names)]

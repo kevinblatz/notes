@@ -11,6 +11,7 @@ import { sanitizeEntryData } from '@shared/trades/sanitize'
 import { addDays, momentOf } from '@shared/trades/time'
 import type { Book, DayKey, Entry, JournalConfig } from '@shared/trades/types'
 import type { Note, RichNode } from '@shared/types'
+import { SHORT_SLEEP } from '../../src/renderer/src/q/findings/cuts'
 import { faded, findingsOf, leader, type Finding, type Findings } from '../../src/renderer/src/q/findings/level'
 import { tableOf } from '../../src/renderer/src/q/findings/table'
 import { setState } from '../../src/renderer/src/state/store'
@@ -92,7 +93,7 @@ describe('his journal as the window has it', () => {
     has(tired, base, pages)
     const { list } = now.findingsNow()
     const sleep = list.find((item) => item.id === 'sleep:5')!
-    expect(sleep).toMatchObject({ leads: 'b', a: { name: '5 hours of sleep or less' } })
+    expect(sleep).toMatchObject({ leads: 'b', a: { name: `${SHORT_SLEEP} hours of sleep or less` } })
     expect(sleep.a.ids.length + sleep.b.ids.length).toBe(tired.filter((trade) => wrote.has(trade.day)).length)
     has(tired)
     expect(now.findingsNow().list.some((item) => item.id === 'sleep:5')).toBe(false)

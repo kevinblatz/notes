@@ -101,7 +101,7 @@ describe('Q patterns on individual journal fills', () => {
     expect(hold.line + hold.detail).not.toContain('$')
     expect(get('hold', [win(0, 20), win(1, 9)])).toBeUndefined()
     expect(get('hold', [win(0, 0.4), loss(2, 1)])!.line).toBe('Winners ran under a minute, losers 1 minute.')
-    expect(patternBrief(journal([win(0, 20)]), 'how long do I hold winners?')).toContain('trades that won and trades that lost')
+    expect(patternBrief(journal([win(0, 20)]), 'how long do my winners run?')).toContain('trades that won and trades that lost')
   })
   it('takes "too long" for a time and never for his longs, and what holds him back for no holding time', () => {
     const short = { cues: ['short', 'MES'], title: 'MES short' }
@@ -112,7 +112,7 @@ describe('Q patterns on individual journal fills', () => {
       row(3, -300, { outcome: 'loss', end: start + 5 * 60000, ...short })
     ]
     const asked = (text: string) => patternBrief(journal(rows), text)
-    for (const text of ['Do I sit on losers too long? How long do they run?', 'do I hold winners long enough', 'I hold trades so long', 'am I holding winners too short'])
+    for (const text of ['Do I sit on losers too long? How long do they run?', 'are my winners held long enough', 'I hold trades so long', 'my winners are held too short'])
       expect(asked(text)).toContain('All accounts · net\nTime in a trade · Winners ran 15 minutes, losers 4 minutes.')
     // The side is one when he says it.
     expect(asked('how long do I hold my longs')).toContain('All accounts · long · net\nTime in a trade · Winners ran 20 minutes, losers 6 minutes.')

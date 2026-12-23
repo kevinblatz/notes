@@ -111,7 +111,7 @@ export const LIST_MAX = 60
 const SETUPS = 12
 const PAIRS = 6
 /** Short sleep: this many hours or less. */
-const SHORT_SLEEP = 5
+export const SHORT_SLEEP = 5
 const WEEKDAYS = ['Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays']
 
 /** The most frequent first, ties by id, so the list never depends on the order the trades came in. */
