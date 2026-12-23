@@ -1,0 +1,340 @@
+/**
+ * The cloud folder both computers can see (docs/SYNC.md). It is somebody else's: every call into it
+ * is async and has a time limit, because opening a file that is "online-only" downloads it, and with
+ * the cloud off that fails or never comes back. A call that hangs keeps one of Node's four file
+ * threads although nobody waits for it any more, and with four of them gone nothing of the app could
+ * be saved. So two calls at most run at a time, and none is made while one is hanging.
+ */
+import { execFile } from 'node:child_process'
+import { createHash, randomBytes } from 'node:crypto'
+import { constants, createGunzip, createGzip, gunzip } from 'node:zlib'
+import { mkdir, open, readdir, readFile, rename, rm, stat } from 'node:fs/promises'
+import { basename, join } from 'node:path'
+import { StringDecoder } from 'node:string_decoder'
+import type { ItemKey } from '@shared/sync/types'
+
+export const ROOT = 'Trading Notes Sync'
+/** Raised when an older app could not read what is written; it then says "Update Trading Notes". */
+export const STATE_FORMAT = 1
+
+const SHORT_MS = 8_000
+/** A whole file may have to be downloaded first. */
+const LONG_MS = 60_000
+const AT_ONCE = 2
+const MOST_STATE_BYTES = 512 * 1024 * 1024
+
+const README = `Trading Notes keeps your computers the same through this folder. Please leave it as it is: the app writes and tidies everything in here by itself. To stop, open Trading Notes and choose gear, Sync computers, Stop syncing on this computer. Deleting this folder deletes none of your notes.\n`
+
+export class CloudAway extends Error {}
+export class TooSlow extends CloudAway {}
+
+const codeOf = (error: unknown): string => String((error as { code?: unknown } | null)?.code ?? '')
+export const isGone = (error: unknown): boolean => codeOf(error) === 'ENOENT'
+export const isFull = (error: unknown): boolean => ['ENOSPC', 'EDQUOT'].includes(codeOf(error))
+const isHeld = (error: unknown): boolean => ['EPERM', 'EACCES', 'EBUSY'].includes(codeOf(error))
+
+const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+
+/** One for the whole app: the threads are too. */
+let running = 0
+let hanging = 0
+const queue: Array<() => void> = []
+
+/** `work` with a time limit. What comes back after it is dropped. */
+export async function limited<T>(work: () => Promise<T>, ms = SHORT_MS): Promise<T> {
+  if (hanging > 0) throw new TooSlow('The folder still has not answered.')
+  while (running >= AT_ONCE) await new Promise<void>((resolve) => queue.push(resolve))
+  if (hanging > 0) {
+    queue.shift()?.()
+    throw new TooSlow('The folder still has not answered.')
+  }
+  running++
+  const call = work()
+  let late = false
+  let timer: NodeJS.Timeout | undefined
+  const over = (): void => {
+    running--
+    if (late) hanging--
+    queue.shift()?.()
+  }
+  call.then(over, over)
+  try {
+    return await Promise.race([
+      call,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          late = true
+          hanging++
+          // Whoever waits for a turn is told now.
+          for (const next of queue.splice(0)) next()
+          reject(new TooSlow('The folder did not answer in time.'))
+        }, ms)
+      })
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+const STATE = /^state-(\d{10})\.tnsync$/
+const COMPUTER = /^[a-z0-9]{8,40}$/
+/** macOS puts these in place of a file it has not downloaded, or has taken off the disk. */
+const PLACEHOLDER = /^\.(.+)\.icloud$/
+
+export const stateName = (counter: number): string => `state-${String(counter).padStart(10, '0')}.tnsync`
+
+/** The numbers of the whole-state files among these, the newest first; `away`: the ones that are only named here. */
+export function countersIn(names: readonly string[]): { here: number[]; away: number[] } {
+  const numbers = (list: string[]): number[] => list.flatMap((name) => (STATE.test(name) ? [Number(STATE.exec(name)![1])] : [])).sort((a, b) => b - a)
+  return { here: numbers([...names]), away: numbers(names.flatMap((name) => PLACEHOLDER.exec(name)?.[1] ?? [])) }
+}
+
+export class CloudFolder {
+  readonly root: string
+
+  /** `path`: the folder he chose, or the one of ours in it. */
+  constructor(private readonly path: string) {
+    this.root = basename(path) === ROOT ? path : join(path, ROOT)
+  }
+
+  /** His folder has to be there: a drive that is not connected is never made up. Ours is made in it. */
+  async prepare(): Promise<void> {
+    if (this.root !== this.path) await limited(() => stat(this.path))
+    for (const dir of [this.root, this.at('computers'), this.at('pictures')]) await limited(() => mkdir(dir).catch((error) => (codeOf(error) === 'EEXIST' ? undefined : Promise.reject(error))))
+    const names = await this.list()
+    if (!names.includes('Read me.txt')) await this.write('', 'Read me.txt', Buffer.from(README))
+  }
+
+  at(...parts: string[]): string {
+    return join(this.root, ...parts)
+  }
+
+  /** The names in a folder of ours; none when it is not there. */
+  async list(...parts: string[]): Promise<string[]> {
+    try {
+      return await limited(() => readdir(this.at(...parts)))
+    } catch (error) {
+      if (isGone(error)) return []
+      throw error
+    }
+  }
+
+  async computers(): Promise<string[]> {
+    return (await this.list('computers')).filter((name) => COMPUTER.test(name))
+  }
+
+  /** Size and time: whether a file is still what it was. Null when it is not there. */
+  async stampOf(...parts: string[]): Promise<{ size: number; stamp: string } | null> {
+    try {
+      const { size, mtimeMs } = await limited(() => stat(this.at(...parts)))
+      return { size, stamp: `${size}.${mtimeMs}` }
+    } catch (error) {
+      if (isGone(error)) return null
+      throw error
+    }
+  }
+
+  async read(...parts: string[]): Promise<Buffer> {
+    const stop = new AbortController()
+    try {
+      return await limited(() => readFile(this.at(...parts), { signal: stop.signal }), LONG_MS)
+    } catch (error) {
+      stop.abort()
+      throw error
+    }
+  }
+
+  /** The first bytes of a file. */
+  async readStart(bytes: number, ...parts: string[]): Promise<Buffer> {
+    return limited(async () => {
+      const file = await open(this.at(...parts), 'r')
+      try {
+        const { buffer, bytesRead } = await file.read(Buffer.alloc(bytes), 0, bytes, 0)
+        return buffer.subarray(0, bytesRead)
+      } finally {
+        await file.close()
+      }
+    }, LONG_MS)
+  }
+
+  /** Beside its place first, then renamed: nobody ever sees half a file under its real name. OneDrive leaves `.tmp` files alone. */
+  async write(dir: string, name: string, bytes: Uint8Array): Promise<void> {
+    if (dir !== '') await limited(() => mkdir(this.at(dir), { recursive: false }).catch((error) => (codeOf(error) === 'EEXIST' ? undefined : Promise.reject(error))))
+    const temp = this.at(dir, `${name}.${randomBytes(4).toString('hex')}.tmp`)
+    try {
+      await limited(async () => {
+        const file = await open(temp, 'wx')
+        try {
+          await file.writeFile(bytes)
+          await file.sync()
+        } finally {
+          await file.close()
+        }
+      }, LONG_MS)
+      for (let attempt = 0; ; attempt++) {
+        try {
+          await limited(() => rename(temp, this.at(dir, name)))
+          return
+        } catch (error) {
+          if (attempt >= 10 || !isHeld(error)) throw error
+          await wait(100)
+        }
+      }
+    } catch (error) {
+      if (!(error instanceof TooSlow)) await limited(() => rm(temp, { force: true })).catch(() => undefined)
+      throw error
+    }
+  }
+
+  async remove(...parts: string[]): Promise<void> {
+    await limited(() => rm(this.at(...parts), { force: true })).catch(() => undefined)
+  }
+
+  /** iCloud has it and this Mac does not: ask for it. It comes when it comes. */
+  fetch(...parts: string[]): void {
+    if (process.platform !== 'darwin') return
+    execFile('/usr/bin/brctl', ['download', this.at(...parts)], { timeout: SHORT_MS }, () => undefined)
+  }
+}
+
+// ------------------------------------------------------------------ a whole state
+
+/** The first line of a state. */
+export interface StateHead {
+  format: number
+  computer: string
+  counter: number
+  /** "PC" or "Mac". */
+  name: string
+  app: string
+  at: number
+  /** Of each other computer, the newest state that was taken in whole. */
+  took: Record<string, number>
+  /** Names this computer had before (a copied or restored profile gets a new one), and until when. */
+  was: Array<{ id: string; at: number }>
+}
+
+/** One item of it: its mark, and its value and base as text, read only when they are needed. */
+export interface StateItem {
+  key: ItemKey
+  v: string
+  h: string
+  at: number
+  seen: string[]
+  gone: boolean
+  binned: boolean
+  base: { v: string; h: string; at: number } | null
+  value: string | null
+  baseValue: string | null
+}
+
+export type ReadState = { is: 'whole'; head: StateHead; pictures: string[]; items: StateItem[] } | { is: 'newer' } | { is: 'damaged' }
+
+/** Text goes in here and comes out pressed, on another thread. */
+export async function packState(head: StateHead, pictures: readonly string[], items: AsyncIterable<StateItem>): Promise<Buffer> {
+  const zip = createGzip({ level: 6 })
+  const out: Buffer[] = []
+  zip.on('data', (chunk: Buffer) => out.push(chunk))
+  const done = new Promise<void>((resolve, reject) => zip.once('end', resolve).once('error', reject))
+  done.catch(() => undefined)
+  const hash = createHash('sha256')
+  let lines = 0
+  let text = ''
+  const put = async (line: string, last = false): Promise<void> => {
+    text += `${line}\n`
+    lines++
+    if (!last && text.length < 128 * 1024) return
+    const bytes = Buffer.from(text)
+    text = ''
+    hash.update(bytes)
+    if (!zip.write(bytes)) await new Promise<void>((resolve) => zip.once('drain', resolve))
+  }
+  await put(JSON.stringify(head))
+  await put(JSON.stringify(pictures))
+  for await (const { value, baseValue, ...mark } of items) await put(`${JSON.stringify(mark)}\t${value ?? ''}\t${baseValue ?? ''}`)
+  await put('end', true)
+  zip.end(JSON.stringify({ lines, sha256: hash.digest('hex') }))
+  await done
+  return Buffer.concat(out)
+}
+
+const KEY = /^(?:note|entry|config|board|pins|page|candles)\/[^\t\n]{1,200}$/
+const VERSION = /^[A-Za-z0-9]{1,40}\.\d{1,15}$/
+const isText = (value: unknown): value is string => typeof value === 'string'
+const isTime = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 8.64e15
+
+function readHead(line: string): StateHead | null {
+  const head = JSON.parse(line) as Partial<StateHead> | null
+  if (typeof head !== 'object' || head === null || !Number.isInteger(head.format) || !isText(head.computer) || !Number.isInteger(head.counter)) return null
+  return {
+    format: head.format!, computer: head.computer, counter: head.counter!, name: head.name === 'Mac' ? 'Mac' : 'PC', app: String(head.app ?? ''), at: isTime(head.at) ? head.at : 0,
+    took: typeof head.took === 'object' && head.took !== null ? head.took : {}, was: Array.isArray(head.was) ? head.was.filter((one) => isText(one?.id) && isTime(one.at)) : []
+  }
+}
+
+function readItem(line: string): StateItem | null {
+  const [mark, value, baseValue] = line.split('\t')
+  const item = JSON.parse(mark!) as StateItem
+  if (value === undefined || baseValue === undefined || !isText(item.key) || !KEY.test(item.key) || !VERSION.test(item.v) || !isText(item.h) || !isTime(item.at) || !Array.isArray(item.seen)) return null
+  const base = item.base && VERSION.test(item.base.v) && isText(item.base.h) && isTime(item.base.at) ? item.base : null
+  return { ...item, at: Math.trunc(item.at), seen: item.seen.filter((name) => isText(name) && VERSION.test(name)), gone: item.gone === true, binned: item.binned === true, base, value: value === '' ? null : value, baseValue: baseValue === '' ? null : baseValue }
+}
+
+/** A state as it was written, or that it is not one: half arrived, damaged, or of a newer app. */
+export async function unpackState(bytes: Buffer): Promise<ReadState> {
+  const zip = createGunzip({ chunkSize: 128 * 1024 })
+  const text = new StringDecoder('utf8')
+  const hash = createHash('sha256')
+  const items: StateItem[] = []
+  let head: StateHead | null = null
+  let pictures: string[] = []
+  let ended = false
+  let lines = 0
+  let rest = ''
+  let size = 0
+  try {
+    zip.end(bytes)
+    for await (const chunk of zip as AsyncIterable<Buffer>) {
+      size += chunk.length
+      if (size > MOST_STATE_BYTES) return { is: 'damaged' }
+      const parts = (rest + text.write(chunk)).split('\n')
+      rest = parts.pop()!
+      if (parts.length === 0) continue
+      hash.update(parts.join('\n') + '\n')
+      for (const line of parts) {
+        lines++
+        if (ended) return { is: 'damaged' }
+        if (lines === 1) {
+          head = readHead(line)
+          if (!head) return { is: 'damaged' }
+          if (head.format > STATE_FORMAT) return { is: 'newer' }
+        } else if (lines === 2) pictures = (JSON.parse(line) as unknown[]).filter(isText)
+        else if (line === 'end') ended = true
+        else {
+          const item = readItem(line)
+          if (!item) return { is: 'damaged' }
+          items.push(item)
+        }
+      }
+      await new Promise<void>((resolve) => setImmediate(resolve))
+    }
+    const last = JSON.parse(rest + text.end()) as { lines?: unknown; sha256?: unknown }
+    if (!head || !ended || last.lines !== lines || last.sha256 !== hash.digest('hex')) return { is: 'damaged' }
+    return { is: 'whole', head, pictures, items }
+  } catch {
+    return { is: 'damaged' }
+  } finally {
+    zip.destroy()
+  }
+}
+
+/** Whose a state is, from its first bytes. */
+export async function headOf(start: Buffer): Promise<StateHead | null> {
+  const text = await new Promise<string>((resolve) => gunzip(start, { finishFlush: constants.Z_SYNC_FLUSH }, (_error, out) => resolve(out?.toString('utf8') ?? '')))
+  const end = text.indexOf('\n')
+  try {
+    return end < 0 ? null : readHead(text.slice(0, end))
+  } catch {
+    return null
+  }
+}

@@ -3,13 +3,13 @@
  * the operations the app performs. No Electron imports, so it runs unchanged under the
  * unit tests and could later back a different shell.
  */
-import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { countImages, emptyDoc, IMAGE_NODE, isContentEmpty, noteLabel, truncate } from '@shared/content'
 import { DAYS_KEY, isPageKey, pageStamp, type PageStore } from '@shared/pageStore'
 import { changedDay, dayRows, daysKey, type DayChanges, type DayKind, type DayRow } from '@shared/qDays'
 import { loadPreferences, mergePreferences, rememberSeeThrough } from '@shared/preferences'
 import { dayOfWriting, SESSION_LOG_FIELD, sessionLogTitle } from '@shared/sessionLog'
+import { sessionLogId } from '@shared/sync/dayLog'
 import { calendarNames, calendarsOf } from '@shared/trades/book'
 import { DEFAULT_TIME_ZONE } from '@shared/trades/defaults'
 import { computerZone, isTimeZone } from '@shared/trades/time'
@@ -130,11 +130,19 @@ export class Library {
       const existing = this.db.findLiveByExtra(SESSION_LOG_FIELD, key)
       if (existing) return { note: existing, layout: null, created: false }
       const created = this.db.createNote(
-        { id: randomUUID(), title: sessionLogTitle(new Date(`${key}T12:00:00`).getTime(), locale), content: emptyDoc(), tags: [], placement: { kind: 'row', index: 0 } },
+        { id: this.freeLogId(key), title: sessionLogTitle(new Date(`${key}T12:00:00`).getTime(), locale), content: emptyDoc(), tags: [], placement: { kind: 'row', index: 0 } },
         { [SESSION_LOG_FIELD]: key }
       )
       return { ...created, created: true }
     })
+  }
+
+  /** From its day, so that two computers that each make the day's log make the same note. With that one in Trash, the next number. */
+  private freeLogId(day: string): string {
+    for (let n = 1; ; n++) {
+      const id = sessionLogId(day, n)
+      if (!this.db.getNote(id)) return id
+    }
   }
 
   /**

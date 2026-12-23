@@ -1,0 +1,259 @@
+/**
+ * What this computer knows of the versions of each item (docs/SYNC.md, "Versions"), in a file of its
+ * own beside the notes file: library/sync.db. The notes file knows nothing of it, and neither do the
+ * daily copies: with this file gone the computer only forgets which versions it had, and the next
+ * comparison finds the same words again.
+ *
+ * A version's name is `<run>.<number>`: the run is new at every start of the app, so a copied or a
+ * restored profile never gives two versions one name. Within one run every later version of an item
+ * was made from the earlier ones, so of each run only the last name has to be kept in `seen`.
+ */
+import { DatabaseSync, type StatementSync } from 'node:sqlite'
+import { createHash, randomBytes } from 'node:crypto'
+import { existsSync, renameSync, rmSync } from 'node:fs'
+import { decide } from '@shared/sync/decide'
+import type { ItemKey, Verdict, VersionMark } from '@shared/sync/types'
+import type { PictureRef } from '@shared/sync/values'
+import { saysDamaged } from '../store/notesCheck'
+
+export const MOST_SEEN = 200
+
+/** What says which version it is. */
+export interface Named {
+  v: string
+  h: string
+  at: number
+}
+
+/** A version without its value. */
+export interface Mark extends VersionMark {
+  /** Deleted for good. */
+  gone: boolean
+  binned: boolean
+  /** The newest version both computers have had. */
+  base: Named | null
+}
+
+/** What is kept in memory of each item: its values stay in the file. */
+export interface Kept extends Mark {
+  /** What the notes file says, when that is not word for word what the version says (it was put in, and reads back a little differently). */
+  local: string | null
+  /** What `items.ts` said of it when it was last looked at. */
+  stamp: string
+  /** The version the other computers were last given. */
+  sent: string | null
+}
+
+export interface Change extends Kept {
+  /** As canon.ts writes it; undefined leaves what is there. */
+  value?: string
+  /** Undefined leaves what is there; null: the same as the value. */
+  baseValue?: string | null
+}
+
+export const hashOf = (text: string): string => createHash('sha256').update(text).digest('base64url').slice(0, 32)
+
+const runOf = (v: string): { run: string; n: number } => {
+  const dot = v.lastIndexOf('.')
+  return { run: v.slice(0, dot), n: Number(v.slice(dot + 1)) }
+}
+
+/** Whether the one was made from version `v`, or is it. */
+export function knows(mark: Pick<VersionMark, 'v' | 'seen'>, v: string): boolean {
+  if (mark.v === v) return true
+  const { run, n } = runOf(v)
+  return [mark.v, ...mark.seen].some((name) => {
+    const other = runOf(name)
+    return name === v || (other.run === run && other.n >= n)
+  })
+}
+
+/** Of each run the last name, the newest last. */
+export function short(names: readonly string[], v: string): string[] {
+  const last = new Map<string, number>()
+  for (const name of names) {
+    const { run, n } = runOf(name)
+    const before = last.get(run) ?? -1
+    last.delete(run)
+    last.set(run, Math.max(before, n))
+  }
+  return [...last].map(([run, n]) => `${run}.${n}`).filter((name) => name !== v).slice(-MOST_SEEN)
+}
+
+/** decide.ts, with what `short` left out put back. */
+export function verdict(here: VersionMark | undefined, theirs: VersionMark): Verdict {
+  if (!here) return 'take'
+  const full = (a: VersionMark, b: VersionMark): VersionMark => (knows(a, b.v) && a.v !== b.v ? { ...a, seen: [...a.seen, b.v] } : a)
+  return decide(full(here, theirs), full(theirs, here))
+}
+
+interface Row {
+  key: string
+  v: string
+  h: string
+  at: number
+  seen: string
+  gone: number
+  binned: number
+  base_v: string | null
+  base_h: string | null
+  base_at: number | null
+  local: string | null
+  stamp: string
+  sent: string | null
+}
+
+const COLUMNS = 'key, v, h, at, seen, gone, binned, base_v, base_h, base_at, local, stamp, sent'
+
+export class Versions {
+  private db: DatabaseSync
+  private readonly statements = new Map<string, StatementSync>()
+  readonly items = new Map<ItemKey, Kept>()
+  /** The pictures of the items, by the id a note or a trade shows them under. `missing`: its file has not come yet. */
+  readonly pictures = new Map<string, { ref: PictureRef; missing: boolean }>()
+  private run = randomBytes(6).toString('hex')
+  private last = 0
+  private closed = false
+
+  constructor(file: string) {
+    this.db = open(file)
+    for (const row of this.stmt(`SELECT ${COLUMNS} FROM items`).all() as unknown as Row[]) {
+      this.items.set(row.key as ItemKey, {
+        v: row.v, h: row.h, at: row.at, seen: JSON.parse(row.seen) as string[], gone: row.gone === 1, binned: row.binned === 1,
+        base: row.base_v !== null && row.base_h !== null ? { v: row.base_v, h: row.base_h, at: row.base_at ?? 0 } : null, local: row.local, stamp: row.stamp, sent: row.sent
+      })
+    }
+    for (const row of this.stmt('SELECT id, ref, missing FROM pictures').all() as Array<{ id: string; ref: string; missing: number }>) {
+      this.pictures.set(row.id, { ref: JSON.parse(row.ref) as PictureRef, missing: row.missing === 1 })
+    }
+  }
+
+  keepPicture(id: string, ref: PictureRef, missing = false): void {
+    this.stmt('INSERT INTO pictures (id, ref, missing) VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET ref = excluded.ref, missing = excluded.missing').run(id, JSON.stringify(ref), Number(missing))
+    this.pictures.set(id, { ref, missing })
+  }
+
+  /** The items in the order of their keys, with their values, a few at a time. */
+  page(after: string, count: number): Array<{ key: ItemKey; value: string | null; base: string | null }> {
+    return this.stmt('SELECT key, value, base FROM items WHERE key > ? ORDER BY key LIMIT ?').all(after, count) as Array<{ key: ItemKey; value: string | null; base: string | null }>
+  }
+
+  close(): void {
+    if (this.closed) return
+    this.closed = true
+    this.statements.clear()
+    this.db.close()
+  }
+
+  private stmt(sql: string): StatementSync {
+    let statement = this.statements.get(sql)
+    if (!statement) this.statements.set(sql, (statement = this.db.prepare(sql)))
+    return statement
+  }
+
+  nextName(): string {
+    return `${this.run}.${++this.last}`
+  }
+
+  get<T>(key: string): T | undefined {
+    const row = this.stmt('SELECT value FROM meta WHERE key = ?').get(key) as { value: string } | undefined
+    return row ? (JSON.parse(row.value) as T) : undefined
+  }
+
+  set(key: string, value: unknown): void {
+    this.stmt('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(key, JSON.stringify(value ?? null))
+  }
+
+  /** The value of an item as it is kept, and of its base; null when it is deleted for good (or has none). */
+  value(key: ItemKey): string | null {
+    return (this.stmt('SELECT value FROM items WHERE key = ?').get(key) as { value: string | null } | undefined)?.value ?? null
+  }
+
+  baseValue(key: ItemKey): string | null {
+    return (this.stmt('SELECT IFNULL(base, CASE WHEN base_h = h THEN value END) AS base FROM items WHERE key = ?').get(key) as { base: string | null } | undefined)?.base ?? null
+  }
+
+  write(changes: ReadonlyMap<ItemKey, Change>): void {
+    if (changes.size === 0) return
+    this.together(() => {
+      const put = this.stmt(
+        `INSERT INTO items (${COLUMNS}, value, base) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (key) DO UPDATE SET v = excluded.v, h = excluded.h, at = excluded.at, seen = excluded.seen, gone = excluded.gone, binned = excluded.binned,
+           base_v = excluded.base_v, base_h = excluded.base_h, base_at = excluded.base_at, local = excluded.local, stamp = excluded.stamp, sent = excluded.sent, value = excluded.value, base = excluded.base`
+      )
+      for (const [key, change] of changes) {
+        const value = change.gone ? null : change.value !== undefined ? change.value : this.value(key)
+        // The base stays what it was when its item goes on without it.
+        let base = change.baseValue !== undefined ? change.baseValue : this.baseValue(key)
+        if (!change.base || change.base.h === change.h) base = null
+        put.run(key, change.v, change.h, change.at, JSON.stringify(change.seen), Number(change.gone), Number(change.binned), change.base?.v ?? null, change.base?.h ?? null, change.base?.at ?? null, change.local, change.stamp, change.sent, value, base)
+      }
+    })
+    for (const [key, { value: _value, baseValue: _baseValue, ...kept }] of changes) this.items.set(key, kept)
+  }
+
+  /** The version every item has now is with the others. */
+  allSent(names: ReadonlyMap<ItemKey, string>): void {
+    this.together(() => {
+      const mark = this.stmt('UPDATE items SET sent = ? WHERE key = ?')
+      for (const [key, v] of names) {
+        const item = this.items.get(key)
+        if (!item || item.sent === v) continue
+        mark.run(v, key)
+        item.sent = v
+      }
+    })
+  }
+
+  /** Whatever was known of the items is forgotten. */
+  forget(): void {
+    this.db.exec('DELETE FROM items')
+    this.items.clear()
+    // What is made from here on was not made from what came before.
+    this.run = randomBytes(6).toString('hex')
+  }
+
+  together<T>(fn: () => T): T {
+    if (this.db.isTransaction) return fn()
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      const result = fn()
+      this.db.exec('COMMIT')
+      return result
+    } catch (error) {
+      if (this.db.isTransaction) this.db.exec('ROLLBACK')
+      throw error
+    }
+  }
+}
+
+/** The file; a damaged one is put aside for a new one. */
+function open(file: string): DatabaseSync {
+  try {
+    return prepared(file)
+  } catch (error) {
+    if (!saysDamaged(error) || !existsSync(file)) throw error
+    rmSync(`${file}.unreadable`, { force: true })
+    renameSync(file, `${file}.unreadable`)
+    for (const end of ['-wal', '-shm']) rmSync(file + end, { force: true })
+    return prepared(file)
+  }
+}
+
+function prepared(file: string): DatabaseSync {
+  const db = new DatabaseSync(file)
+  try {
+    db.exec(`PRAGMA busy_timeout = 250; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA secure_delete = ON;
+      CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS items (
+        key TEXT PRIMARY KEY, v TEXT NOT NULL, h TEXT NOT NULL, at INTEGER NOT NULL, seen TEXT NOT NULL,
+        gone INTEGER NOT NULL, binned INTEGER NOT NULL, base_v TEXT, base_h TEXT, base_at INTEGER, local TEXT, stamp TEXT NOT NULL, sent TEXT,
+        value TEXT, base TEXT
+      );
+      CREATE TABLE IF NOT EXISTS pictures (id TEXT PRIMARY KEY, ref TEXT NOT NULL, missing INTEGER NOT NULL DEFAULT 0);`)
+    return db
+  } catch (error) {
+    db.close()
+    throw error
+  }
+}
