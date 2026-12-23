@@ -25,28 +25,37 @@ Against the other computer's newest whole state, item by item:
 
 **Clashes**
 - Note: three-way by blocks (`base`, here, theirs): what only one side changed is taken, and where both changed the same place both stand, the older first. No base known → what both have once, what one has besides stays in its place (two histories of one restored backup must give the longer one, not doubles). Title: the changed one, else the later. Tags: union. No second "copy" notes.
-- Trade / day page: three-way by field; where both changed one field the later wins and the other version goes to Trash as it was (a deterministic id), as "Add to my notes" does.
-- Setup: three-way, lists by id. Board: the later arrangement, rows it lacks after the neighbour they had. Pins: three-way set. Candles: the fuller day.
+- Trade / day page: three-way by field. His own words of both stand, the older first (`bothWords`; a lesson is one line, joined with " · "). Of any other field both changed the later one counts, and the other version goes to Trash as it was (a deterministic id).
+- One in Trash on one side only: words written since on the other bring it back. No base known and nothing more said on the other side → it stays in Trash.
+- "Says no more than the other" (`shared/sync/holds.ts`, `onlyLonger`) goes by whole words and numbers: `3` is not the beginning of `30`.
+- Setup: three-way, lists by id. An account both made on their own (`sameAccounts`) is one: the smaller id stays, and the trades, groups and views here are renamed (kept in sync.db as `accounts`). The setup goes in before the trades, and they wait while it waits. Tags: all of both. Board: the later arrangement, rows it lacks after the neighbour they had. Pins: three-way set. Candles: the fuller day.
 - Q's memory, check-ins, lessons: only one side changed → that one, whole (a rule he removed stays removed). Both changed → the computer with the smaller device id merges with the app's own additive merge (`takePageStore`), the other waits for the result. Look at which page keys change by themselves (stamps, "seen" marks) and leave those out: two idle computers must not talk to each other for ever.
 
 **The same thing made twice**: today's session log is made by each computer on its own. From now on its id comes from its day (`session-log-<day>`, next free number when that one is in Trash), so both make the same note. Logs of one day that already have different ids, day pages of one day, and one trade imported from the same file on both: the smaller id stays, the writing of both goes into it, the other goes to Trash (an empty one just goes). Use what the app has (`shared/trades/together.ts`, `insertImportedEntry`, `settleDoubled`).
 
+Undo of an import (Ctrl+Z) finds such a trade by its orders when it now has the other's id (`takeInJournal`).
+
 **A round** (`tick`): look → take → send. Every 10 s while linked, when the window is shown, and at quit (at most 1.5 s: quitting must never hang; what was not sent goes at the next start). Sends wait for 8 s of quiet, 45 s at most. Idle computers send nothing.
 - Take: first the window stores what he is typing (`requestFlush`). He is typing, dragging, in a dialog or in the very note that would change → that item waits for the next round. All database changes in ONE transaction, then notes.db is committed, and only then sync.db: after a crash in between, the comparison above sees "same h" and nothing is wrong.
-- An item whose pictures are not all here yet waits, at most 2 minutes; then it comes in with the picture marked missing and it is mended when it arrives. Board and pins only when no note is waiting.
-- Before the first merge into a computer that is not empty, and before anything that would move more than 20 live notes or trades to Trash: a whole safety backup in `library/backups/before-sync-<time>` with the app's own `exportBackup`.
+- An item whose pictures are not all here yet waits, at most 2 minutes; then it comes in with the picture marked missing and it is mended when it arrives. A picture the cloud is slow with is set aside for 5 minutes: it holds up nothing else. A damaged one is named in the state (`bad`), and the computer that has it whole writes it again. Board and pins only when no note is waiting.
+- Before the first merge into a computer that is not empty, and before anything that would move more than 20 live notes or trades to Trash: a whole safety backup in `library/backups/before-sync-<time>` with the app's own `exportBackup`. Made only once the window lets something in, once for what is coming; the first and the newest 2 are kept.
 - A note that is overwritten leaves its earlier version in the history, as a save does.
 
 **The cloud folder is somebody else's.** Only async calls, each with a time limit (opening an "online-only" file downloads it): the app never freezes. Half-arrived, damaged, foreign, renamed ("state-… (1)", "conflicted copy") and newer-format files are left alone and looked at again; `.name.icloud` placeholders: ask macOS for them (`brctl download`). Files arrive late and in any order. Folder gone, disk full, cloud off, file held (EBUSY/EPERM on Windows): say it in the panel, keep working, try again. Write to a temporary name in the same folder, then rename.
 - Our own device folder holding a state we did not write (a copied or restored profile): take a new device id.
+- notes.db was damaged and the app put an older copy in its place (`store/recover.ts` leaves `sync-put-back`): that is no change of his. What the other computer has since comes back in, nothing here goes over it.
+- sync.db damaged: `sync-place.json` beside it says which folder, and the record is begun anew.
+- Stop: an empty `stopped` in its own folder tells the others; turning it on takes it away. Two folders that hold his notes: per computer only its newest place is offered.
+- This computer's clock put right: times ahead of it are brought back to now.
 - He puts an older backup or daily copy back: that is a change like any other. It goes over, and what it lacks lands in Trash on the other computer.
 - A state in a newer format → "Update Trading Notes on this computer."
 
 ## In the window
 
 `src/renderer/src/state/sync.ts` answers the main process (`src/main/syncHost.ts`).
-- **Before**: "may something come in?" No, while he typed in the last 3 s, composes, drags, records, or has a backup, an import or a dialog open. Otherwise everything typed is stored first, and the answer names what has to wait: a note under the drawing sheet, the trade whose box he is in, a trade that could not be stored, the setup while its sheet is open. The day's own boxes take words in with the caret in them, once no key was pressed for 20 s.
-- **After**: only the notes that came in are read again. The card at the top of what he sees stays there; tab, menu, page and scroll place stay. An open note changes block by block (`editor/inPlace.ts`): the caret stays in its words, and Ctrl+Z only takes back what is his.
+- **Before**: "may something come in?" No, while he typed in the last 3 s, composes, drags, records, or has a backup (being made, or looked into), an import or a dialog open. Otherwise everything typed is stored first, and the answer names what has to wait: a note under the drawing sheet, the trade whose box he is in, a trade that could not be stored, the setup while its sheet is open. The day's own boxes take words in with the caret in them, once no key was pressed for 20 s.
+- **After**: only the notes that came in are read again. The card at the top of what he sees stays there; tab, menu, page and scroll place stay. An open note changes block by block (`editor/inPlace.ts`): the caret stays in its words, and Ctrl+Z only takes back what is his. What he reads stays at its height, by its place in the note. An open note that went to Trash on the other closes, and a line at the bottom says so with **Bring it back**.
+- **The panel** (`components/syncWords.ts`): "Same as" only once every other computer has taken in what is here. Otherwise it says which it is: looking, waiting for a pause, about to go, waiting for the other to open, or stopped there.
 - **Both at once**: a save that finds the note or trade changed is put together with it (`state/merging.ts`, `state/together.ts`), never written over it.
 - **Q's memory** is the window's: `replacePageStore` (state/pageStore.ts) takes the other computer's whole, also what was removed there; `takePageStore('merge')` adds. A chat that shows is never swapped for another.
 - **Pictures** that were missing are asked for again after everything that comes in (`lib/latePictures.ts`).

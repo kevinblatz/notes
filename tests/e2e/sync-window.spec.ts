@@ -3,7 +3,7 @@
  * notes file is changed behind the window as the sync engine changes it, and the window is told.
  * With two real computers and a folder between them: sync.spec.ts.
  */
-import { readdirSync, renameSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, renameSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ElectronApplication, Page } from '@playwright/test'
 import type { SyncApplied, SyncPage, SyncSettled, SyncState } from '@shared/sync/types'
@@ -181,7 +181,7 @@ test('the open note went to Trash there: the board shows; written on in that mom
 })
 
 test('when nothing may come in: while he types, with a backup open; a panel with nothing open in it is no reason', async () => {
-  const { app, page, quit } = await launch()
+  const { app, page, quit, dataDir } = await launch()
   await writeNote(page, ['some words'])
   expect((await settle(app)).busy).toBe(true)
   await page.waitForTimeout(3100)
@@ -195,7 +195,16 @@ test('when nothing may come in: while he types, with a backup open; a panel with
   await page.getByRole('menuitem', { name: 'Backup and import' }).click()
   await expect(page.getByTestId('backup')).toBeVisible()
   expect((await settle(app)).busy).toBe(false)
-  await page.evaluate(() => document.documentElement.toggleAttribute('data-backup-open', true))
+  const file = join(dataDir, 'notes.tnbackup')
+  await app.evaluate(({ dialog }, target) => {
+    dialog.showSaveDialog = (async () => ({ canceled: false, filePath: target })) as unknown as typeof dialog.showSaveDialog
+    dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [target] })) as unknown as typeof dialog.showOpenDialog
+  }, file)
+  await page.getByTestId('export-backup').click()
+  await expect.poll(() => existsSync(file)).toBe(true)
+  await expect(page.getByTestId('backup-busy')).toBeHidden()
+  await page.getByTestId('choose-backup').click()
+  await expect(page.getByTestId('import-preview')).toBeVisible()
   expect((await settle(app)).busy).toBe(true)
   await quit()
 })

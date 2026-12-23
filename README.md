@@ -136,13 +136,15 @@ are open or the next time they are. It shows up by itself, also in a note you ha
   journal's setup, and what Q remembers with its chat.
 - **Each computer's own**: window size, colors, hotkeys and the other settings, unsent words, earlier
   versions of notes, replay videos and Lab files.
-- **Written on both at once**: both stay. In a note every word of either is kept; where both changed
-  one field of a trade the later one counts, and the other version is in Trash.
-- **Deleted on one**: it is in Trash on the other.
+- **Written on both at once**: both stay. Every word of either is kept, in notes and on trades. Where
+  both changed another field of a trade the later one counts, and the other version is in Trash.
+- **The same Tradesyncer file on both**: each trade and each account is there once.
+- **Deleted on one**: it is in Trash on the other. If you had it open there, it says so, and you can
+  bring it back.
 - Before anything big happens (the first time two computers with notes meet) each makes a backup of
-  its own in `library/backups/before-sync-...`.
+  its own in `library/backups/before-sync-...`. The first and the newest two are kept.
 - No internet, or the cloud program is off: everything keeps working and goes over later. The panel
-  says how it stands. **Stop syncing on this computer** deletes nothing anywhere.
+  says how it stands: "Same as your Mac" only once the Mac has everything. **Stop syncing on this computer** deletes nothing anywhere.
 - The folder `Trading Notes Sync` in your cloud is the app's. Leave it as it is.
 
 ### From source
@@ -1278,7 +1280,7 @@ Not verified by automation, so worth a look on your own machine:
 Known limitations: the app is not code-signed (SmartScreen asks once); search does not read
 text inside screenshots; the journal reads Tradesyncer's "Orders history" export (other
 platforms' files are not read yet); a chart is read from its price and time labels, so a
-screenshot without them (cut off, or a chart of days rather than hours) is set by hand; there is no sync between computers (use Backup and import); the News tab's prices are delayed and come from a free, unofficial feed, and its calendar shows what is expected and what came before, not the number as it comes out. The
+screenshot without them (cut off, or a chart of days rather than hours) is set by hand; the preferences, replay videos and Lab files of one computer do not go to the other (see Two computers); the News tab's prices are delayed and come from a free, unofficial feed, and its calendar shows what is expected and what came before, not the number as it comes out. The
 spelling checker knows US English (and accepts the common British spellings), and Organize tells
 what a sentence is about from the words in it, so now and then it may leave a stray where it was
 or move one you would have kept (one Ctrl + Z undoes it all).
