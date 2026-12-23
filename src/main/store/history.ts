@@ -23,6 +23,7 @@ import { existsSync, renameSync, rmSync } from 'node:fs'
 import { collectAttachmentIds, countImages, emptyDoc, extractCaptions, extractPlainText, sanitizeDoc, sanitizeTags, sanitizeTitle } from '@shared/content'
 import { localDateKey } from '@shared/sessionLog'
 import type { NoteVersion, RichDoc } from '@shared/types'
+import { saysDamaged } from './notesCheck'
 
 export const HISTORY_FILE = 'note-history.sqlite'
 /** Versions kept of one note. Over it the oldest go first, the last one of each day last. */
@@ -242,12 +243,14 @@ function contentOf(row: VersionRow): VersionContent {
   return { title: sanitizeTitle(row.title), content: read(row.content_json, sanitizeDoc, emptyDoc()), tags: read(row.tags_json, sanitizeTags, []) }
 }
 
-/** The file, or when it cannot be read a new one (the old one is put aside), or when that fails too one in memory. */
+/** The file, or when it is damaged a new one (the old one is put aside), or when it cannot be opened just now one in memory. */
 function open(file: string): DatabaseSync {
   try {
     return prepared(file)
-  } catch {
+  } catch (error) {
     try {
+      // Held by another program just now, or no room on the disk: his versions stay where they are for the next start.
+      if (!saysDamaged(error)) return prepared(':memory:')
       if (existsSync(file)) {
         rmSync(`${file}.unreadable`, { force: true })
         renameSync(file, `${file}.unreadable`)

@@ -5,6 +5,7 @@
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { HISTORY_FILE, MAX_VERSIONS, SITTING_MS } from '../../src/main/store/history'
 import { Library, ORPHAN_GRACE_MS } from '../../src/main/store/library'
@@ -181,6 +182,20 @@ describe('the pictures and the end of it', () => {
     expect(kept()).toEqual([PLAN])
     expect(existsSync(join(dir, `${HISTORY_FILE}.unreadable`))).toBe(true)
     lib.close()
+  })
+
+  it('a file another program holds at the start is no unreadable one: the versions are there at the next start', () => {
+    const first = writing()
+    first.type('s')
+    first.lib.close()
+    const other = new DatabaseSync(join(first.dir, HISTORY_FILE))
+    other.exec('PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE')
+    writing(PLAN, first.dir).lib.close()
+    other.close()
+    const again = writing(PLAN, first.dir)
+    expect(again.kept()).toEqual([PLAN])
+    expect(existsSync(join(first.dir, `${HISTORY_FILE}.unreadable`))).toBe(false)
+    again.lib.close()
   })
 
   it('when it cannot be written, the save goes on and the version is kept with the next one', () => {
