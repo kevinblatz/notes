@@ -9,12 +9,14 @@
  * switch off, the old answers show "no longer shared with Q" in place of his words, and asking
  * again finds nothing. Every word here is made up.
  */
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import { ctMoment, ctParts, shiftDay } from '../../src/shared/bias/clock'
 import { dayName } from '../../src/shared/timeWindow'
 import { expect, test } from './fixtures'
 import { clickEmptySpace, collectConsoleErrors, editorBody, focusView } from './helpers'
-import { freshDataDir, launch, removeDataDir } from './launch'
+import { expectWindowError, freshDataDir, launch, removeDataDir } from './launch'
 
 interface StoredNote {
   id: string
@@ -208,6 +210,40 @@ test('Q remembers a market read, answers what happened between two times, and a 
     )
     await expect(lastAnswer(page).getByTestId('q-timeline-row')).toHaveCount(0)
     expect(errors).toEqual([])
+  } finally {
+    await quit()
+    removeDataDir(dataDir)
+  }
+})
+
+// Its file is asked for after the note is open. Here it cannot be read (a virus scanner holds it, say), or what it draws has a bug.
+for (const [what, answer, says] of [
+  ['cannot be loaded', ['Not here', { status: 403 }], /SeenBefore-/],
+  ['cannot be drawn', ["export const SeenBefore = () => { throw new Error('made up, the line') }", { headers: { 'content-type': 'text/javascript' } }], /made up, the line/]
+] as const) test(`a note is written in as always when the line about earlier reads ${what}`, async () => {
+  const dataDir = freshDataDir()
+  const { app, page, quit } = await launch({ dataDir, size: SIZE })
+  try {
+    expectWindowError(says)
+    await app.evaluate(({ net, protocol }, [body, init]) => {
+      protocol.unhandle('file')
+      protocol.handle('file', (request) => {
+        if (!/SeenBefore-[^/]*\.js$/.test(request.url)) return net.fetch(request, { bypassCustomProtocolHandlers: true })
+        Object.assign(globalThis, { __asked: true })
+        return new Response(body, init)
+      })
+    }, answer)
+    await clickEmptySpace(page)
+    await expect(focusView(page)).toBeVisible()
+    await editorBody(page).click()
+    await page.keyboard.type('Swept the low')
+    await expect.poll(() => app.evaluate(() => '__asked' in globalThis)).toBe(true)
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    await page.keyboard.type(', then the gap.')
+    await expect(editorBody(page)).toHaveText('Swept the low, then the gap.')
+    await expect.poll(async () => (await stored(app)).map((note) => note.plainText)).toEqual(['Swept the low, then the gap.'])
+    // Nobody tells him, but the error log knows.
+    await expect.poll(() => readFileSync(join(dataDir, 'library', 'errors.log'), 'utf8')).toMatch(/what q has seen before: /)
   } finally {
     await quit()
     removeDataDir(dataDir)

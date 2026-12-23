@@ -25,6 +25,7 @@ import { leaveNote, noteSaved, noteSaveState, openLink, saveNoteQ, setActiveEdit
 import { cleanMessage, NoteSaver, type SaveState } from '../../state/saver'
 import { appNow, getState, useStore, type CaretHint, type View } from '../../state/store'
 import { editEntries, openedFromKeyboard, spellingEntries } from '../editMenu'
+import { ErrorBoundary } from '../ErrorBoundary'
 import { NoteStamps } from '../NoteStamps'
 import { copyNotePicture, openNotePictures, pictureEntries, type NotePicture } from '../pictureMenu'
 import { QSwitch } from '../QSwitch'
@@ -42,7 +43,8 @@ import { spellingExtension, spellKey, wordAtPosition } from './spelling'
 
 /**
  * "q has seen this before" has the whole reader of his market words behind it, so it is no part of the
- * start: it says nothing until a moment after a note was last saved, and is loaded when the window is idle.
+ * start: it says nothing until a moment after a note was last saved, and is loaded when the window is
+ * idle.
  */
 const SeenBefore = lazy(async () => {
   await new Promise((resolve) => requestIdleCallback(resolve, { timeout: 2000 }))
@@ -740,10 +742,12 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
           />
           {/* Under the text and the tags, so a stamp that changes while he types moves nothing he is reading. */}
           <OpenNoteStamps noteId={view.noteId} />
-          {/* Under the stamps: when q may read this note and has seen its latest read before. */}
-          <Suspense fallback={null}>
-            <SeenBefore noteId={view.noteId} />
-          </Suspense>
+          {/* Under the stamps: when q may read this note and has seen its latest read before. Where that line cannot be loaded or drawn, the note is without it. */}
+          <ErrorBoundary where="what q has seen before" instead={null}>
+            <Suspense fallback={null}>
+              <SeenBefore noteId={view.noteId} />
+            </Suspense>
+          </ErrorBoundary>
         </div>
       </div>
 
