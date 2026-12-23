@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { gapInlines, hasPicture, isGapBlock } from '@shared/compactCard'
+import { blockPlaces, gapInlines, hasPicture, isGapBlock } from '@shared/compactCard'
 import { IMAGE_NODE } from '@shared/content'
 import type { RichDoc, RichNode } from '@shared/types'
 
@@ -92,5 +92,35 @@ describe('a note with a picture', () => {
     expect(hasPicture({ type: 'doc' })).toBe(false)
     expect(hasPicture(doc(p(text('words')), picture))).toBe(true)
     expect(hasPicture(doc({ type: 'blockquote', content: [p(), picture] }))).toBe(true)
+  })
+})
+
+describe('how a picture and its words stand on a card', () => {
+  const line = p(text('swept the low'))
+  const snapshot: RichNode = { type: IMAGE_NODE, attrs: { attachmentId: 'a2', caption: '09:42:00 · ES1! 1,234.25' } }
+  const log = p(text('09:43:10 — in on the retest'))
+  const heading: RichNode = { type: 'heading', attrs: { level: 2 }, content: [text('Late morning')] }
+
+  it('its words close under it, and what starts next stands apart', () => {
+    expect(blockPlaces([line, picture, line, line, p(), p(), line])).toEqual(['', 'has-words', 'is-first-word', '', '', '', 'is-apart'])
+    expect(blockPlaces([picture, line, picture, line])).toEqual(['has-words', 'is-first-word', 'is-apart has-words', 'is-first-word'])
+    // The line after them is about neither, so the next picture stands apart from it too.
+    expect(blockPlaces([picture, line, p(), line, picture])).toEqual(['has-words', 'is-first-word', '', 'is-apart', 'is-apart'])
+  })
+
+  it('pictures with nothing between them stand in one row, at one height', () => {
+    expect(blockPlaces([picture, line, picture, picture, line])).toEqual(['has-words', 'is-first-word', 'is-apart has-words', 'is-apart has-words', 'is-first-word'])
+    expect(blockPlaces([picture, line, picture, snapshot, snapshot])).toEqual(['has-words', 'is-first-word', 'is-apart', 'is-apart', 'is-apart'])
+  })
+
+  it('the empty line under a picture without words ends its row', () => {
+    expect(blockPlaces([picture, p(), picture, line])).toEqual(['', 'is-row-end', 'is-apart has-words', 'is-first-word'])
+    expect(blockPlaces([picture, p(), p(), line])).toEqual(['', 'is-row-end', '', 'is-apart'])
+    // The empty line under one that has words is only that.
+    expect(blockPlaces([picture, p(), line])).toEqual(['has-words', '', 'is-first-word'])
+  })
+
+  it('a card without words under a picture stands as ever: a log, a line above a chart, a row of charts', () => {
+    for (const blocks of [[line, picture], [picture, picture, heading, line], [log, snapshot, log, snapshot, snapshot, log], [line, p(), line], [{ type: 'blockquote', content: [picture, line] }, line], []]) expect(blockPlaces(blocks).join('')).toBe('')
   })
 })

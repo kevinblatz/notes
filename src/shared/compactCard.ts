@@ -4,9 +4,13 @@
  * renders them and only hides them, so a note is never changed by being shown, the board and
  * the editor agree on which block is which, and switching "Compact cards" off shows them again.
  *
+ * And how the blocks of any card stand to each other: a picture's words close under it, and room
+ * before whatever starts next (`blockPlaces`).
+ *
  * Pure functions of a note's content, shared with the unit tests.
  */
 import { IMAGE_NODE, isBlank } from './content'
+import { kindsOf, pictureSets } from './pictureWords'
 import type { RichDoc, RichNode } from './types'
 
 function isBlankInline(node: RichNode): boolean {
@@ -58,6 +62,37 @@ export function gapInlines(nodes: readonly RichNode[]): boolean[] {
     i = end
   }
   return flags
+}
+
+/**
+ * How each block of a card stands (shared/pictureWords.ts says which words are whose), as class names
+ * for the style sheet; '' stands as ever.
+ *
+ *  - `has-words`      a picture with words under it, and `is-first-word` the first block of those
+ *  - `is-apart`       what starts anew after a picture and its words
+ *  - `is-row-end`     the empty line under a picture without words: a compact card does not show it,
+ *                     but the next picture does not stand in this one's row
+ */
+export function blockPlaces(blocks: RichNode[]): string[] {
+  const kinds = kindsOf({ type: 'doc', content: blocks })
+  const places = kinds.map(() => '')
+  const isPicture = (index: number): boolean => kinds[index] === 'picture' || kinds[index] === 'snapshot'
+  /** Something above is closed, by its words or by an empty line of its own: from there on, what starts anew starts apart. */
+  let closed = false
+  let apart = false
+  for (const { pictures, words, end } of pictureSets(kinds)) {
+    // A snapshot of the log right behind another picture stands in its row.
+    if (!isPicture(pictures[0]! - 1)) apart = closed
+    for (const index of pictures) places[index] = [apart ? 'is-apart' : '', words.length > 0 ? 'has-words' : ''].filter(Boolean).join(' ')
+    if (words.length > 0) places[words[0]!] = 'is-first-word'
+    else if (kinds[end - 1] === 'empty') places[end - 1] = 'is-row-end'
+    else continue
+    closed = true
+    let next = end
+    while (next < blocks.length && isGapBlock(blocks[next]!)) next++
+    if (next < blocks.length) places[next] = 'is-apart'
+  }
+  return places
 }
 
 /** True when the note holds a picture anywhere: such a card is given room for it and for text. */

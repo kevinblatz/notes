@@ -1007,6 +1007,33 @@ kbd {
   max-height: calc(var(--note-size) * 1.55 * 4.5);
 }
 
+/*
+ * A picture and its words on a card (NoteContent.tsx says which are whose): no sheet here, the words
+ * just close up under it, with room before whatever starts next. An empty line he left is room enough
+ * where it shows.
+ */
+.board .prose > .note-image.has-words {
+  margin-bottom: 0.35em;
+}
+.board .prose > :not(.is-gap, .note-image) + .is-apart {
+  margin-top: 1.1em;
+}
+.board.is-compact .prose > .note-image.has-words {
+  margin-bottom: 0;
+}
+.board.is-compact .prose > :not(.is-gap) ~ .is-first-word {
+  margin-top: 0.15em;
+}
+.board.is-compact .prose > :not(.is-gap) ~ .is-apart {
+  margin-top: 0.8em;
+}
+/* The empty line under a picture without words: not shown, it still ends the row of pictures. */
+.board.is-compact .prose > .is-row-end {
+  display: block;
+  height: 0;
+  overflow: hidden;
+}
+
 /* ------------------------------------------------------------------ focused note */
 
 .focus-view {

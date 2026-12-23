@@ -1,6 +1,7 @@
 import { expect, test } from './fixtures'
 import { boardLabels, clickEmptySpace, collectConsoleErrors, copyImageToClipboard, dragNote, editorBody, focusView, layoutBoxes, makePng, noteByText, notes, storedLayout, storedNotes, writeNote, type TestHandle } from './helpers'
 import { launch, setWindowSize, type Launched } from './launch'
+import { seedNote } from './photo-kit'
 
 let ctx: Launched
 let errors: string[]
@@ -714,6 +715,45 @@ test('a card with a picture and text shows both: a tall picture is kept low and 
   const stacked = await row()
   expect(stacked.images[1]!.top).toBeGreaterThanOrEqual(stacked.images[0]!.bottom)
   expect(stacked.images[0]!.width).toBeGreaterThan(wide.images[0]!.width * 2)
+})
+
+test('on a card the words stand close under their chart and what starts next stands apart; a chart without words has its row to itself', async () => {
+  const { page, app } = ctx
+  await seedNote(app, page, 'Charts and words', [
+    { text: 'plan' },
+    { chart: 1 }, {},
+    { chart: 2 }, { text: 'the second' }, { text: 'and more of it' },
+    { chart: 3 }, { chart: 4 }, { text: 'about both' },
+    {}, { text: 'loose' }
+  ])
+  await page.reload()
+  await page.waitForSelector('.app[data-ready="true"]')
+  const card = noteByText(page, 'Charts and words')
+  const measure = async () => {
+    await settled(page)
+    await expect.poll(() => card.locator('.note-image img').evaluateAll((images) => images.every((image) => (image as HTMLImageElement).naturalWidth > 0))).toBe(true)
+    return card.evaluate((element) => {
+      const box = (of: Element) => ({ top: of.getBoundingClientRect().top, bottom: of.getBoundingClientRect().bottom })
+      const words = Object.fromEntries(Array.from(element.querySelectorAll('.prose > p')).filter((p) => p.textContent).map((p) => [p.textContent!, box(p)]))
+      return { charts: Array.from(element.querySelectorAll('.note-image img')).map(box), words, em: parseFloat(getComputedStyle(element.querySelector('.prose')!).fontSize) }
+    })
+  }
+  for (const [compact, close, apart] of [[true, 0.15, 0.8], [false, 0.35, 1.1]] as const) {
+    if (!compact) await setCompact(page, false)
+    const { charts: [one, two, three, four], words, em } = await measure()
+    const at = compact ? 'compact' : 'roomy'
+    // The first has no words: nothing stands beside it.
+    expect(two!.top, at).toBeGreaterThan(one!.bottom + 0.6 * em)
+    // Close under the chart, whole lines of text apart from what comes next.
+    expect(words['the second']!.top - two!.bottom, at).toBeCloseTo(close * em, -0.5)
+    expect(three!.top - words['and more of it']!.bottom, at).toBeGreaterThan((apart - 0.15) * em)
+    expect(three!.top - words['and more of it']!.bottom, at).toBeGreaterThan(2 * (words['the second']!.top - two!.bottom))
+    expect(words['about both']!.top - Math.max(three!.bottom, four!.bottom), at).toBeCloseTo(close * em, -0.5)
+    expect(words['loose']!.top - words['about both']!.bottom, at).toBeGreaterThan((apart - 0.15) * em)
+    // Two with nothing between them stand in one row, as ever: level.
+    if (compact) expect(four!.top).toBeCloseTo(three!.top, 0)
+    else expect(four!.top).toBeGreaterThan(three!.bottom)
+  }
 })
 
 test('Compact cards off (Settings) gives the roomy cards back, gaps and all, and the choice is kept', async () => {

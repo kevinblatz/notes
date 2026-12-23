@@ -8,7 +8,7 @@
  * So the blocks here are always the note's own blocks, in the note's own order.
  */
 import { createContext, memo, useContext, type CSSProperties, type ReactNode } from 'react'
-import { gapInlines, isGapBlock } from '@shared/compactCard'
+import { blockPlaces, gapInlines, isGapBlock } from '@shared/compactCard'
 import { IMAGE_NODE } from '@shared/content'
 import type { RichDoc, RichMark, RichNode } from '@shared/types'
 import { pictureIn } from '../lib/smallPictures'
@@ -100,9 +100,9 @@ function renderBlocks(nodes: RichNode[] | undefined, context: Context): ReactNod
   return nodes?.map((node, index) => renderBlock(node, index, context))
 }
 
-function renderBlock(node: RichNode, key: number, context: Context): ReactNode {
+function renderBlock(node: RichNode, key: number, context: Context, place = ''): ReactNode {
   // Nothing to read in it: a compact card leaves it out (see the note at the top).
-  const gap = isGapBlock(node) ? GAP : undefined
+  const gap = [isGapBlock(node) ? GAP : '', place].filter(Boolean).join(' ') || undefined
   switch (node.type) {
     case 'paragraph':
       return <p key={key} className={gap}>{renderInline(node.content, context)}</p>
@@ -159,7 +159,7 @@ function renderBlock(node: RichNode, key: number, context: Context): ReactNode {
       return (
         // The width is also given as a value of its own: a compact card sizes a picture by its
         // height and keeps the note's width only as the most it may take (style sheet).
-        <figure key={key} className="note-image" data-picture={id} style={{ width: `${width}%`, '--picture-width': `${width}%` } as CSSProperties}>
+        <figure key={key} className={`note-image ${place}`.trim()} data-picture={id} style={{ width: `${width}%`, '--picture-width': `${width}%` } as CSSProperties}>
           <button type="button" className="note-image-button" data-interactive onClick={() => context.onOpenImage(id, caption, nth)} aria-label={caption ? `Open image: ${caption}` : 'Open image'}>
             <NotePicture id={id} caption={caption} width={naturalWidth} height={naturalHeight} />
             <span className="note-image-missing">Image file missing</span>
@@ -199,7 +199,8 @@ export const NoteContent = memo(
     // The editor keeps an empty paragraph at the end for the caret; the board does not show it.
     let blocks = doc.content ?? []
     while (blocks.length > 1 && blocks[blocks.length - 1]!.type === 'paragraph' && !blocks[blocks.length - 1]!.content?.length) blocks = blocks.slice(0, -1)
-    return <div className="prose">{renderBlocks(blocks, context)}</div>
+    const places = blockPlaces(blocks)
+    return <div className="prose">{blocks.map((node, index) => renderBlock(node, index, context, places[index]))}</div>
   },
   // The handlers only close over the note's ID, so the content needs re-rendering only when
   // the document itself changes. This keeps typing in one note from re-rendering the rest.
