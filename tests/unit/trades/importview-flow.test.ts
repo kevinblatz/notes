@@ -472,7 +472,7 @@ describe('a page that starts inside a trade', () => {
   it('says from when the file is whole, first and in his words, and still imports its whole trades', () => {
     const { review } = harness()
     const got = review([given('page-1-of-2.csv', 'orders_history_1.csv')])
-    expect(got.warnings[0]).toBe('This file starts at 8:35. Tradesyncer exports 100 orders at a time and the day had more: export the next page too and drop it here.')
+    expect(got.warnings[0]).toBe('This file starts at 8:35. It has exactly 100 orders, where a Tradesyncer export can stop: export the earlier orders too and drop them here.')
     // The engine's own sentence about the same thing is not said a second time.
     expect(got.warnings.filter((warning) => /middle of a trade/.test(warning))).toEqual([])
     expect(got.days.flatMap((day) => day.lines)).toHaveLength(8)

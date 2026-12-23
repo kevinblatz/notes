@@ -1,15 +1,23 @@
 /**
  * Tradesyncer's "Orders history" export (docs/trade-journal/DAY.md 4.1): one file that holds the
- * orders of every account the copier runs, newest first, at most 100 a page.
+ * orders of every account the copier runs, newest first. A file has been seen to stop at exactly
+ * 100 rows, and others to hold more: one of exactly 100 may be cut there, any other is whole
+ * unless its orders say otherwise.
  *
  * Reading it has two halves.
  *
  * The rows. Columns are found by their header names, in any order; columns this reader does not
- * know are ignored. Every row becomes a FileOrder. Times are UTC. A price is read as the exact
- * decimal it is (6910.875 is 69,108,750 in Price4); one that Price4 cannot hold is never rounded:
- * its row is left out and named. A Filled order is one fill of `quantity` at `fillPrice`
- * (`fillSize` may be the last partial fill only); a Canceled order with a `fillSize` above zero
- * filled that much; any other status is read as not filled, counted and named in a warning.
+ * know are ignored. Every row becomes a FileOrder. Times are UTC. A level (a limit, a stop) is read
+ * as the exact decimal it is; one that Price4 cannot hold is never rounded: its row is left out and
+ * named. A Filled order is one fill of `quantity` at `fillPrice`: the average of its pieces, to as
+ * many digits as it takes (6902.527777778), read by `averageFill`, which also proves the quantity.
+ * `fillSize` is not that quantity: it has been seen to hold less, the size of one piece. A Canceled order with a `fillSize` above zero filled at least that much, and says so;
+ * any other status is read as not filled, counted and named in a warning.
+ *
+ * A filled order that cannot be read is a hole: without it everything its account does in that
+ * contract afterwards would be paired wrongly and come to money that looks right. So the trade
+ * open at that moment and the ones after it are left out and named, never shown with a result
+ * (nor called "still open": the file has its end, only not in a form this reader can use).
  *
  * The positions (position.ts). The export is sorted by when each order was done with, so what a
  * file can hide is only what an account held at its start. That is decided first, from evidence,
@@ -25,10 +33,10 @@
 import { journalClock } from '../time'
 import { readCsv } from './csv'
 import { readSlots } from './position'
-import { contractRoot, isFine } from './products'
-import type { FileFill, FileOrder, ParsedFile, ParseFailure, Price4 } from './types'
+import { contractRoot, isFine, tick4Of } from './products'
+import type { FileFill, FileHole, FileOrder, ParsedFile, ParseFailure, Price4 } from './types'
 
-/** Tradesyncer exports this many orders at a time. */
+/** A file with exactly this many orders may have been cut there. */
 export const TRADESYNCER_PAGE = 100
 /** Larger than any export of orders a person makes; a text beyond it is not read at all. */
 const MAX_CHARS = 8_000_000
@@ -75,11 +83,48 @@ function price4(cell: string): Price4 | 'none' | 'unreadable' {
   return value === 0 ? 'none' : value
 }
 
+/** An average is good to at least this many decimals, however many it is written with: a platform may have rounded it again at every piece. */
+const SURE_DIGITS = 7
+
+/**
+ * The average price of a filled order as a Price4. An order filled in several pieces has an average
+ * finer than any tick (2 at 6901.75 and 7 at 6902.75 is 6902.527777778), and that is no reason to
+ * leave it out, nor to move it to a tick or to make up its pieces: each piece was on the tick, so
+ * the average times the contracts is a whole number of ticks. When it is, within the last digit the
+ * file writes, that is the sum of the pieces, and the average is the nearest 1/10,000 of that sum over
+ * its contracts, from which the builder finds the same sum again (build.ts `worth`): the money is
+ * exact. When it is not, the file does not say how many contracts this price is of ('other-size'),
+ * and nothing is made of it.
+ */
+function averageFill(cell: string, qty: number, tick: Price4 | null): Price4 | 'none' | 'unreadable' | 'other-size' {
+  const plain = price4(cell)
+  if (plain !== 'unreadable') return plain
+  const m = /^(\d{1,9})\.(\d{5,20})$/.exec(cell)
+  if (!m) return 'unreadable'
+  const digits = m[2]!.replace(/0+$/, '')
+  const nearest = (num: bigint, den: bigint): bigint => (2n * num + den) / (2n * den)
+  const unit = 10n ** BigInt(digits.length - 4)
+  const value = BigInt(m[1]! + digits)
+  // A product whose tick is not known has no money here either: only its position counts.
+  if (tick === null) return Number(nearest(value, unit))
+  const size = BigInt(qty)
+  const step = BigInt(tick) * unit
+  const steps = nearest(value * size, step)
+  const off = value * size - steps * step
+  const slack = size * 10n ** BigInt(Math.max(0, digits.length - SURE_DIGITS))
+  if (slack * 2n >= step || off > slack || -off > slack) return 'other-size'
+  // From the sum itself, not from the digits: those are rounded once already.
+  return Number(nearest(steps * BigInt(tick), size))
+}
+
 /** A whole number of contracts ("8", "8.0"); null otherwise. */
 function contracts(cell: string): number | null {
   const m = /^(\d{1,7})(?:\.0*)?$/.exec(cell)
   return m ? Number(m[1]) : null
 }
+
+/** A plain decimal, however fine. */
+const DECIMAL = /^\d{1,9}\.\d+$/
 
 const SIDES: Record<string, 'buy' | 'sell'> = { long: 'buy', buy: 'buy', short: 'sell', sell: 'sell' }
 const TYPES: Record<string, FileOrder['type']> = { market: 'market', limit: 'limit', stop: 'stop', stoplimit: 'stop-limit', trailingstop: 'trailing-stop' }
@@ -108,14 +153,26 @@ interface Analysis {
   warnings: string[]
 }
 
+/** Until when an account's fills in a contract are all there: the moment of its first unread fill; null when none is unread. */
+function wholeUntil(holes: readonly FileHole[]): (account: string, contract: string) => number | null {
+  const first = new Map<string, number>()
+  for (const hole of holes) first.set(slotOf(hole), Math.min(first.get(slotOf(hole)) ?? Number.POSITIVE_INFINITY, hole.from ?? Number.NEGATIVE_INFINITY))
+  return (account, contract) => first.get(slotOf({ account, contract })) ?? null
+}
+
 /**
  * The orders of one export (one page, or several put together): each with the trade it belongs to,
  * the fills that count, and whether the export starts in the middle of a trade. `oldestPageRows`
  * is how many rows the page with the oldest orders has: exactly a full page means more was cut off.
  */
-function analyse(orders: readonly FileOrder[], zone: string, oldestPageRows: number): Analysis {
+function analyse(orders: readonly FileOrder[], zone: string, oldestPageRows: number, holes: readonly FileHole[]): Analysis {
   const slots = new Map<string, FileOrder[]>()
+  const whole = wholeUntil(holes)
   for (const order of orders) {
+    // Done with after an order that could not be read: what it opened, closed or protected is not known.
+    const until = whole(order.account, order.contract)
+    const last = order.filledAt ?? order.doneAt ?? (order.status === 'working' ? Number.POSITIVE_INFINITY : order.placedAt ?? Number.NEGATIVE_INFINITY)
+    if (until !== null && last >= until) continue
     const held = slots.get(slotOf(order))
     if (held) held.push(order)
     else slots.set(slotOf(order), [order])
@@ -133,9 +190,20 @@ function analyse(orders: readonly FileOrder[], zone: string, oldestPageRows: num
     cutOff.push(...read.hidden)
     if (read.unclear && !unclear.includes(account)) {
       unclear.push(account)
-      warnings.push(`${account}: the file does not show whether it was in a trade when the file starts, so its trades are left out. Export the ${full ? 'next page' : 'earlier orders'} too and drop ${full ? 'it' : 'them'} here with this one.`)
+      warnings.push(`${account}: the file does not show whether it was in a trade when the file starts, so its trades are left out. Export the earlier orders too and drop them here with this one.`)
     }
     if (read.oddAt !== null) warnings.push(`${account}: its orders around ${clockTime(read.oddAt, zone)} do not fit together as entries and exits. Check this account's trades against the platform.`)
+  }
+
+  const told = new Set<string>()
+  for (const hole of holes) {
+    const slot = slotOf(hole)
+    if (told.has(slot)) continue
+    told.add(slot)
+    const own = holes.filter((other) => slotOf(other) === slot)
+    const from = whole(hole.account, hole.contract)
+    const since = from !== null && Number.isFinite(from) ? ` that were open at ${clockTime(from, zone)} or came later` : ''
+    warnings.push(`${hole.account}: ${own.length === 1 ? 'a filled order' : `${own.length} filled orders`} (${listed(own.map((other) => `row ${other.row}`))}) could not be read, so its ${contractRoot(hole.contract)} trades${since} are left out: without ${own.length === 1 ? 'it' : 'them'} their money would be wrong.`)
   }
 
   let completeFrom: number | null = null
@@ -146,7 +214,7 @@ function analyse(orders: readonly FileOrder[], zone: string, oldestPageRows: num
     const next = orders.reduce((first, order) => (!gone.has(order) && order.placedAt !== null && order.placedAt > lastCut ? Math.min(first, order.placedAt) : first), Number.POSITIVE_INFINITY)
     completeFrom = Number.isFinite(next) ? next : lastCut + 1000
     const page = full
-      ? ` It has exactly ${TRADESYNCER_PAGE} orders, the most Tradesyncer exports at a time, so the day had more: export the next page too and drop it here with this one.`
+      ? ` It has exactly ${TRADESYNCER_PAGE} orders, where a Tradesyncer export can stop: export the earlier orders too and drop them here with this one.`
       : ' Export the earlier orders too if those trades should be in the journal.'
     const warning = `This file starts in the middle of a trade. It is complete from ${clockTime(completeFrom, zone)} on: the orders before that are missing, and ${plural(cutOff.length, 'order')} that ended an earlier trade ${cutOff.length === 1 ? 'was' : 'were'} left out.${page}`
     // A copy whose leader's order is not in the file: the leader's own trade is cut off with it.
@@ -156,7 +224,7 @@ function analyse(orders: readonly FileOrder[], zone: string, oldestPageRows: num
     cut = { orders: cutOff.map((order) => order.id), accounts: [...new Set([...(alone && leaders.size === 1 ? leaders : []), ...cutOff.map((order) => order.account)])], warning }
     warnings.push(warning)
   } else if (full && unclear.length === 0) {
-    warnings.push(`This file has exactly ${TRADESYNCER_PAGE} orders, the most Tradesyncer exports at a time: if the day had more, export the next page too and drop it here with this one.`)
+    warnings.push(`This file has exactly ${TRADESYNCER_PAGE} orders, where a Tradesyncer export can stop: if the day had more, export the earlier orders too and drop them here with this one.`)
   }
 
   kept.sort((a, b) => a.order.filledAt! - b.order.filledAt!)
@@ -204,6 +272,8 @@ export function parseTradesyncer(text: string, options: { name: string; zone: st
   const accounts: string[] = []
   const seen = new Set<string>()
   const unread: string[] = []
+  const holes: FileHole[] = []
+  const inPart: Array<{ account: string; root: string; row: number; size: number; qty: number }> = []
   const unknownStatus = new Map<string, number>()
   let unknownWithFill = 0
   let twice = 0
@@ -213,12 +283,19 @@ export function parseTradesyncer(text: string, options: { name: string; zone: st
   rows.forEach((row, index) => {
     const cell = (name: Column): string => (row[columnAt.get(name.toLowerCase()) ?? -1] ?? '').trim()
     const where = `row ${index + 2}`
-    const skip = (why: string): void => {
-      unread.push(`${where} (${why})`)
-    }
     const id = cell('id')
     const account = cell('accountName') || cell('account')
     const contract = cell('symbol') || cell('contract')
+    const statusCell = cell('status')
+    const known = STATUSES[letters(statusCell)]
+    const status: FileOrder['status'] = known ?? 'other'
+    const fillSize = contracts(cell('fillSize')) ?? 0
+    const skip = (why: string): void => {
+      unread.push(`${where} (${why})`)
+      // It filled, so the account's position changed with it: when it filled, or at the earliest when it was placed.
+      const filled = status === 'filled' || (status === 'canceled' && fillSize > 0)
+      if (filled && account !== '' && contract !== '' && !isFine(contractRoot(contract))) holes.push({ id, account, contract, from: utc(cell('fillTime')) ?? utc(cell('openTime')), row: index + 2 })
+    }
     const side = SIDES[letters(cell('side'))]
     const qty = contracts(cell('quantity'))
     if (id === '') return skip('no order id')
@@ -231,14 +308,6 @@ export function parseTradesyncer(text: string, options: { name: string; zone: st
       return skip('a price step this reader cannot hold exactly')
     }
     const type = TYPES[letters(cell('type'))] ?? 'other'
-    const price = price4(cell('price'))
-    const stopPrice = price4(cell('stopPrice'))
-    const fillPrice = price4(cell('fillPrice'))
-    if (price === 'unreadable' || stopPrice === 'unreadable' || fillPrice === 'unreadable') return skip('a price that cannot be read exactly')
-    const statusCell = cell('status')
-    const known = STATUSES[letters(statusCell)]
-    const status: FileOrder['status'] = known ?? 'other'
-    const fillSize = contracts(cell('fillSize')) ?? 0
     const filledAt = utc(cell('fillTime'))
     let filledQty = 0
     if (status === 'filled') filledQty = qty
@@ -247,6 +316,20 @@ export function parseTradesyncer(text: string, options: { name: string; zone: st
       unknownStatus.set(statusCell || '(empty)', (unknownStatus.get(statusCell || '(empty)') ?? 0) + 1)
       if (fillSize > 0) unknownWithFill++
     }
+    const fillPrice = averageFill(cell('fillPrice'), Math.max(filledQty, 1), tick4Of(contractRoot(contract)))
+    const asLimit = type === 'limit' || type === 'stop-limit'
+    /**
+     * The level in a column. One the order's type does not use says nothing, however it is written; and on a filled order
+     * either column may hold its average again: then the order has no level to tell, and its fill counts all the same.
+     */
+    const level = (name: 'price' | 'stopPrice', used: boolean): ReturnType<typeof price4> => {
+      const read = price4(cell(name))
+      return read === 'unreadable' && (filledQty > 0 || !used) && DECIMAL.test(cell(name)) ? 'none' : read
+    }
+    const price = level('price', asLimit)
+    const stopPrice = level('stopPrice', isStopType(type))
+    if (price === 'unreadable' || stopPrice === 'unreadable' || (fillPrice === 'unreadable' && filledQty > 0)) return skip('a price that cannot be read exactly')
+    if (fillPrice === 'other-size' && filledQty > 0) return skip(`an average price that does not fit ${plural(filledQty, 'contract')}`)
     if (filledQty > 0 && (fillPrice === 'none' || filledAt === null)) return skip(status === 'filled' ? 'filled, with no fill price or time' : 'partly filled, with no fill price or time')
     const key = `${account}${SEPARATOR}${id}`
     if (seen.has(key)) {
@@ -255,6 +338,8 @@ export function parseTradesyncer(text: string, options: { name: string; zone: st
     }
     seen.add(key)
     if (!accounts.includes(account)) accounts.push(account)
+    // An average finer than Price4 has proved its contracts; any other price fits every number of them.
+    if (status === 'canceled' && filledQty > 0 && filledQty < qty && price4(cell('fillPrice')) !== 'unreadable') inPart.push({ account, root: contractRoot(contract), row: index + 2, size: filledQty, qty })
     orders.push({
       id,
       account,
@@ -262,14 +347,14 @@ export function parseTradesyncer(text: string, options: { name: string; zone: st
       side,
       type,
       qty,
-      limit: type === 'limit' || type === 'stop-limit' ? (price === 'none' ? null : price) : null,
+      limit: asLimit ? (price === 'none' ? null : price) : null,
       // A stop's level is `stopPrice`; `price` has been seen to hold the price it filled at.
       stop: isStopType(type) ? (stopPrice === 'none' ? null : stopPrice) : null,
       status,
       placedAt: utc(cell('openTime')),
       filledAt: filledQty > 0 ? filledAt : null,
       filledQty,
-      avgFill: filledQty > 0 && fillPrice !== 'none' ? fillPrice : null,
+      avgFill: filledQty > 0 && typeof fillPrice === 'number' ? fillPrice : null,
       text: cell('note'),
       leaderId: cell('leaderOrderId') || null,
       changedAt: utc(cell('modifyTime')),
@@ -287,9 +372,10 @@ export function parseTradesyncer(text: string, options: { name: string; zone: st
     )
   }
   if (twice > 0) warnings.push(`${plural(twice, 'order')} ${twice === 1 ? 'is' : 'are'} in the file twice and ${twice === 1 ? 'was' : 'were'} counted once.`)
+  for (const { account, root, row, size, qty } of inPart) warnings.push(`${account}: a canceled ${root} order (row ${row}) was filled in part. The file says ${size} of ${qty}, and that can be its last piece alone: check this trade against the platform.`)
   if (rows.length === 0) warnings.push('The file has its header and no orders.')
 
-  const read = analyse(orders, options.zone, rows.length)
+  const read = analyse(orders, options.zone, rows.length, holes)
   return {
     kind: 'orders',
     source: 'tradesyncer',
@@ -305,6 +391,7 @@ export function parseTradesyncer(text: string, options: { name: string; zone: st
     completeFrom: read.completeFrom,
     cut: read.cut,
     ...(read.unclear.length > 0 ? { unclear: read.unclear } : {}),
+    ...(holes.length > 0 ? { holes } : {}),
     clock: options.zone
   }
 }
@@ -324,7 +411,7 @@ export function joinPages(files: readonly ParsedFile[]): ParsedFile[] {
   for (const page of pages) {
     for (const account of page.accounts) if (!accounts.includes(account)) accounts.push(account)
     // What a page said about its own start is asked again of the whole.
-    const own = analyse(page.orders, page.clock ?? 'UTC', page.rows).warnings
+    const own = analyse(page.orders, page.clock ?? 'UTC', page.rows, page.holes ?? []).warnings
     for (const warning of page.warnings) if (!own.includes(warning) && !warnings.includes(warning)) warnings.push(warning)
     for (const order of page.orders) {
       const held = orders.get(orderKey(order))
@@ -335,8 +422,14 @@ export function joinPages(files: readonly ParsedFile[]): ParsedFile[] {
       if (at !== null && (oldest === null || at < oldest.at)) oldest = { at, rows: page.rows }
     }
   }
+  // An order one file could not tell and another does is no hole; one that no file tells is one hole, on however many it is.
+  const holes: FileHole[] = []
+  for (const hole of pages.flatMap((page) => page.holes ?? [])) {
+    if (hole.id !== '' && ((orders.get(orderKey(hole))?.filledQty ?? 0) > 0 || holes.some((other) => orderKey(other) === orderKey(hole)))) continue
+    holes.push(hole)
+  }
   const first = pages[0]!
-  const read = analyse([...orders.values()], first.clock ?? 'UTC', oldest?.rows ?? 0)
+  const read = analyse([...orders.values()], first.clock ?? 'UTC', oldest?.rows ?? 0, holes)
   const joined: ParsedFile = {
     kind: 'orders',
     source: 'tradesyncer',
@@ -352,6 +445,7 @@ export function joinPages(files: readonly ParsedFile[]): ParsedFile[] {
     completeFrom: read.completeFrom,
     cut: read.cut,
     ...(read.unclear.length > 0 ? { unclear: read.unclear } : {}),
+    ...(holes.length > 0 ? { holes } : {}),
     clock: first.clock
   }
   const out: ParsedFile[] = []

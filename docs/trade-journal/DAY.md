@@ -116,15 +116,29 @@ He exports "Orders history" from Tradesyncer, his copier. Header (verified on hi
   leader's rows have an empty `leaderOrderId`; a follower's rows usually carry the leader's order
   id, but not always: copies are matched as trades (IMPORT.md 3: same root, direction and opening
   time), never by this column alone.
-- Rows are **newest first** and the export stops at **100 rows** (the file name ends `_1`: a
-  page). A busy day on several accounts does not fit: the oldest rows are then the end of a trade
-  whose entry is missing. Several pages may be given together; an order id seen twice counts once.
+- Rows are **newest first**. One export was seen to stop at exactly **100 rows** (its name ended
+  `_1`), others held more: a file of exactly 100 may be cut there, any other
+  is whole unless its orders say otherwise. When it is cut, the oldest rows are the end of a trade
+  whose entry is missing. Several files may be given together; an order id seen twice counts once.
 - Times are **UTC** with no zone mark (`2026-11-18 14:35:40`).
 - `side` is the order's side: `long` buys, `short` sells. `type`: `market`, `limit`, `stop`.
   `status`: `Filled`, `Canceled` (anything else: read as not filled, and named in a warning).
-- A Filled order is one fill of `quantity` at `fillPrice` at `fillTime` (`fillSize` may be the
-  last partial fill only; `fillPrice` may be an average finer than the tick). A Canceled order
-  with a `fillSize` above 0 filled that much.
+- A Filled order is one fill of `quantity` at `fillPrice` at `fillTime`. An order filled in several
+  pieces is still one row: `fillPrice` is the average of the pieces, with nine decimals
+  (6902.527777778), and `fillSize` is the size of one piece, never to be taken for the quantity.
+- **The average proves the quantity.** Every piece was on a tick, so the average times the contracts
+  is a whole number of ticks. For orders seen it is with `quantity`, and is not with `fillSize`. A
+  `fillPrice` finer than 1/10,000 is read only when it fits `quantity`, and its money is then that
+  whole sum: exact, never rounded to a tick, with no pieces made up. The export does not list the
+  pieces, so it is no ledger of them. An average that does not fit is left out and named.
+- A Canceled order with a `fillSize` above 0 filled at least that much: read as that much, and he is
+  told it can be the last piece alone (unless its average proves it).
+- **A filled order that cannot be read is a hole**, not only a missing row: what its account does
+  in that contract afterwards would be paired wrongly. The trade open at that moment and the ones
+  after it are left out and named (never shown with a result, nor called "still open"); what was over
+  before it, and the other accounts, stand. A later file that tells the order closes the hole.
+- `price` and `stopPrice` count only where the order's type uses them (a limit's price, a stop's
+  level). On a filled order they can hold the average again: then it has no level to tell.
 - A trade runs from flat to flat, whatever its orders were: added to, taken off in parts, turned
   round. A bracket is a stop (`stopPrice` is its level) and a limit target opened in the entry's
   second; the one that filled is the exit, the canceled one still tells the stop or the target he
@@ -137,7 +151,7 @@ He exports "Orders history" from Tradesyncer, his copier. Header (verified on hi
   tied to an entry that is not in it). Then the orders say what was held: which side a stop or a
   bracket protects, the copier's other accounts, the hour the market is shut. The fills that end
   the trade cut off are left out, never turned into a trade, and one warning says from what time the
-  file is complete and, when it is not every account, on which (with the 100-row page as the reason
+  file is complete and, when it is not every account, on which (and that an export can stop at 100
   when the file has exactly 100 rows). No warning when that trade is in the journal already.
 - **Flat at the end decides nothing**: he may export with a trade open. When only that would tell
   where a full page starts, the account is left out whole and named, never guessed.
@@ -618,8 +632,8 @@ exactly as written. Settings has "Compact cards" (on).
   own, exact.
 - A file with one account keeps "Also on" (IMPORT.md 5.1) as boxes of his accounts to tick. A file
   with two or more is the whole truth: what was ticked for a file of one adds nothing to it.
-- Warnings in his words: "This file starts at 9:36. Tradesyncer exports 100 orders at a time and
-  the day had more: export the next page too and drop it here."
+- Warnings in his words: "This file starts at 9:36. It has exactly 100 orders, where a Tradesyncer
+  export can stop: export the earlier orders too and drop them here."
 - After Import the day page opens with the box in focus.
 - Each new account in the file can instead be tied to one of his ("This is my Eval 1"): the platform
   name is stored on that account and no new account is made.

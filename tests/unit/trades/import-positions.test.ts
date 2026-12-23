@@ -42,7 +42,7 @@ describe('a position he added to', () => {
     expect(day.rows).toBe(100)
     expect(buildTrades([day]).map(said)).toEqual(['long 1 6900 6905 25', 'long 2 6901 6906 50', 'long 1 6900 6905 25'])
     expect(day.completeFrom).toBeNull()
-    expect(day.warnings).toEqual(['This file has exactly 100 orders, the most Tradesyncer exports at a time: if the day had more, export the next page too and drop it here with this one.'])
+    expect(day.warnings).toEqual(['This file has exactly 100 orders, where a Tradesyncer export can stop: if the day had more, export the earlier orders too and drop them here with this one.'])
   })
 })
 
@@ -163,7 +163,7 @@ describe('a full page that does not say what an account held at its start', () =
     const page = file([...first, ...second], true)
     expect(buildTrades([page]).map(said)).toEqual(['long 1 6900 6905 25', 'long 1 6900 6905 25'])
     expect(page.unclear).toEqual([A2])
-    expect(page.warnings).toEqual([`${A2}: the file does not show whether it was in a trade when the file starts, so its trades are left out. Export the next page too and drop it here with this one.`])
+    expect(page.warnings).toEqual([`${A2}: the file does not show whether it was in a trade when the file starts, so its trades are left out. Export the earlier orders too and drop them here with this one.`])
   })
 
   it('the next page settles it', () => {

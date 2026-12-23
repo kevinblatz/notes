@@ -139,7 +139,7 @@ The installer and the portable app are written to `release/`. On a Mac it is `np
 
 ## Upgrading
 
-Install the new version over the one you have the usual way: run `Trading-Notes-Setup-1.0.1.exe`, or use
+Install the new version over the one you have the usual way: run `Trading-Notes-Setup-1.0.2.exe`, or use
 the new portable file in place of the old one. It is the same app with the same data folder, so it
 opens everything where the version before left it (0.9.0, 0.8.1 or 0.6.x).
 
@@ -671,12 +671,15 @@ its trades in order, and a page for each trade.
 
 Good to know:
 
-- Tradesyncer exports **100 orders at a time**, newest first. With four accounts that is about
-  eight trades. On a busier day the review tells you from what time the file is complete: export
-  the next page too and drop both files together. Or filter Tradesyncer to your lead account
-  before exporting: about 33 trades fit, and you tick the copy accounts in the review. Their money
-  is worked out by size, and the review says so. A file that holds two or more accounts speaks for
-  itself: nothing is added to it.
+- A Tradesyncer export **can stop at 100 orders**, newest first (some hold more). With four accounts
+  that is about eight trades. When a file starts in the middle of a trade, the review tells you from
+  what time it is complete: export the earlier orders too and drop both files together. Or filter
+  Tradesyncer to your lead account before exporting, and tick the copy accounts in the review. Their
+  money is worked out by size, and the review says so. A file that holds two or more accounts speaks
+  for itself: nothing is added to it.
+- An order that filled in several pieces is one row with an average price, like 6902.527777778. It
+  comes in with its exact money. If the review says a filled order **could not be read**, the trades
+  it touches are left out and named: the day's money is then without them.
 - Exported while a trade is still open? That one waits, in one line: "1 trade is still open: import
   again after it closes." Drop the next file and it comes in whole.
 - The large figure in the review is the money the day's page shows after **Import**.

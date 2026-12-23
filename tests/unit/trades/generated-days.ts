@@ -33,6 +33,8 @@ export interface MadeOrder {
   modified: number | null
   close: number | null
   fill: { at: number; price: number } | null
+  /** The one piece of it the file names, when it filled in several. */
+  piece?: number
   /** The trade (index within its account and contract) it was placed for, and the one it opened. */
   trade: number
   opens: number | null
@@ -406,7 +408,7 @@ export function csvOf(orders: readonly MadeOrder[]): string {
     return [
       order.id, order.account.replace(/\D/g, ''), order.leader, order.root, order.symbol, order.side === 'buy' ? 'long' : 'short', order.type,
       order.type === 'market' ? (order.fill?.price ?? 0) : order.type === 'stop' && filled ? order.fill!.price : order.level, order.type === 'stop' ? order.level : 0, order.status, filled ? 2 : 3, 'USD', order.qty,
-      clock(order.open), clock(order.modified), clock(order.close), filled ? clock(order.fill!.at) : '', filled ? order.fill!.price : 0, filled ? order.qty : 0, 0, '', '00000000-0000-4000-8000-000000000001', 'Demo', order.account
+      clock(order.open), clock(order.modified), clock(order.close), filled ? clock(order.fill!.at) : '', filled ? order.fill!.price : 0, filled ? (order.piece ?? order.qty) : 0, 0, '', '00000000-0000-4000-8000-000000000001', 'Demo', order.account
     ].join(',')
   })
   return [HEADER, ...rows].join('\r\n')

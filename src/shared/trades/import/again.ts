@@ -18,7 +18,7 @@ const SAME_TRADE_MS = 5_000
 
 /** The files' own stretch for each account, from the first order done with to the last. Accounts a file leaves out are in none. */
 export function coverOf(files: readonly ParsedFile[]): (account: string, from: number, to: number) => boolean {
-  const spans: Array<{ accounts: Set<string>; from: number; to: number }> = []
+  const spans: Array<{ accounts: Set<string>; from: number; to: number; holes: Map<string, number> }> = []
   for (const file of files) {
     if (file.kind !== 'orders' && file.kind !== 'fills') continue
     let from = Number.POSITIVE_INFINITY
@@ -32,9 +32,12 @@ export function coverOf(files: readonly ParsedFile[]): (account: string, from: n
     for (const fill of file.fills) see(fill.t)
     if (from > to) continue
     const unclear = new Set((file.unclear ?? []).map(platformName))
-    spans.push({ accounts: new Set(file.accounts.map(platformName).filter((name) => !unclear.has(name))), from: Math.max(from, file.completeFrom ?? from), to })
+    // An account with a filled order that could not be read is whole only before it.
+    const holes = new Map<string, number>()
+    for (const hole of file.holes ?? []) holes.set(platformName(hole.account), Math.min(holes.get(platformName(hole.account)) ?? Number.POSITIVE_INFINITY, hole.from ?? Number.NEGATIVE_INFINITY))
+    spans.push({ accounts: new Set(file.accounts.map(platformName).filter((name) => !unclear.has(name))), from: Math.max(from, file.completeFrom ?? from), to, holes })
   }
-  return (account, from, to) => spans.some((span) => span.accounts.has(platformName(account)) && span.from <= from && to <= span.to)
+  return (account, from, to) => spans.some((span) => span.accounts.has(platformName(account)) && span.from <= from && to <= span.to && to < (span.holes.get(platformName(account)) ?? Number.POSITIVE_INFINITY))
 }
 
 /** What a trade's key says of it (build.ts `tradeKey`: account | root | direction | second); null for a key of another shape. */

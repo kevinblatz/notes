@@ -13,8 +13,10 @@ export type ReportKind = 'orders' | 'fills' | 'performance' | 'positions'
 
 /**
  * Prices inside the import: integers of 1/10,000 of a point. Exact for every tick of the index,
- * metal and energy futures and for an average of two fills; a product that ticks finer than this
- * (products.ts marks them) is left out of an import whole, and said so, rather than rounded.
+ * metal and energy futures and for an average of two fills. An average of more is the nearest one:
+ * its money stays exact, because the sum it came from is a whole number of ticks (build.ts `worth`).
+ * A product that ticks finer than this (products.ts marks them) is left out of an import whole, and
+ * said so, rather than rounded.
  */
 export type Price4 = number
 
@@ -83,6 +85,18 @@ export interface FilePair {
   pnlCents: Cents | null
 }
 
+/** A filled order that could not be read: from that moment its account's position in the contract is not known. */
+export interface FileHole {
+  /** Its order id; empty when that is what is missing. */
+  id: string
+  account: string
+  contract: string
+  /** ms UTC; null: the file does not say, so none of the contract's trades is sure. */
+  from: number | null
+  /** Its row in the file, as a spreadsheet counts them. */
+  row: number
+}
+
 export interface ParsedFile {
   kind: ReportKind
   /** The file's name, for messages. */
@@ -112,6 +126,8 @@ export interface ParsedFile {
   cut?: { orders: string[]; accounts: string[]; warning: string } | null
   /** Accounts left out whole: the file is cut, and does not show whether they were in a trade at its start (each is named in `warnings`). */
   unclear?: string[]
+  /** Filled orders that could not be read (each account's trades from then on are left out and named in `warnings`). */
+  holes?: FileHole[]
   /** The zone its warnings tell times on. */
   clock?: string
 }

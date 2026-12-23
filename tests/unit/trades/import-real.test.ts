@@ -43,7 +43,7 @@ describe.skipIf(!there)('his real export (IMPORT_REAL)', () => {
     const warning = file.warnings.find((text) => text.includes('middle of a trade'))
     expect(warning).toBeDefined()
     expect(warning).toContain(`exactly ${TRADESYNCER_PAGE} orders`)
-    expect(warning).toContain('next page')
+    expect(warning).toContain('earlier orders')
     expect(file.warnings).toHaveLength(1)
     // No order that was left out is among the fills, and nothing before the file is whole is either.
     const left = new Set(file.cut!.orders)
