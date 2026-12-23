@@ -105,6 +105,23 @@ async function setTheme(page: Page, label: 'Charcoal' | 'Midnight' | 'Paper'): P
   await expect(page.locator('html')).toHaveAttribute('data-theme', label.toLowerCase())
 }
 
+/** Clicks there, and says where the drop fell. It is watched for from before the click: it is gone in well under a second, and a busy PC may look later than that. */
+async function dropFrom(page: Page, x: number, y: number): Promise<number[]> {
+  const fell = await page.evaluateHandle(() => {
+    const places: number[][] = []
+    new MutationObserver((_changes, observer) => {
+      const drop = document.querySelector('.ink-layer .ink-drop')?.getBoundingClientRect()
+      if (!drop) return
+      observer.disconnect()
+      places.push([Math.round(drop.x), Math.round(drop.y)])
+    }).observe(document.body, { childList: true, subtree: true })
+    return places
+  })
+  await page.mouse.click(x, y)
+  await expect.poll(() => fell.evaluate((places) => places.length), { message: 'a drop fell' }).toBe(1)
+  return (await fell.jsonValue())[0]!
+}
+
 test('no insertion line anywhere over empty board space, in either layout', async () => {
   const { page, app } = ctx
   await writeNote(page, ['Alpha note'])
@@ -472,8 +489,7 @@ test('with Reduced motion on there is no ink drop, no bloom and nothing animates
 
   // Turning motion back on brings the drop back.
   await setMotion(page, 'Normal')
-  await page.mouse.click(space.x, space.y + 120)
-  await expect(page.locator('.ink-layer .ink-drop')).toHaveCount(1)
+  expect(await dropFrom(page, space.x, space.y + 120)).toEqual([space.x, space.y + 120])
   await page.keyboard.press('Escape')
   await expect(focusView(page)).toBeHidden()
   await expect(page.locator('.ink-layer')).toHaveCount(0, { timeout: 1500 })
@@ -487,9 +503,7 @@ test('the cursors and the drop work the same at 680 px, and dragging a note stil
   const space = await openSpace(page)
   expect((await cursorAt(page, space.x, space.y)).cursor).toBe(await familyCursor(page, 'write'))
   await expect(page.locator('.ink-layer')).toHaveCount(0, { timeout: 1500 }) // the drops from writing those notes
-  await page.mouse.click(space.x, space.y)
-  const drop = (await page.locator('.ink-layer .ink-drop').boundingBox())!
-  expect([Math.round(drop.x), Math.round(drop.y)]).toEqual([space.x, space.y])
+  expect(await dropFrom(page, space.x, space.y)).toEqual([space.x, space.y])
   await expect(focusView(page)).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(focusView(page)).toBeHidden()
