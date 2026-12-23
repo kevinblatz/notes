@@ -196,6 +196,10 @@ test('Q auditions play locally, history opens and Classroom pauses for the learn
     ipcMain.handle('q:george', () => ({ ok: true, value: true }))
     ipcMain.handle('q:status', () => ({ ok: true, value: { provider: 'off', model: '', hasKey: false, canTranscribe: false, cloud: true, storedKey: false } }))
   })
+  // Only the app's own recordings: a PC with Windows has voices of its own in the list too.
+  await page.addInitScript(() => {
+    window.speechSynthesis.getVoices = () => []
+  })
   await page.reload()
   await page.getByTestId('tab-q').click()
   const root = page.getByTestId('q-root')
