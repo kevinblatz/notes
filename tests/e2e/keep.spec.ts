@@ -572,9 +572,9 @@ for (const place of PLACES) {
   })
 }
 
-/** The journal is fetched this much later: a slow disk, or a PC still busy with its own start. */
-const slowJournal = (ms: number): Promise<void> =>
-  ctx.app.evaluate(({ ipcMain }, late) => {
+/** The journal is fetched this much later: a slow disk, or a PC still busy with its own start. The page starts anew, for it may have fetched it already. */
+const slowJournal = async (ms: number): Promise<void> => {
+  await ctx.app.evaluate(({ ipcMain }, late) => {
     const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...given: unknown[]) => Promise<unknown>> })._invokeHandlers
     const load = handlers.get('tn:journal:load')!
     handlers.set('tn:journal:load', async (...given) => {
@@ -582,6 +582,9 @@ const slowJournal = (ms: number): Promise<void> =>
       return load(...given)
     })
   }, ms)
+  await ctx.page.reload()
+  await ctx.page.waitForSelector('.app[data-ready="true"]')
+}
 const typeInTheBox = async (word: string): Promise<void> => {
   await press('logTrade')
   await expect(boxInput(ctx.page, 'overlay')).toBeFocused()
