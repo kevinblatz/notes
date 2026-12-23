@@ -48,7 +48,7 @@ vi.mock('../../../src/renderer/src/state/actions', () => ({
 }))
 vi.mock('../../../src/renderer/src/state/hotkeys', () => ({ endInlineTyping: vi.fn() }))
 
-const { draftText, ensureJournalLoaded, flushJournalNow: flushJournal, isHeld, resetJournal, setDraftText, submitDraft, trashEntry, updateEntry, whenSaved } = await import('../../../src/renderer/src/trades/actions')
+const { disposeJournal, draftText, ensureJournalLoaded, flushJournalNow: flushJournal, isHeld, resetJournal, setDraftText, submitDraft, trashEntry, updateEntry, whenSaved } = await import('../../../src/renderer/src/trades/actions')
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -184,6 +184,22 @@ describe('the quick box opened before the journal is here', () => {
     const sent = submitDraft({ text: 'swept it' })
     await vi.advanceTimersByTimeAsync(1000)
     expect((await sent)?.data).toMatchObject({ rawText: 'watching the low\nswept it', draft: false })
+  })
+
+  it('writes what he types with the rest when the app ends before the journal has arrived', async () => {
+    const { registerFlusher } = await vi.importMock<{ registerFlusher: ReturnType<typeof vi.fn> }>('../../../src/renderer/src/state/actions')
+    disposeJournal()
+    registerFlusher.mockClear()
+    door.slow = 200
+    void ensureJournalLoaded()
+    setDraftText('short, swept the high')
+    // The end of the app asks for everything that is not written yet, once, and does not wait for any timer.
+    const ended = Promise.all(registerFlusher.mock.calls.map(([flush]) => (flush as () => Promise<boolean>)())).then((written) => ({
+      written,
+      file: [...door.file.values()].map((data) => (data as EntryData).rawText)
+    }))
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(await ended).toEqual({ written: [true], file: ['short, swept the high'] })
   })
 
   it('leaves them alone when he typed nothing', async () => {

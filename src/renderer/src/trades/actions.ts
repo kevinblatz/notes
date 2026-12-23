@@ -127,6 +127,8 @@ export function ensureJournalLoaded(): Promise<boolean> {
 
 async function load(): Promise<boolean> {
   const started = epoch
+  // From here on, not from when the journal has arrived: what he types in the box meanwhile must go out with the rest when the app ends.
+  flusherOff ??= registerFlusher(flushJournal)
   try {
     // This computer's clock goes along: a new journal starts on it (DAY.md 3).
     const snapshot = await api.loadJournal(computerZone() ?? undefined)
@@ -145,7 +147,6 @@ async function load(): Promise<boolean> {
     configStored = snapshot.config
     // Typed before the journal was here: it goes on after the words he left in the box last time.
     if (pendingText !== null && draft) pendingText = afterKept((draft as Entry).data.rawText, pendingText)
-    flusherOff ??= registerFlusher(flushJournal)
     return true
   } catch (error) {
     if (started === epoch) setTrades({ loadError: cleanMessage(error) })
