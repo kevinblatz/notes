@@ -146,6 +146,8 @@ export class Truth {
         if (known) known.loose = true
         for (const word of wordsIn(block.text)) this.mayGo.add(word)
       }
+      // What he took out before that went with the note: another's version may still have it.
+      for (const known of this.blocks.values()) if (known.note === id && known.latest === null) known.loose = true
       return
     }
     const still = new Set(is.flatMap((block) => wordsIn(block.text)))
@@ -331,8 +333,10 @@ export class Truth {
       if (!key.startsWith('note/')) continue
       const id = key.slice(5)
       const note = db.getNote(id)
-      const mixed = this.mixed.has(key)
       const deeds = this.deeds.get(key)
+      // Thrown away and taken out again on one says what it said before, and is a deed of his all the same.
+      if ((this.hands.get(key)?.size ?? 0) > 1 && deeds?.has('trash') && deeds.has('restore')) this.mixed.add(key)
+      const mixed = this.mixed.has(key)
       if (oneOfMore.has(key)) continue
       if (!mixed) {
         // Deleted for good on one: in Trash on both is as good, when the program was killed on the way.
