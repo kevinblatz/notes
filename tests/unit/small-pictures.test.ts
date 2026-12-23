@@ -40,7 +40,9 @@ describe('which copy a place shows', () => {
     expect(copyFor({ width: 720, height: 400 }, { across: 58, down: 38, cover: true }, 1)).toBe('preview')
     expect(copyFor({}, { across: 320, down: 200 }, 2)).toBe('small')
     expect(copyFor({}, { across: 320, down: 200 }, 2.5)).toBe('preview')
-    expect(copyFor({ width: null, height: null }, { across: 58, down: 38, cover: true }, 1)).toBe('preview')
+    // One of his notes' pictures in the strip under a trade, and a tile as large as the small copy.
+    expect(copyFor({ width: null, height: null }, { across: 58, down: 38, cover: true }, 2)).toBe('small')
+    expect(copyFor({ width: null, height: null }, { across: 454, down: 284, cover: true }, 1)).toBe('preview')
   })
 })
 

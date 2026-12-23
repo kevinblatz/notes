@@ -25,8 +25,9 @@ export interface PictureSize {
 
 /** The small copy when it has every pixel the screen would show of the picture in this box; else the preview. */
 export function copyFor({ width, height }: PictureSize, box: PictureBox, pixelRatio: number): 'small' | 'preview' {
-  // How long its longest edge is on the screen. Of a size not known it is the box's, unless it is cut.
-  let shown = box.cover ? Infinity : Math.max(box.across, box.down)
+  // How long its longest edge is on the screen. Of a size not known it is the box's; cut to the box, it
+  // is taken to be up to three times as long as it is high.
+  let shown = Math.max(box.across, box.down) * (box.cover ? 3 : 1)
   if (width && height) {
     const longest = Math.max(width, height)
     if (longest <= SMALL_EDGE) return 'preview'
