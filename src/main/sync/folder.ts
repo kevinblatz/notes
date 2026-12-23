@@ -39,9 +39,17 @@ const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(
 let running = 0
 let hanging = 0
 const queue: Array<() => void> = []
+/** Whoever waits for the hanging one. */
+const back: Array<() => void> = []
 
 /** `work` with a time limit. What comes back after it is dropped. */
 export async function limited<T>(work: () => Promise<T>, ms = SHORT_MS): Promise<T> {
+  // It may be coming back at this very moment: it is given a little time.
+  if (hanging > 0) {
+    let timer: NodeJS.Timeout | undefined
+    await Promise.race([new Promise<void>((resolve) => back.push(resolve)), new Promise<void>((resolve) => (timer = setTimeout(resolve, 200)))])
+    clearTimeout(timer)
+  }
   if (hanging > 0) throw new TooSlow('The folder still has not answered.')
   while (running >= AT_ONCE) await new Promise<void>((resolve) => queue.push(resolve))
   if (hanging > 0) {
@@ -54,7 +62,7 @@ export async function limited<T>(work: () => Promise<T>, ms = SHORT_MS): Promise
   let timer: NodeJS.Timeout | undefined
   const over = (): void => {
     running--
-    if (late) hanging--
+    if (late && --hanging === 0) for (const resolve of back.splice(0)) resolve()
     queue.shift()?.()
   }
   call.then(over, over)
@@ -223,14 +231,19 @@ export interface StateItem {
   seen: string[]
   gone: boolean
   binned: boolean
-  base: { v: string; h: string; at: number } | null
+  base: { v: string; h: string; at: number; seen: string[] } | null
   value: string | null
   baseValue: string | null
 }
 
 export type ReadState = { is: 'whole'; head: StateHead; pictures: string[]; items: StateItem[] } | { is: 'newer' } | { is: 'damaged' }
 
-/** Text goes in here and comes out pressed, on another thread. */
+/**
+ * One JSON document, broken into lines so that it is written and read a piece at a time and the app
+ * never stands still for it: the head without its closing brace; `,"pictures":[…]`; `,"items":[`;
+ * three lines for each item (`[mark`, `,value`, `,base]`, a comma before all but the first); `]`;
+ * and the checksum of every byte before it. JSON itself never holds a raw line break.
+ */
 export async function packState(head: StateHead, pictures: readonly string[], items: AsyncIterable<StateItem>): Promise<Buffer> {
   const zip = createGzip({ level: 6 })
   const out: Buffer[] = []
@@ -238,27 +251,30 @@ export async function packState(head: StateHead, pictures: readonly string[], it
   const done = new Promise<void>((resolve, reject) => zip.once('end', resolve).once('error', reject))
   done.catch(() => undefined)
   const hash = createHash('sha256')
-  let lines = 0
   let text = ''
   const put = async (line: string, last = false): Promise<void> => {
     text += `${line}\n`
-    lines++
     if (!last && text.length < 128 * 1024) return
     const bytes = Buffer.from(text)
     text = ''
     hash.update(bytes)
     if (!zip.write(bytes)) await new Promise<void>((resolve) => zip.once('drain', resolve))
   }
-  await put(JSON.stringify(head))
-  await put(JSON.stringify(pictures))
-  for await (const { value, baseValue, ...mark } of items) await put(`${JSON.stringify(mark)}\t${value ?? ''}\t${baseValue ?? ''}`)
-  await put('end', true)
-  zip.end(JSON.stringify({ lines, sha256: hash.digest('hex') }))
+  await put(JSON.stringify(head).slice(0, -1))
+  await put(`,"pictures":${JSON.stringify(pictures)}`)
+  await put(',"items":[')
+  let first = true
+  for await (const { value, baseValue, ...mark } of items) {
+    await put(`${first ? '' : ','}[${JSON.stringify(mark)}\n,${value ?? 'null'}\n,${baseValue ?? 'null'}]`)
+    first = false
+  }
+  await put(']', true)
+  zip.end(`,"sha256":"${hash.digest('hex')}"}`)
   await done
   return Buffer.concat(out)
 }
 
-const KEY = /^(?:note|entry|config|board|pins|page|candles)\/[^\t\n]{1,200}$/
+const KEY = /^(?:note|entry|config|board|pins|page|candles)\/[^\n]{1,200}$/
 const VERSION = /^[A-Za-z0-9]{1,40}\.\d{1,15}$/
 const isText = (value: unknown): value is string => typeof value === 'string'
 const isTime = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 8.64e15
@@ -272,12 +288,13 @@ function readHead(line: string): StateHead | null {
   }
 }
 
-function readItem(line: string): StateItem | null {
-  const [mark, value, baseValue] = line.split('\t')
-  const item = JSON.parse(mark!) as StateItem
-  if (value === undefined || baseValue === undefined || !isText(item.key) || !KEY.test(item.key) || !VERSION.test(item.v) || !isText(item.h) || !isTime(item.at) || !Array.isArray(item.seen)) return null
-  const base = item.base && VERSION.test(item.base.v) && isText(item.base.h) && isTime(item.base.at) ? item.base : null
-  return { ...item, at: Math.trunc(item.at), seen: item.seen.filter((name) => isText(name) && VERSION.test(name)), gone: item.gone === true, binned: item.binned === true, base, value: value === '' ? null : value, baseValue: baseValue === '' ? null : baseValue }
+function readItem(mark: string, value: string, baseValue: string): StateItem | null {
+  const item = JSON.parse(mark.slice(mark.startsWith(',') ? 2 : 1)) as StateItem
+  if (value[0] !== ',' || baseValue[0] !== ',' || !baseValue.endsWith(']') || !isText(item.key) || !KEY.test(item.key) || !VERSION.test(item.v) || !isText(item.h) || !isTime(item.at) || !Array.isArray(item.seen)) return null
+  const names = (list: unknown[]): string[] => list.filter((name): name is string => isText(name) && VERSION.test(name))
+  const base = item.base && VERSION.test(item.base.v) && isText(item.base.h) && isTime(item.base.at) && Array.isArray(item.base.seen) ? { ...item.base, seen: names(item.base.seen) } : null
+  const said = (text: string): string | null => (text === 'null' ? null : text)
+  return { ...item, at: Math.trunc(item.at), seen: names(item.seen), gone: item.gone === true, binned: item.binned === true, base, value: said(value.slice(1)), baseValue: said(baseValue.slice(1, -1)) }
 }
 
 /** A state as it was written, or that it is not one: half arrived, damaged, or of a newer app. */
@@ -289,6 +306,7 @@ export async function unpackState(bytes: Buffer): Promise<ReadState> {
   let head: StateHead | null = null
   let pictures: string[] = []
   let ended = false
+  let open: string[] = []
   let lines = 0
   let rest = ''
   let size = 0
@@ -305,21 +323,25 @@ export async function unpackState(bytes: Buffer): Promise<ReadState> {
         lines++
         if (ended) return { is: 'damaged' }
         if (lines === 1) {
-          head = readHead(line)
+          head = readHead(`${line}}`)
           if (!head) return { is: 'damaged' }
           if (head.format > STATE_FORMAT) return { is: 'newer' }
-        } else if (lines === 2) pictures = (JSON.parse(line) as unknown[]).filter(isText)
-        else if (line === 'end') ended = true
-        else {
-          const item = readItem(line)
+        } else if (lines === 2) pictures = (JSON.parse(line.slice(line.indexOf('['))) as unknown[]).filter(isText)
+        else if (lines === 3) continue
+        else if (line === ']' && open.length === 0) ended = true
+        else if (open.push(line) === 3) {
+          const item = readItem(open[0]!, open[1]!, open[2]!)
+          open = []
           if (!item) return { is: 'damaged' }
           items.push(item)
         }
       }
       await new Promise<void>((resolve) => setImmediate(resolve))
     }
-    const last = JSON.parse(rest + text.end()) as { lines?: unknown; sha256?: unknown }
-    if (!head || !ended || last.lines !== lines || last.sha256 !== hash.digest('hex')) return { is: 'damaged' }
+    rest += text.end()
+    // Of a newer version, which may write it another way altogether.
+    if (lines === 0 && Number(/^\{"format":(\d+)/.exec(rest)?.[1]) > STATE_FORMAT) return { is: 'newer' }
+    if (!head || !ended || rest !== `,"sha256":"${hash.digest('hex')}"}`) return { is: 'damaged' }
     return { is: 'whole', head, pictures, items }
   } catch {
     return { is: 'damaged' }
@@ -333,7 +355,7 @@ export async function headOf(start: Buffer): Promise<StateHead | null> {
   const text = await new Promise<string>((resolve) => gunzip(start, { finishFlush: constants.Z_SYNC_FLUSH }, (_error, out) => resolve(out?.toString('utf8') ?? '')))
   const end = text.indexOf('\n')
   try {
-    return end < 0 ? null : readHead(text.slice(0, end))
+    return end < 0 ? null : readHead(`${text.slice(0, end)}}`)
   } catch {
     return null
   }

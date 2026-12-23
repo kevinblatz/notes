@@ -267,6 +267,8 @@ test('the panel says how it stands, in each state', async () => {
   await expect(panel.getByRole('alert')).toHaveText("OneDrive can't be reached. What you write is safe on this computer and goes over when it's back.")
   await say({ ...on, trouble: 'full' })
   await expect(panel.getByRole('alert')).toContainText('OneDrive is full.')
+  await say({ ...on, peers: [{ id: 'mac', name: 'Mac', lastTakenAt: null }], trouble: 'not-arriving' })
+  await expect(panel.getByRole('alert')).toHaveText("What you write here hasn't reached your Mac for a day. Check that OneDrive is running on both computers and has room.")
   await say({ ...on, trouble: 'older-app' })
   await expect(panel.getByRole('alert')).toContainText('Update Trading Notes on this computer.')
   await expect(panel).toContainText('Stopping deletes nothing')

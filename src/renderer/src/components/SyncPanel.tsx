@@ -24,8 +24,9 @@ export function lastChange(at: number, now: number): string {
 
 const list = (names: string[]): string => (names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and your ${names[names.length - 1]}`)
 
-function troubleWords(trouble: SyncTrouble, place: string): string {
+function troubleWords(trouble: SyncTrouble, place: string, other: string): string {
   if (trouble === 'older-app') return 'Update Trading Notes on this computer. Your other one has a newer version, and until then nothing new comes from it.'
+  if (trouble === 'not-arriving') return `What you write here hasn't reached your ${other} for a day. Check that ${place} is running on both computers and has room.`
   if (trouble === 'full') return `${place} is full. What you write is safe on this computer and goes over when there is room.`
   return `${place} can't be reached. What you write is safe on this computer and goes over when it's back.`
 }
@@ -77,7 +78,7 @@ export function SyncPanel() {
               <p key={words} className={index === 0 ? 'setting-label' : 'setting-help'}>{words}</p>
             ))}
           </div>
-          {state.trouble ? <p className="setting-warning" role="alert" data-testid="sync-trouble">{troubleWords(state.trouble, state.place?.name ?? 'The folder')}</p> : null}
+          {state.trouble ? <p className="setting-warning" role="alert" data-testid="sync-trouble">{troubleWords(state.trouble, state.place?.name ?? 'The folder', list(state.peers.map((peer) => peer.name)) || 'other computer')}</p> : null}
           <p className="setting-help">Each computer keeps its own size, colors and hotkeys.</p>
           <p className="setting-help">Replay videos stay on the computer they were made on.</p>
           <button type="button" className="link-button" disabled={busy} onClick={() => run(stopSync)} data-testid="sync-stop">

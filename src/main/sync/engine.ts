@@ -1,20 +1,1237 @@
-/** Stand-in until the engine (wip/sync-engine) is merged: finds the folders and stays off. */
-import type { SyncState } from '@shared/sync/types'
+/**
+ * Keeps his computers the same through a cloud folder both can see. How it works and why: docs/SYNC.md.
+ *
+ * One round (`tick`) is look, take, send, and rounds never overlap. The folder is only ever asked
+ * between his saves, never while the notes file is being written: everything that changes notes.db is
+ * done in one go without waiting for anything, and each item is looked at again right there, so what
+ * he typed in the meantime is never written over.
+ */
+import { randomBytes } from 'node:crypto'
+import { existsSync, mkdirSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { isContentEmpty, isValidId } from '@shared/content'
+import { canon } from '@shared/sync/canon'
+import type { ItemKey, SyncApplied, SyncPeer, SyncPlace, SyncState, SyncTrouble } from '@shared/sync/types'
+import type { BoardValue, EntryValue, NoteValue, PictureRef } from '@shared/sync/values'
+import { sha256Hex, sniffImage } from '../store/attachments'
+import { BACKUP_EXTENSION, exportBackup, timestampForFile } from '../store/backup'
+import type { AttachmentRow } from '../store/db'
 import type { Sync, SyncHost, SyncOptions } from './api'
+import { CloudAway, CloudFolder, countersIn, headOf, isFull, isGone, packState, stateName, STATE_FORMAT, TooSlow, unpackState, type StateHead, type StateItem } from './folder'
+import { idOf, Items, kindOf, settleTwins, spareId } from './items'
+import { foundPlaces } from './places'
+import { hashOf, knows, short, verdict, Versions, type Change, type Kept, type Named } from './versions'
+
+/** He has paused: what he wrote goes over. At most this long after the first change. */
+const QUIET_MS = 8_000
+const LONGEST_MS = 45_000
+/** An item waits this long for its pictures, then it comes in without them. */
+const PICTURES_MS = 120_000
+/** The main process is held no longer than this at a time (his typing, his hotkeys). */
+const BREATH_MS = 25
+/** Pictures of one round, in real time: then what is ready goes in, and the rest goes on at once. */
+const PICTURE_ROUND_MS = 20_000
+/** Moving more notes or trades than this to Trash is done after a whole backup. */
+const MANY_TO_TRASH = 20
+const KEEP_STATES = 3
+/** Another computer was on and has not taken what was sent for this long: it never arrived there. */
+const NOT_ARRIVING_MS = 24 * 60 * 60 * 1000
+const GONE_TEXT = 'null'
+const GONE = hashOf(GONE_TEXT)
+
+interface Place {
+  name: string
+  path: string
+}
+
+/** What is known of another computer, also when its folder cannot be read. */
+interface Peer {
+  id: string
+  name: string
+  /** Its newest state that was taken in whole. */
+  taken: number
+  /** When that computer wrote the newest one that was read. */
+  at: number
+  lastTakenAt: number | null
+  was: StateHead['was']
+}
+
+/** A state of another computer that still has something for this one. */
+interface Incoming {
+  counter: number
+  items: StateItem[]
+}
+
+/** The app was closed in the middle of a round. */
+class Stopped extends Error {}
+
+const isLater = (a: Named, b: Named): boolean => a.at !== b.at ? a.at > b.at : a.v > b.v
+const nameHere = (platform: NodeJS.Platform): string => (platform === 'darwin' ? 'Mac' : 'PC')
 
 export function openSync(host: SyncHost, options: SyncOptions): Sync {
-  let state: SyncState = { on: false, place: null, places: [], peers: [], working: null, trouble: null }
-  const set = (next: Partial<SyncState>): SyncState => {
-    state = { ...state, ...next }
-    host.changed(state)
-    return state
+  return new Engine(host, options)
+}
+
+class Engine implements Sync {
+  private readonly versions: Versions
+  private readonly items: Items
+  private place: Place | null
+  private places: SyncPlace[] = []
+  private folder: CloudFolder | null = null
+  private prepared = false
+  private computer: string
+  private counter: number
+  private peers: Record<string, Peer>
+  private readonly incoming = new Map<string, Incoming>()
+  /** States that could not be read, by path: looked at again when they change, or after a while. */
+  private readonly unread = new Map<string, { stamp: string; until: number }>()
+  private readonly waiting = new Map<string, number>()
+  private twins = new Set<ItemKey>()
+  /** Notes one of the two deleted for good and the other went on with: they live, and so does their pin. */
+  private readonly alive = new Set<string>()
+  /** The board and the pins as they were before notes began to come in, and which came: what that did to them is not a change of his. */
+  private before: { board: BoardValue; pins: string[]; put: Set<string> } | null = null
+  private working: SyncState['working'] = null
+  private trouble: SyncTrouble | null = null
+  private notArriving = false
+  private newer = false
+  private seenWrites = ''
+  /** Of Q's memory, what an older copy of the notes did not have: it goes in again. */
+  private readonly lost = new Map<string, string>()
+  private seenDay = 0
+  private unsent = true
+  private dirtyAt: number | null = null
+  private changedAt = 0
+  private running: Promise<void> | null = null
+  private next: 'quiet' | 'now' | null = null
+  private closed = false
+  private closing = false
+  private told = ''
+  /** What came in and has not been told to the window. */
+  private news: SyncApplied = nothingNew()
+  private toldAt = 0
+  /** A picture came late: the window asks again for the ones it could not show. */
+  private mended = false
+
+  constructor(
+    private readonly host: SyncHost,
+    private readonly options: SyncOptions
+  ) {
+    this.versions = new Versions(options.stateFile)
+    this.items = new Items(host.library, this.versions, () => host.now())
+    this.place = this.versions.get<Place | null>('place') ?? null
+    this.computer = this.versions.get<string>('computer') ?? this.newComputer()
+    this.counter = this.versions.get<number>('counter') ?? 0
+    this.peers = this.versions.get<Record<string, Peer>>('peers') ?? {}
+    if (this.place) this.folder = new CloudFolder(this.place.path)
   }
-  return {
-    state: () => state,
-    look: async () => set({ places: ((await options.places?.()) ?? []).map((place) => ({ ...place, holds: null })) }),
-    start: async (path, name) => set({ on: true, place: { name, path } }),
-    stop: async () => set({ on: false, place: null }),
-    tick: () => Promise.resolve(),
-    close: () => Promise.resolve()
+
+  // ---------------------------------------------------------------- what the panel asks
+
+  state(): SyncState {
+    const own = nameHere(this.host.platform)
+    const was = [...this.was(), ...Object.values(this.peers).flatMap((peer) => peer.was)]
+    // A name a computer gave up is not a computer, unless something still writes under it.
+    const real = Object.values(this.peers).filter((peer) => !was.some((old) => old.id === peer.id && peer.at <= old.at))
+    return {
+      on: this.place !== null,
+      place: this.place && { name: this.place.name, path: this.place.path },
+      places: this.place ? [] : this.places,
+      peers: real.map((peer): SyncPeer => ({ id: peer.id, name: peer.name === own ? `other ${peer.name}` : peer.name, lastTakenAt: peer.lastTakenAt })),
+      working: this.working,
+      trouble: this.trouble ?? (this.newer ? 'older-app' : this.notArriving ? 'not-arriving' : null)
+    }
+  }
+
+  async look(): Promise<SyncState> {
+    if (!this.place && !this.closed) {
+      const found = await (this.options.places ?? foundPlaces)().catch(() => [])
+      const places: SyncPlace[] = []
+      for (const place of found) places.push({ ...place, holds: await this.holds(place.path).catch(() => null) })
+      this.places = places
+      this.say()
+    }
+    return this.state()
+  }
+
+  /** The other computer whose notes are in a folder already. */
+  private async holds(path: string): Promise<string | null> {
+    const folder = new CloudFolder(path)
+    let newest: StateHead | null = null
+    for (const id of await folder.computers()) {
+      if (id === this.computer) continue
+      const counter = countersIn(await folder.list('computers', id)).here[0]
+      const head = counter === undefined ? null : await headOf(await folder.readStart(4096, 'computers', id, stateName(counter))).catch(() => null)
+      if (head && head.at > (newest?.at ?? -1)) newest = head
+    }
+    return newest && newest.name
+  }
+
+  async start(folder: string, name: string): Promise<SyncState> {
+    await this.pause()
+    if (this.closed) return this.state()
+    const known = this.versions.get<Place>('last')
+    this.versions.together(() => {
+      this.place = { name, path: folder }
+      this.versions.set('place', this.place)
+      this.versions.set('last', this.place)
+      // The first thing that comes in is put beside a whole backup of what is here.
+      this.versions.set('backedUp', false)
+      if (known?.path !== folder) {
+        this.peers = {}
+        this.versions.set('peers', {})
+      }
+    })
+    this.folder = new CloudFolder(folder)
+    this.prepared = false
+    this.unsent = true
+    this.incoming.clear()
+    this.trouble = null
+    this.say()
+    return this.state()
+  }
+
+  async stop(): Promise<SyncState> {
+    this.place = null
+    if (!this.closed) this.versions.set('place', null)
+    await this.pause()
+    this.folder = null
+    this.working = null
+    this.trouble = null
+    this.newer = false
+    this.notArriving = false
+    this.incoming.clear()
+    this.say()
+    return this.state()
+  }
+
+  /** The round under way ends first. */
+  private async pause(): Promise<void> {
+    this.next = null
+    await this.running?.catch(() => undefined)
+  }
+
+  private say(): void {
+    if (this.closed) return
+    const state = this.state()
+    const text = JSON.stringify(state)
+    if (text === this.told) return
+    this.told = text
+    this.host.changed(state)
+  }
+
+  private at(way: 'in' | 'out' | null, from: string | null = null, pictures = 0): void {
+    this.working = way && { way, from, pictures }
+    this.say()
+  }
+
+  // ---------------------------------------------------------------- a round
+
+  tick(send: 'quiet' | 'now'): Promise<void> {
+    if (this.closed || !this.place) return Promise.resolve()
+    if (this.running) {
+      // One more after this one, for what he has just done.
+      if (send === 'now') this.next = 'now'
+      return send === 'now' ? this.running.then(() => this.running ?? undefined) : this.running
+    }
+    this.running = this.rounds(send).finally(() => (this.running = null))
+    return this.running
+  }
+
+  private async rounds(send: 'quiet' | 'now'): Promise<void> {
+    let how: 'quiet' | 'now' | null = send
+    while (how && !this.closed && this.place) {
+      this.next = null
+      const more = await this.round(how)
+      how = this.next ?? (more ? how : null)
+    }
+  }
+
+  async close(ms: number): Promise<void> {
+    if (this.closed) return
+    this.closing = true
+    if (this.place && ms > 0) {
+      let timer: NodeJS.Timeout | undefined
+      await Promise.race([this.tick('now').catch(() => undefined), new Promise<void>((resolve) => (timer = setTimeout(resolve, ms)))])
+      clearTimeout(timer)
+    }
+    this.closed = true
+    this.versions.close()
+  }
+
+  /** Something that takes a while. The app may have been closed meanwhile: then nothing here goes on. */
+  private async wait<T>(work: Promise<T>): Promise<T> {
+    const result = await work
+    if (this.closed || !this.place) throw new Stopped()
+    return result
+  }
+
+  private breathe(): Promise<void> {
+    return this.wait(new Promise((resolve) => setImmediate(resolve)))
+  }
+
+  /** True when there is more to do at once. */
+  private async round(send: 'quiet' | 'now'): Promise<boolean> {
+    let more = false
+    try {
+      await this.lookHere()
+      const folder = this.folder!
+      if (!this.prepared) {
+        await this.wait(folder.prepare())
+        this.prepared = true
+      }
+      const own = await this.wait(this.ownStates(folder))
+      if (!this.closing) {
+        await this.readOthers(folder)
+        more = await this.take(folder)
+        if (!more) more = await this.mend(folder)
+      }
+      if (await this.send(folder, own, send)) more = true
+      this.trouble = null
+    } catch (error) {
+      more = false
+      if (error instanceof Stopped || this.closed) return false
+      this.prepared = false
+      this.trouble = isFull(error) ? 'full' : isCloud(error) ? 'unreachable' : this.trouble
+      if (!isFull(error) && !isCloud(error)) throw error
+    } finally {
+      if (!this.closed) {
+        this.tell(true)
+        this.at(null)
+      }
+    }
+    return more
+  }
+
+  // ---------------------------------------------------------------- look: what changed here
+
+  private async lookHere(): Promise<void> {
+    const writes = this.host.library.db.writes()
+    // A trading day that is over since is an item now.
+    const quarter = Math.floor(this.host.now() / (15 * 60 * 1000))
+    if (writes === this.seenWrites && quarter === this.seenDay) return
+    const { versions, items } = this
+    const here = items.stamps()
+    if (this.isLost(here)) this.startOver()
+    const changes = new Map<ItemKey, Change>()
+    let since = performance.now()
+    const breath = async (): Promise<void> => {
+      if (performance.now() - since < BREATH_MS) return
+      versions.write(changes)
+      changes.clear()
+      await this.breathe()
+      since = performance.now()
+    }
+    // Nothing of his is here yet: the setup and the rest are what every app starts with, and never stand against another computer's.
+    const fresh = ![...here.keys()].some((key) => key.startsWith('note/') || key.startsWith('entry/')) && ![...versions.items.keys()].some((key) => key.startsWith('note/') || key.startsWith('entry/'))
+    for (const [key, stamp] of here) {
+      const known = versions.items.get(key)
+      if (known && !known.gone && known.stamp === stamp) continue
+      const read = items.read(key)
+      if (read) this.changed(changes, key, known, read, fresh && kindOf(key) !== 'note' && kindOf(key) !== 'entry')
+      await breath()
+    }
+    for (const [key, known] of versions.items) {
+      if (known.gone || here.has(key) || items.stampOf(key) !== null) continue
+      const kind = kindOf(key)
+      // The setup and the market's own minutes are never thrown away by anybody: what was put back had none, so they go in again.
+      if (kind === 'config' || kind === 'candles') items.put(key, JSON.parse(versions.value(key)!), known.at)
+      if (kind !== 'note' && kind !== 'entry' && kind !== 'page') continue
+      if (kind === 'page' && this.seenWrites === '') {
+        // Gone since the last time the app ran: an older copy of the notes was put back. Only what he takes away himself is taken away.
+        this.lost.set(idOf(key), JSON.parse(versions.value(key)!) as string)
+        continue
+      }
+      const value = kind === 'page' ? null : (JSON.parse(versions.value(key) ?? GONE_TEXT) as { deletedAt?: number | null } | null)
+      const binned = this.host.library.thrownAway.has(idOf(key)) || (value?.deletedAt ?? null) !== null
+      this.mark(this.host.now())
+      changes.set(key, { ...this.after(known), h: GONE, at: this.host.now(), gone: true, binned, local: null, stamp: '' })
+      await breath()
+    }
+    versions.write(changes)
+    this.seenWrites = writes
+    this.seenDay = quarter
+  }
+
+  /** A version of an item that was made here from the one before it. */
+  private after(known: Kept | undefined): Pick<Kept, 'v' | 'seen' | 'base' | 'sent'> {
+    const v = this.versions.nextName()
+    return { v, seen: known ? short([...known.seen, known.v], v) : [], base: known?.base ?? null, sent: known?.sent ?? null }
+  }
+
+  private changed(changes: Map<ItemKey, Change>, key: ItemKey, known: Kept | undefined, read: { text: string; stamp: string; at: number | null }, fresh: boolean): void {
+    const h = hashOf(read.text)
+    if (known && !known.gone && h === (known.local ?? known.h)) {
+      changes.set(key, { ...known, stamp: read.stamp })
+      return
+    }
+    const now = this.host.now()
+    // Notes that came or went are no arrangement of his: which one is the later goes by what he moved himself.
+    const kept = kindOf(key) === 'board' && known !== undefined && sameOrder(JSON.parse(this.versions.value(key) ?? '[]') as BoardValue, JSON.parse(read.text) as BoardValue)
+    // Its own time when that has moved on, as when an older copy is put back it has not.
+    const at = fresh ? 0 : kept ? known!.at : read.at !== null && read.at > (known?.at ?? -1) ? read.at : now
+    this.mark(read.at !== null && at === read.at ? Math.min(at, now) : now)
+    changes.set(key, { ...this.after(known), h, at, gone: false, binned: false, local: null, stamp: read.stamp, value: read.text })
+  }
+
+  /** Something has to go over, and this is when he did it. */
+  private mark(at: number): void {
+    this.unsent = true
+    this.changedAt = Math.max(this.changedAt, at)
+    this.dirtyAt ??= this.host.now()
+  }
+
+  /** The notes file is a new one: his notes were not deleted, they are lost here, and come back from the folder. */
+  private isLost(here: ReadonlyMap<ItemKey, string>): boolean {
+    let live = 0
+    for (const key of here.keys()) if (key.startsWith('note/') || key.startsWith('entry/')) return false
+    for (const [key, known] of this.versions.items) if (!known.gone && (key.startsWith('note/') || key.startsWith('entry/')) && !this.host.library.thrownAway.has(idOf(key))) live++
+    if (live <= 3) return false
+    let binned = 0
+    for (const [key, known] of this.versions.items) {
+      if (known.gone || !(key.startsWith('note/') || key.startsWith('entry/'))) continue
+      if ((JSON.parse(this.versions.value(key) ?? GONE_TEXT) as { deletedAt?: number | null } | null)?.deletedAt != null) binned++
+    }
+    return live - binned > 3
+  }
+
+  private startOver(): void {
+    this.versions.together(() => {
+      this.versions.forget()
+      this.rename()
+      for (const peer of Object.values(this.peers)) peer.taken = 0
+      this.versions.set('peers', this.peers)
+    })
+    this.incoming.clear()
+    this.unsent = true
+  }
+
+  private newComputer(): string {
+    const id = randomBytes(8).toString('hex')
+    this.versions.set('computer', id)
+    return id
+  }
+
+  private was(): StateHead['was'] {
+    return this.versions.get<StateHead['was']>('was') ?? []
+  }
+
+  /** This profile was copied or put back: from now on it is a computer of its own, and what is under its old name is another's. */
+  private rename(): void {
+    this.versions.together(() => {
+      this.versions.set('was', [...this.was(), { id: this.computer, at: this.host.now() }].slice(-20))
+      this.computer = this.newComputer()
+      this.counter = 0
+      this.versions.set('counter', 0)
+      this.versions.set('written', null)
+      this.versions.set('unheard', null)
+    })
+    this.unsent = true
+  }
+
+  // ---------------------------------------------------------------- the folder: what is there
+
+  /** Our own states there. One we did not write says that somebody else has our name. */
+  private async ownStates(folder: CloudFolder): Promise<number[]> {
+    const { here, away } = countersIn(await folder.list('computers', this.computer))
+    const all = [...here, ...away].sort((a, b) => b - a)
+    const newest = all[0]
+    if (newest === undefined) return []
+    const written = this.versions.get<{ counter: number; size: number } | null>('written')
+    let foreign = newest > this.counter
+    if (!foreign && written?.counter === newest && here.includes(newest)) {
+      const found = await folder.stampOf('computers', this.computer, stateName(newest))
+      foreign = found !== null && found.size !== written.size
+    }
+    if (!foreign) return all
+    if (!this.closed) this.rename()
+    return []
+  }
+
+  private async readOthers(folder: CloudFolder): Promise<void> {
+    let newer = false
+    let arriving = !this.notArriving
+    for (const id of await this.wait(folder.computers())) {
+      if (id === this.computer) continue
+      const names = await this.wait(folder.list('computers', id))
+      const { here, away } = countersIn(names)
+      const had = this.incoming.get(id)?.counter ?? this.peers[id]?.taken ?? 0
+      const newestAway = away[0]
+      if (newestAway !== undefined && newestAway > Math.max(had, here[0] ?? 0)) folder.fetch('computers', id, stateName(newestAway))
+      for (const counter of here) {
+        if (counter <= had) break
+        const path = ['computers', id, stateName(counter)] as const
+        const found = await this.wait(folder.stampOf(...path))
+        const bad = this.unread.get(path.join('/'))
+        if (!found || (bad && bad.stamp === found.stamp && bad.until > this.host.now())) continue
+        const read = await this.wait(folder.read(...path).then(unpackState, (error: unknown) => {
+          if (isGone(error)) return null
+          throw error
+        }))
+        if (read?.is === 'newer') {
+          newer = true
+          break
+        }
+        if (read?.is !== 'whole' || read.head.computer !== id || read.head.counter !== counter) {
+          this.unread.set(path.join('/'), { stamp: found.stamp, until: this.host.now() + 60_000 })
+          continue
+        }
+        const { head } = read
+        const before = this.peers[id]
+        this.peers[id] = { id, name: head.name, taken: before?.taken ?? 0, at: head.at, lastTakenAt: before?.lastTakenAt ?? null, was: head.was }
+        this.versions.set('peers', this.peers)
+        this.incoming.set(id, { counter, items: read.items })
+        for (const key of [...this.unread.keys()]) if (key.startsWith(`computers/${id}/`)) this.unread.delete(key)
+        arriving = this.heard(head) ?? arriving
+        break
+      }
+    }
+    this.newer = newer
+    this.notArriving = !arriving
+  }
+
+  /** Whether what we sent arrives there, going by what that computer says it has taken. Null: nothing to tell. */
+  private heard(head: StateHead): boolean | null {
+    const open = this.versions.get<{ counter: number; at: number } | null>('unheard')
+    if (!open) return true
+    if ((head.took[this.computer] ?? 0) >= open.counter) {
+      this.versions.set('unheard', null)
+      return true
+    }
+    return head.at - open.at > NOT_ARRIVING_MS ? false : null
+  }
+
+  // ---------------------------------------------------------------- take: what the others have
+
+  /** True when something is still on its way that a next round could go on with at once. */
+  private async take(folder: CloudFolder): Promise<boolean> {
+    let more = false
+    if (this.lost.size > 0 && (await this.settled()) && (await this.wait(this.host.takePage({ mode: 'merge', page: Object.fromEntries(this.lost), gone: [] })))) {
+      this.lost.clear()
+      await this.lookHere()
+    }
+    for (const [id, state] of [...this.incoming]) {
+      await this.settleSame(state)
+      if (state.items.length > 0 && (await this.takeFrom(folder, id, state))) more = true
+      if (state.items.length === 0) {
+        this.incoming.delete(id)
+        const peer = this.peers[id]!
+        peer.taken = Math.max(peer.taken, state.counter)
+        this.versions.set('peers', this.peers)
+      }
+    }
+    if (this.incoming.size === 0) this.alive.clear()
+    if (this.twins.size > 0 && this.incoming.size === 0) {
+      const settled = await this.settled()
+      if (settled) this.putTwins(settled.leave)
+    }
+    return more
+  }
+
+  private theirBase(item: StateItem): Named {
+    return { v: item.v, h: item.h, at: item.at, seen: item.seen }
+  }
+
+  /** What needs no change of the library: the same words, or older ones. What is left has to come in. */
+  private async settleSame(state: Incoming): Promise<void> {
+    const changes = new Map<ItemKey, Change>()
+    const left: StateItem[] = []
+    let since = performance.now()
+    for (const item of state.items) {
+      const known = this.versions.items.get(item.key)
+      const is = verdict(known, item)
+      if (known && (is === 'same' || is === 'keep')) this.agree(changes, item, known, is)
+      else if (!known && item.gone) changes.set(item.key, this.tombstone(item, known))
+      else left.push(item)
+      if (performance.now() - since > BREATH_MS) {
+        this.versions.write(changes)
+        changes.clear()
+        await this.breathe()
+        since = performance.now()
+      }
+    }
+    this.versions.write(changes)
+    state.items = left
+  }
+
+  /** The other computer says the same, or what we said before: both have had that one. */
+  private agree(changes: Map<ItemKey, Change>, item: StateItem, known: Kept, is: 'same' | 'keep'): void {
+    // The same words again, but he had others in between: ours comes after theirs, and they have to hear so.
+    if (is === 'keep' || (known.v !== item.v && knows(known, item.v) && !knows(item, known.v))) {
+      // Made from it, and newer than the last one we knew of.
+      if (known.base && knows(known.base, item.v)) return
+      changes.set(item.key, { ...known, base: this.theirBase(item), baseValue: item.value })
+      return
+    }
+    const v = item.v > known.v || (knows(item, known.v) && !knows(known, item.v)) ? item.v : known.v
+    const seen = short([...known.seen, ...item.seen, known.v, item.v], v)
+    if (v === known.v && known.base?.v === v && seen.length === known.seen.length && seen.every((name) => known.seen.includes(name))) return
+    const at = v === item.v ? item.at : known.at
+    // They have these words already: a new name for them alone is no reason to write.
+    changes.set(item.key, { ...known, v, at, seen, base: { v, h: known.h, at, seen }, sent: known.sent === known.v ? v : known.sent })
+  }
+
+  private tombstone(item: StateItem, known: Kept | undefined): Change {
+    return { v: item.v, h: item.h, at: item.at, seen: short([...(known ? [...known.seen, known.v] : []), ...item.seen], item.v), gone: true, binned: item.binned, base: this.theirBase(item), local: null, stamp: '', sent: known?.sent ?? null }
+  }
+
+  private async takeFrom(folder: CloudFolder, from: string, state: Incoming): Promise<boolean> {
+    const name = this.state().peers.find((peer) => peer.id === from)?.name ?? null
+    this.at('in', name)
+    if (!(await this.backUp(state))) return false
+    const pictures = await this.fetchPictures(folder, state, name)
+    const settled = await this.settled()
+    if (!settled) return false
+    const { rows, notHere, rushed } = pictures
+    this.before = this.boardNow()
+    const ready = (item: StateItem): boolean => !notHere.has(item.key) && !settled.leave.has(idOf(item.key))
+    const rank = (item: StateItem): number => ['note', 'entry', 'candles', 'config', 'page', 'board', 'pins'].indexOf(kindOf(item.key))
+    const todo = state.items.filter(ready).sort((a, b) => rank(a) - rank(b))
+    // The arrangement goes by the notes there are: it waits for one that is still to come or to go.
+    const open = state.items.some((item) => kindOf(item.key) === 'note' && !ready(item) && this.movesBoard(item))
+    const pages = todo.filter((item) => kindOf(item.key) === 'page')
+    const jobs = todo.filter((item) => kindOf(item.key) !== 'page' && !(open && ['board', 'pins'].includes(kindOf(item.key))))
+    const done = new Set<StateItem>()
+    let lastSettled = performance.now()
+    while (jobs.length > 0) {
+      if (performance.now() - lastSettled > 1000) {
+        // This takes a while: he may have gone somewhere else meanwhile.
+        const again = await this.wait(this.host.settle())
+        if (!again) break
+        for (const id of again.leave) settled.leave.add(id)
+        lastSettled = performance.now()
+      }
+      this.putSome(jobs, done, settled.leave, rows)
+      this.tell(false)
+      await this.breathe()
+    }
+    for (const item of await this.takePages(pages, from)) done.add(item)
+    const before = state.items.length
+    state.items = state.items.filter((item) => !done.has(item))
+    if (state.items.length < before) {
+      this.peers[from]!.lastTakenAt = this.host.now()
+      this.versions.set('peers', this.peers)
+    }
+    // What was put together or moved to Trash here on account of it are versions of ours.
+    await this.lookHere()
+    return rushed
+  }
+
+  /** The window has stored what he typed, and the library has been looked at since. */
+  private async settled(): Promise<{ leave: Set<string> } | null> {
+    const settled = await this.wait(this.host.settle())
+    if (!settled) return null
+    await this.lookHere()
+    return { leave: new Set(settled.leave) }
+  }
+
+  private movesBoard(item: StateItem): boolean {
+    const here = this.host.library.db.getNote(idOf(item.key))
+    const live = item.value !== null && (JSON.parse(item.value) as NoteValue).deletedAt === null
+    return live !== (here !== null && here.deletedAt === null)
+  }
+
+  /** A whole backup before the first thing that comes in beside what is here, and before many go to Trash. False: it could not be made, so nothing comes in now. */
+  private async backUp(state: Incoming): Promise<boolean> {
+    const { library, appVersion } = this.host
+    if (library.db.countEntries() === 0 && library.db.countLive() === 0) {
+      this.versions.set('backedUp', true)
+      return true
+    }
+    let going = 0
+    for (const item of state.items) {
+      const kind = kindOf(item.key)
+      if ((kind !== 'note' && kind !== 'entry') || (item.value !== null && !item.value.includes('"deletedAt":'))) continue
+      const known = this.versions.items.get(item.key)
+      if (!known || known.gone || verdict(known, item) !== 'take') continue
+      const there = item.value === null ? null : (JSON.parse(item.value) as NoteValue | EntryValue)
+      if (there !== null && there.deletedAt === null) continue
+      if ((JSON.parse(this.versions.value(item.key) ?? GONE_TEXT) as { deletedAt?: number | null } | null)?.deletedAt === null) going++
+    }
+    const first = this.versions.get<boolean>('backedUp') !== true
+    if (!first && going <= MANY_TO_TRASH) return true
+    // Once for this state, however many rounds it takes.
+    const mark = first ? 'first' : JSON.stringify(state.counter)
+    if (this.versions.get<string>('backedUpFor') === mark && !first) return true
+    mkdirSync(library.backupDir, { recursive: true })
+    const stem = join(library.backupDir, `before-sync-${timestampForFile(this.host.now())}`)
+    let path = `${stem}.${BACKUP_EXTENSION}`
+    for (let n = 2; existsSync(path); n++) path = `${stem}-${n}.${BACKUP_EXTENSION}`
+    await this.wait(exportBackup(library, path, appVersion))
+    this.versions.set('backedUp', true)
+    this.versions.set('backedUpFor', mark)
+    return true
+  }
+
+  // ---------------------------------------------------------------- pictures coming in
+
+  private refsOf(item: StateItem): Array<[string, PictureRef]> {
+    const kind = kindOf(item.key)
+    if (item.value === null || (kind !== 'note' && kind !== 'entry') || !item.value.includes('"sha256"')) return []
+    const value: unknown = JSON.parse(item.value)
+    return this.items.fits(item.key, value) ? Object.entries((value as NoteValue).pictures) : []
+  }
+
+  private async fetchPictures(folder: CloudFolder, state: Incoming, from: string | null): Promise<{ rows: Map<string, AttachmentRow>; notHere: Set<ItemKey>; rushed: boolean }> {
+    const { db } = this.host.library
+    const rows = new Map<string, AttachmentRow>()
+    const wanted = new Map<string, PictureRef>()
+    const users = new Map<ItemKey, string[]>()
+    let since = performance.now()
+    for (const item of state.items) {
+      if (performance.now() - since > BREATH_MS) {
+        await this.breathe()
+        since = performance.now()
+      }
+      const refs = this.refsOf(item).filter(([id]) => !db.getAttachment(id))
+      if (refs.length === 0) continue
+      users.set(item.key, refs.map(([id]) => id))
+      for (const [id, ref] of refs) wanted.set(id, ref)
+    }
+    const notHere = new Set<ItemKey>()
+    if (wanted.size === 0) return { rows, notHere, rushed: false }
+    const names = new Set(await this.wait(folder.list('pictures')))
+    const until = performance.now() + PICTURE_ROUND_MS
+    let left = wanted.size
+    let rushed = false
+    for (const [id, ref] of wanted) {
+      this.at('in', from, left--)
+      if (performance.now() > until) {
+        rushed = true
+        break
+      }
+      const row = await this.fetchPicture(folder, names, id, ref)
+      if (row) rows.set(id, row)
+    }
+    for (const [key, ids] of users) {
+      if (ids.every((id) => rows.has(id))) continue
+      const item = state.items.find((one) => one.key === key)!
+      const mark = `${key}:${item.v}`
+      const since = this.waiting.get(mark) ?? this.host.now()
+      this.waiting.set(mark, since)
+      // Long enough: it comes in, and its pictures when they arrive (`mend`).
+      if (this.host.now() - since < PICTURES_MS) notHere.add(key)
+      else this.waiting.delete(mark)
+    }
+    return { rows, notHere, rushed }
+  }
+
+  /** One picture out of the folder into the attachments; null when it is not there yet, or not whole. */
+  private async fetchPicture(folder: CloudFolder, names: ReadonlySet<string>, id: string, ref: PictureRef): Promise<AttachmentRow | null> {
+    const load = async (sha: string): Promise<Buffer | null> => {
+      if (!names.has(sha)) {
+        if (names.has(`.${sha}.icloud`)) folder.fetch('pictures', sha)
+        return null
+      }
+      try {
+        const bytes = await this.wait(folder.read('pictures', sha))
+        return sha256Hex(bytes) === sha && sniffImage(bytes) ? bytes : null
+      } catch (error) {
+        // One that is still coming down does not stop the others.
+        if (error instanceof TooSlow || error instanceof Stopped) throw error
+        return null
+      }
+    }
+    const bytes = await load(ref.sha256)
+    if (!bytes) return null
+    const preview = ref.preview ? await load(ref.preview) : null
+    if (ref.preview && !preview) return null
+    return this.wait(
+      this.host.library.attachments.bring({ id, bytes, sha256: ref.sha256, name: ref.originalName, width: ref.width, height: ref.height, createdAt: ref.createdAt, preview: preview && { bytes: preview, width: 0, height: 0 } })
+    )
+  }
+
+  /** Pictures that had not come when their note did. */
+  private async mend(folder: CloudFolder): Promise<boolean> {
+    const missing = [...this.versions.pictures].filter(([, picture]) => picture.missing)
+    if (missing.length === 0) return false
+    const { db } = this.host.library
+    const names = new Set(await this.wait(folder.list('pictures')))
+    const until = performance.now() + PICTURE_ROUND_MS
+    for (const [id, { ref }] of missing) {
+      if (performance.now() > until) return true
+      const row = await this.fetchPicture(folder, names, id, ref)
+      if (!row) continue
+      db.mendAttachment(row)
+      this.versions.keepPicture(id, ref)
+      this.mended = true
+      this.tell(false)
+    }
+    return false
+  }
+
+  // ---------------------------------------------------------------- putting it in
+
+  /** As many of the jobs as fit in a breath, in one transaction; the versions are written after it (docs/SYNC.md, "A round"). */
+  private putSome(jobs: StateItem[], done: Set<StateItem>, leave: ReadonlySet<string>, rows: ReadonlyMap<string, AttachmentRow>): void {
+    const { library } = this.host
+    const changes = new Map<ItemKey, Change>()
+    const purge: Array<{ key: ItemKey; item: StateItem | null }> = []
+    const news = nothingNew()
+    const taken: StateItem[] = []
+    const twins = new Set<ItemKey>()
+    const pictures = new Map<string, { ref: PictureRef; missing: boolean }>()
+    let left = 0
+    library.db.transaction(() => {
+      const since = performance.now()
+      let boardIsOld = this.before !== null && jobs.length > 0 && ['board', 'pins'].includes(kindOf(jobs[0]!.key))
+      while (left < jobs.length && (left === 0 || performance.now() - since < BREATH_MS)) {
+        const item = jobs[left]!
+        const kind = kindOf(item.key)
+        if ((kind === 'board' || kind === 'pins') && boardIsOld) {
+          library.db.saveLayout(library.db.getLayout())
+          boardIsOld = false
+        }
+        left++
+        if (!this.putOne(item, changes, purge, news, twins, rows, pictures)) continue
+        taken.push(item)
+        if (kind === 'note') boardIsOld = true
+      }
+      const settled = settleTwins(library, this.items, [...twins, ...this.twins], leave)
+      this.twins = new Set(settled.later)
+      for (const key of settled.touched) this.note(news, key)
+      for (const key of settled.drop) purge.push({ key, item: null })
+      // At the last of them, or a board of thousands is put right again and again.
+      if (left === jobs.length && (news.board || boardIsOld || settled.touched.length > 0)) library.db.saveLayout(library.db.getLayout())
+    })
+    for (const [id, { ref, missing }] of pictures) this.versions.keepPicture(id, ref, missing)
+    this.purge(purge, changes, taken)
+    this.versions.write(changes)
+    // They have to hear that this one has it: what both have had is the base of the next merge.
+    if (taken.length > 0) this.mark(this.host.now())
+    jobs.splice(0, left)
+    for (const item of taken) {
+      done.add(item)
+      this.waiting.delete(`${item.key}:${item.v}`)
+    }
+    this.gather(news)
+  }
+
+  private putTwins(leave: ReadonlySet<string>): void {
+    this.putSome([], new Set(), leave, new Map())
+  }
+
+  /** Deleted for good there, or put together with its twin: it goes from here with its pictures. */
+  private purge(purge: ReadonlyArray<{ key: ItemKey; item: StateItem | null }>, changes: Map<ItemKey, Change>, taken: StateItem[]): void {
+    if (purge.length === 0) return
+    this.host.library.purge(purge.map(({ key }) => idOf(key)))
+    for (const { key, item } of purge) {
+      if (item === null) continue
+      changes.set(key, this.tombstone(item, this.versions.items.get(key)))
+      taken.push(item)
+    }
+  }
+
+  private note(news: SyncApplied, key: ItemKey): void {
+    const kind = kindOf(key)
+    const id = idOf(key)
+    if (kind === 'note') {
+      const live = this.host.library.db.getNote(id)?.deletedAt === null
+      ;(live ? news.notes : news.notesGone).push(id)
+      if (!live) news.board = true
+    } else if (kind === 'board') news.board = true
+    else if (kind === 'pins') news.pins = true
+    else if (kind === 'entry' || kind === 'config') news.journal = true
+  }
+
+  /** Whether it is in. Not when he changed it since it was looked at: then it is another question, for the next round. */
+  private putOne(item: StateItem, changes: Map<ItemKey, Change>, purge: Array<{ key: ItemKey; item: StateItem | null }>, news: SyncApplied, twins: Set<ItemKey>, rows: ReadonlyMap<string, AttachmentRow>, pictures: Map<string, { ref: PictureRef; missing: boolean }>): boolean {
+    const { key } = item
+    const { db } = this.host.library
+    const known = this.versions.items.get(key)
+    const kind = kindOf(key)
+    const stamp = this.items.stampOf(key)
+    if ((known && !known.gone ? stamp !== known.stamp : stamp !== null) && !this.isOurs(key)) return false
+    const is = verdict(known, item)
+    if (known && (is === 'same' || is === 'keep')) {
+      this.agree(changes, item, known, is)
+      return true
+    }
+    if (!known && item.gone) {
+      changes.set(key, this.tombstone(item, known))
+      return true
+    }
+    const seen = known ? [...known.seen, known.v, ...item.seen, item.v] : [...item.seen]
+    if (item.gone) {
+      if (kind !== 'note' && kind !== 'entry') {
+        changes.set(key, { ...known!, seen: short(seen, known!.v) })
+        return true
+      }
+      if (is === 'clash') {
+        // He went on with it here: it stays, and lives on there too.
+        const v = this.versions.nextName()
+        changes.set(key, { ...known!, v, seen: short(seen, v), base: null })
+        this.alive.add(idOf(key))
+        return true
+      }
+      return this.takeAway(item, known!, changes, purge, news)
+    }
+    const theirs: unknown = JSON.parse(item.value ?? GONE_TEXT)
+    // Nothing of ours, or of an app that knows more kinds of it: left alone.
+    if (!this.items.fits(key, theirs)) return true
+    for (const [id, ref] of this.refsOf(item)) {
+      if (db.getAttachment(id)) continue
+      const row = rows.get(id)
+      db.insertAttachment(row ?? { ...ref, id, fileName: `${id}${EXTENSIONS[ref.mime] ?? '.png'}`, previewName: null })
+      pictures.set(id, { ref, missing: !row })
+      // The values read back below show it already.
+      this.versions.pictures.set(id, { ref, missing: !row })
+    }
+    let value = theirs
+    let mine: { v: string; at: number } | null = null
+    const ours = known && !known.gone ? this.versions.value(key) : null
+    if (is === 'clash' && ours !== null) {
+      // The setup every app starts with never stands against one he has made.
+      if (kind !== 'board' && kind !== 'pins' && known!.at > 0 !== item.at > 0) {
+        if (known!.at > 0) {
+          changes.set(key, { ...known!, seen: short(seen, known!.v) })
+          return true
+        }
+      } else {
+        const merged = this.items.merge(key, { base: this.baseOf(key, known!, item), here: JSON.parse(ours), hereAt: known!.at, theirs, theirsAt: item.at })!
+        const h = hashOf(canon(merged.value))
+        const at = Math.max(known!.at, item.at)
+        if (merged.spare !== undefined) this.keepSpare(key, merged.spare, at, news)
+        if (h === known!.h && !(kind === 'pins' && this.alive.size > 0)) {
+          changes.set(key, { ...known!, seen: short(seen, known!.v), base: this.theirBase(item), baseValue: item.value })
+          return true
+        }
+        if (h !== item.h) {
+          value = merged.value
+          mine = { v: this.versions.nextName(), at }
+        }
+      }
+    }
+    if (kind === 'note') this.before?.put.add(idOf(key))
+    if (known?.gone) this.alive.add(idOf(key))
+    if (kind === 'pins') {
+      const pinned = withPins(value as string[], ours === null ? [] : (JSON.parse(ours) as string[]), theirs as string[], this.alive)
+      if (pinned !== value && hashOf(canon(pinned)) !== item.h) mine ??= { v: this.versions.nextName(), at: Math.max(known?.at ?? 0, item.at) }
+      value = pinned
+    }
+    this.items.put(key, value, mine?.at ?? item.at)
+    this.note(news, key)
+    if (kind === 'note' || kind === 'entry') twins.add(key)
+    const now = this.items.read(key)
+    if (!now) return true
+    const h = hashOf(now.text)
+    const at = mine?.at ?? item.at
+    const base = this.theirBase(item)
+    const sent = known?.sent ?? null
+    if (mine || ((kind === 'board' || kind === 'pins') && h !== item.h)) {
+      // Made out of both. (Of the board: with the notes that are only here.)
+      const v = mine?.v ?? this.versions.nextName()
+      changes.set(key, { v, h, at, seen: short([...seen, item.v], v), gone: false, binned: false, base, baseValue: item.value, local: null, stamp: now.stamp, sent, value: now.text })
+    } else {
+      changes.set(key, { v: item.v, h: item.h, at, seen: short(seen, item.v), gone: false, binned: false, base, local: h === item.h ? null : h, stamp: now.stamp, sent, value: item.value! })
+    }
+    return true
+  }
+
+  /** The board and the pins, when they are what was looked at last. */
+  private boardNow(): Engine['before'] {
+    const is = (key: ItemKey): boolean => this.items.stampOf(key) === this.versions.items.get(key)?.stamp
+    if (!is('board/all') || !is('pins/all')) return null
+    return { board: JSON.parse(this.versions.value('board/all') ?? '[]') as BoardValue, pins: JSON.parse(this.versions.value('pins/all') ?? '[]') as string[], put: new Set() }
+  }
+
+  /** Whether the board or the pins are other than they were only by the notes that came in and went. */
+  private isOurs(key: ItemKey): boolean {
+    const { before } = this
+    const { db } = this.host.library
+    if (!before) return false
+    if (key === 'pins/all') {
+      const pins = db.getAllPins()
+      return canon(before.pins.filter((id) => pins.includes(id))) === canon(pins)
+    }
+    if (key !== 'board/all') return false
+    const board = db.getLayout().rows.map((row) => row.notes)
+    const had = new Set(before.board.flat())
+    return board.flat().every((id) => had.has(id) || before.put.has(id)) && sameOrder(before.board, board)
+  }
+
+  /**
+   * The newest version both have had, of the one we know of and the one they do. Where each knows of
+   * another (both put the two together, and went on), it is the two of them in one: what either had,
+   * and is not in one side any more, was taken away there.
+   */
+  private baseOf(key: ItemKey, known: Kept, item: StateItem): unknown {
+    const both = (base: Named | null): base is Named => base !== null && knows(known, base.v) && knows(item, base.v)
+    const read = (text: string | null): unknown => (text === null ? null : JSON.parse(text))
+    const [ours, theirs] = [both(known.base) ? known.base : null, both(item.base) ? item.base : null]
+    const own = ours && read(this.versions.baseValue(key))
+    const its = theirs && read(theirs.h === item.h ? item.value : item.baseValue)
+    if (!ours || own === null || (theirs && its !== null && knows(theirs, ours.v))) return its
+    if (!theirs || its === null || knows(ours, theirs.v)) return own
+    return this.items.merge(key, { base: null, here: own, hereAt: ours.at, theirs: its, theirsAt: theirs.at })?.value ?? (isLater(ours, theirs) ? own : its)
+  }
+
+  /** What one of them wrote and the one value has no place for: in Trash, under the same id on both. */
+  private keepSpare(key: ItemKey, spare: unknown, at: number, news: SyncApplied): void {
+    const { db } = this.host.library
+    const kind = kindOf(key)
+    const id = spareId(key, spare)
+    if ((kind !== 'note' && kind !== 'entry') || (kind === 'note' ? db.getNote(id) : db.getEntry(id))) return
+    this.items.put(`${kind}/${id}`, { ...(spare as NoteValue | EntryValue), deletedAt: at, ...(kind === 'note' ? { trashOrigin: null } : {}) }, at)
+    this.note(news, `${kind}/${id}`)
+  }
+
+  /** Deleted for good there, and unchanged here since. */
+  private takeAway(item: StateItem, known: Kept, changes: Map<ItemKey, Change>, purge: Array<{ key: ItemKey; item: StateItem | null }>, news: SyncApplied): boolean {
+    const { db } = this.host.library
+    const { key } = item
+    const id = idOf(key)
+    const isNote = kindOf(key) === 'note'
+    const note = isNote ? db.getNote(id) : null
+    const here = isNote ? note : db.getEntry(id)
+    if (!here) {
+      changes.set(key, this.tombstone(item, known))
+      return true
+    }
+    if (isNote) news.notesGone.push(id)
+    else news.journal = true
+    news.board ||= isNote
+    if (note && note.deletedAt === null && isContentEmpty(note.title, note.content)) {
+      // A note left empty goes without a trace, as it did there.
+      db.discardEmptyNote(id)
+      changes.set(key, this.tombstone(item, known))
+      return true
+    }
+    if (here.deletedAt === null) {
+      if (isNote) db.trashNote(id)
+      else db.trashEntry(id)
+    }
+    if (here.deletedAt !== null || item.binned) {
+      purge.push({ key, item })
+      // Counted as taken once it is gone.
+      return false
+    }
+    // It was not thrown away there, it was not in what was put back: it stays in Trash, here and there (`lookHere` makes that a version).
+    changes.set(key, this.tombstone(item, known))
+    return true
+  }
+
+  // ---------------------------------------------------------------- Q's memory
+
+  private async takePages(pages: StateItem[], from: string): Promise<StateItem[]> {
+    if (pages.length === 0) return []
+    const done: StateItem[] = []
+    const replace: Record<string, string> = {}
+    const gone: string[] = []
+    const add: Record<string, string> = {}
+    const written: StateItem[] = []
+    const added: StateItem[] = []
+    const changes = new Map<ItemKey, Change>()
+    for (const item of pages) {
+      const id = idOf(item.key)
+      const known = this.versions.items.get(item.key)
+      if (known && !known.gone && this.items.stampOf(item.key) !== known.stamp) continue
+      const is = verdict(known, item)
+      const theirs: unknown = item.value === null ? null : JSON.parse(item.value)
+      if (theirs !== null && !this.items.fits(item.key, theirs)) {
+        done.push(item)
+        continue
+      }
+      const ours = known && !known.gone ? this.versions.value(item.key) : null
+      const fresh = known?.at === 0 && item.at > 0
+      if (is === 'take' || ours === null || fresh) {
+        if (theirs === null) gone.push(id)
+        else replace[id] = theirs as string
+        written.push(item)
+      } else if (theirs === null || (item.at === 0 && known!.at > 0)) {
+        // Ours has gone on since, or theirs is only what every app starts with.
+        const v = theirs === null ? this.versions.nextName() : known!.v
+        changes.set(item.key, { ...known!, v, seen: short([...known!.seen, known!.v, ...item.seen, item.v], v), base: null })
+        done.push(item)
+      } else {
+        const merged = this.items.merge(item.key, { base: this.baseOf(item.key, known!, item), here: JSON.parse(ours), hereAt: known!.at, theirs, theirsAt: item.at })
+        if (merged) {
+          replace[id] = merged.value as string
+          written.push(item)
+        } else if (this.computer < from) {
+          add[id] = theirs as string
+          added.push(item)
+        } else {
+          // The other computer puts the two together, and we take what comes of it.
+          done.push(item)
+        }
+      }
+    }
+    if (written.length > 0 && (await this.wait(this.host.takePage({ mode: 'replace', page: replace, gone })))) {
+      for (const item of written) this.tookPage(item, changes, done)
+    }
+    if (added.length > 0 && (await this.wait(this.host.takePage({ mode: 'merge', page: add, gone: [] })))) {
+      for (const item of added) this.tookPage(item, changes, done)
+    }
+    this.versions.write(changes)
+    if (done.length > 0) this.mark(this.host.now())
+    return done
+  }
+
+  private tookPage(item: StateItem, changes: Map<ItemKey, Change>, done: StateItem[]): void {
+    const known = this.versions.items.get(item.key)
+    const now = this.items.read(item.key)
+    const is = verdict(known, item)
+    const seen = [...(known ? [...known.seen, known.v] : []), ...item.seen]
+    const base = this.theirBase(item)
+    const sent = known?.sent ?? null
+    done.push(item)
+    if (is !== 'clash' || known!.at === 0) {
+      if (item.gone || !now) {
+        // Still here in another way: a version of ours at the next look.
+        if (item.gone) changes.set(item.key, this.tombstone(item, known))
+        return
+      }
+      const h = hashOf(now.text)
+      changes.set(item.key, { v: item.v, h: item.h, at: item.at, seen: short(seen, item.v), gone: false, binned: false, base, local: h === item.h ? null : h, stamp: now.stamp, sent, value: item.value! })
+      return
+    }
+    const v = this.versions.nextName()
+    const text = now?.text ?? GONE_TEXT
+    const h = hashOf(text)
+    const same = h === item.h
+    changes.set(item.key, { v: same ? item.v : v, h, at: Math.max(known!.at, item.at), seen: short([...seen, item.v], same ? item.v : v), gone: !now, binned: false, base, baseValue: item.value, local: null, stamp: now?.stamp ?? '', sent, value: text })
+  }
+
+  // ---------------------------------------------------------------- telling the window
+
+  private gather(news: SyncApplied): void {
+    this.news.notes.push(...news.notes)
+    this.news.notesGone.push(...news.notesGone)
+    this.news.board ||= news.board || news.notes.length > 0
+    this.news.pins ||= news.pins
+    this.news.journal ||= news.journal
+  }
+
+  /** What came in is shown: at once, or once a second while a lot comes in. */
+  private tell(now: boolean): void {
+    const { notes, notesGone, board, pins, journal } = this.news
+    if (notes.length + notesGone.length === 0 && !board && !pins && !journal && !this.mended) return
+    if (!now && performance.now() - this.toldAt < 1000) return
+    this.toldAt = performance.now()
+    this.news = nothingNew()
+    this.mended = false
+    const gone = new Set(notesGone.filter((id) => this.host.library.db.getNote(id)?.deletedAt !== null))
+    this.host.applied({ notes: [...new Set(notes)].filter((id) => !gone.has(id)), notesGone: [...gone], board, pins, journal })
+  }
+
+  // ---------------------------------------------------------------- send: everything this one has
+
+  /** True when there is more to send at once. */
+  private async send(folder: CloudFolder, own: readonly number[], how: 'quiet' | 'now'): Promise<boolean> {
+    const { versions } = this
+    const now = this.host.now()
+    // Someone emptied the folder: it is filled again.
+    const missing = !own.includes(this.counter) || this.counter === 0
+    if (!this.unsent && !missing) return false
+    let dirty = missing
+    for (const item of versions.items.values()) if (item.sent !== item.v) dirty = true
+    if (!dirty) {
+      this.unsent = false
+      this.dirtyAt = null
+      return false
+    }
+    if (how === 'quiet' && !missing && now - this.changedAt < QUIET_MS && now - (this.dirtyAt ?? now) < LONGEST_MS) return false
+    if (versions.items.size === 0) return false
+    this.at('out')
+    const pictures = await this.sendPictures(folder)
+    if (!pictures) return true
+    const counter = this.counter + 1
+    const names = new Map<ItemKey, string>()
+    for (const [key, item] of versions.items) names.set(key, item.v)
+    const head: StateHead = {
+      format: STATE_FORMAT, computer: this.computer, counter, name: nameHere(this.host.platform), app: this.host.appVersion, at: now,
+      took: Object.fromEntries(Object.values(this.peers).map((peer) => [peer.id, peer.taken])), was: this.was()
+    }
+    const bytes = await this.wait(packState(head, pictures, this.all()))
+    // Known as ours before it is there: a crash in between never makes it a stranger's.
+    versions.together(() => {
+      this.counter = counter
+      versions.set('counter', counter)
+      versions.set('written', { counter, size: bytes.length })
+    })
+    await this.wait(folder.write(join('computers', this.computer), stateName(counter), bytes))
+    versions.allSent(names)
+    if (!versions.get('unheard')) versions.set('unheard', { counter, at: now })
+    this.unsent = [...versions.items].some(([key, item]) => names.get(key) !== item.v)
+    this.dirtyAt = this.unsent ? now : null
+    // One at a time as new ones come: OneDrive has something to say when many files go at once.
+    const old = own.filter((number) => number <= counter - KEEP_STATES).sort((a, b) => a - b)
+    for (const number of old.slice(0, 2)) await this.wait(folder.remove('computers', this.computer, stateName(number)))
+    return false
+  }
+
+  private async *all(): AsyncIterable<StateItem> {
+    let after = ''
+    for (;;) {
+      const rows = this.versions.page(after, 50)
+      if (rows.length === 0) return
+      for (const { key, value, base } of rows) {
+        const { v, h, at, seen, gone, binned, base: named } = this.versions.items.get(key)!
+        yield { key, v, h, at, seen, gone, binned, base: named, value, baseValue: base }
+      }
+      after = rows[rows.length - 1]!.key
+      await this.breathe()
+    }
+  }
+
+  /** The pictures every item needs, there before the state that needs them. Null: not all yet, go on at once. */
+  private async sendPictures(folder: CloudFolder): Promise<string[] | null> {
+    const { db, attachments } = this.host.library
+    const needed: string[] = []
+    const files = new Map<string, string>()
+    for (const [id, { ref, missing }] of this.versions.pictures) {
+      const row = db.getAttachment(id)
+      if (!row || !db.isAttachmentReferenced(id)) continue
+      needed.push(ref.sha256, ...(ref.preview ? [ref.preview] : []))
+      if (missing || row.sha256 !== ref.sha256) continue
+      files.set(ref.sha256, attachments.originalPath(row))
+      if (ref.preview && row.previewName) files.set(ref.preview, attachments.pathOf(row.previewName))
+    }
+    if (files.size > 0) {
+      const names = new Set(await this.wait(folder.list('pictures')))
+      const open = [...files].filter(([sha]) => !names.has(sha) && !names.has(`.${sha}.icloud`))
+      const until = performance.now() + PICTURE_ROUND_MS
+      let left = open.length
+      for (const [sha, path] of open) {
+        if (performance.now() > until) return null
+        this.at('out', null, left--)
+        const bytes = await this.wait(readFile(path).catch(() => null))
+        // Damaged or gone here: whoever has it whole sends it.
+        if (!bytes || sha256Hex(bytes) !== sha) continue
+        await this.wait(folder.write('pictures', sha, bytes))
+      }
+    }
+    return [...new Set(needed)]
   }
 }
+
+/** `pins` with the ones of notes that live on after all, where they were. */
+function withPins(pins: string[], here: string[], theirs: string[], alive: ReadonlySet<string>): string[] {
+  let out = pins
+  for (const list of [here, theirs]) {
+    for (const [index, id] of list.entries()) {
+      if (!alive.has(id) || out.includes(id)) continue
+      const after = out.indexOf(list[index - 1] ?? '')
+      out = [...out.slice(0, after + 1), id, ...out.slice(after + 1)]
+    }
+  }
+  return out
+}
+
+/** Whether two arrangements say the same of the notes that are in both. */
+function sameOrder(a: BoardValue, b: BoardValue): boolean {
+  const [one, two] = [new Set(a.flat()), new Set(b.flat())]
+  const only = (rows: BoardValue, ids: ReadonlySet<string>): string => canon(rows.map((row) => row.filter((id) => ids.has(id))).filter((row) => row.length > 0))
+  return only(a, two) === only(b, one)
+}
+
+const EXTENSIONS: Record<string, string> = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/gif': '.gif' }
+
+function nothingNew(): SyncApplied {
+  return { notes: [], notesGone: [], board: false, pins: false, journal: false }
+}
+
+/** Something about the folder, not a mistake of ours. OneDrive that is off answers with codes of all kinds. */
+const isCloud = (error: unknown): boolean => error instanceof CloudAway || (typeof (error as { code?: unknown } | null)?.code === 'string' && typeof (error as { syscall?: unknown }).syscall === 'string')
