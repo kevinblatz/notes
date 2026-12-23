@@ -13,6 +13,9 @@ import { Elsewhere } from './Elsewhere'
 import { toldOn } from './model'
 import { useSavedField } from './useSavedField'
 
+/** The start of what he typed, with a sign that there is more: cut without one it looks like words of his are gone. */
+const startOf = (text: string): string => (text.length > 90 ? `${text.slice(0, 89).trimEnd()}…` : text)
+
 /** `book`: whose page of the date (DayPage's own), so his words always land in that calendar, also when saved as the page closes. */
 export function AboutDay({ day, book, record }: { day: DayKey; book: Book; record: Entry | null }) {
   const zone = useConfig().profile.timeZone
@@ -39,7 +42,7 @@ export function AboutDay({ day, book, record }: { day: DayKey; book: Book; recor
                     {on !== day ? `${dayShort(on)}, ` : ''}
                     {clock(journalClock(writeUp.at, zone).minutes)}
                   </span>
-                  <span className="dp-typed-start">{writeUp.text.trim().slice(0, 90)}</span>
+                  <span className="dp-typed-start">{startOf(writeUp.text.trim())}</span>
                 </summary>
                 <p className="dp-typed-text">{writeUp.text}</p>
               </details>

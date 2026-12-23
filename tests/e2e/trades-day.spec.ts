@@ -664,6 +664,8 @@ test('a write-up typed into the box over the file’s day: words stored on the r
   await about.getByTestId('day-about-words').blur()
   await expect.poll(async () => (await storedDays(app))[0]!.data.rawText).toBe('slept bad and came in tired. no screens after ten tonight.')
   await expect(about.getByTestId('day-typed-item')).toHaveCount(1)
+  // Longer than its line: cut with a sign that there is more.
+  await expect(about.locator('.dp-typed-start')).toHaveText(`${WRITE_UP.trim().slice(0, 89).trimEnd()}…`)
   await about.getByTestId('day-typed-item').locator('summary').click()
   await expect(about.getByTestId('day-typed-item').locator('.dp-typed-text')).toHaveText(WRITE_UP)
   expect((await storedDays(app))[0]!.data.dayNotes?.writeUps[0]!.text).toBe(WRITE_UP)
