@@ -324,17 +324,18 @@ const MEMORY = 'tn.q.coach.1'
 /**
  * What of it is everybody's, written one way: each window writes its own. Of Q's memory not where
  * the talk is and what it has reminded him of (the chat travels by the day), and of what he told it
- * not the chart frame, which stays on its computer.
+ * not the chart frame, which stays on its computer. With its keys in order: two computers that put the same
+ * two together in the other order say the same, and would else take it from each other for ever.
  */
 function ofAll(id: string, stored: string): string {
-  if (isDays(id)) return JSON.stringify(dayRows(stored).map(({ image: _image, imageAt: _imageAt, ...row }: DayRow & { image?: unknown; imageAt?: unknown }) => row))
+  if (isDays(id)) return canon(dayRows(stored).map(({ image: _image, imageAt: _imageAt, ...row }: DayRow & { image?: unknown; imageAt?: unknown }) => row))
   try {
     const said: unknown = JSON.parse(stored)
-    if (id !== MEMORY || typeof said !== 'object' || said === null) return JSON.stringify(said)
+    if (id !== MEMORY || typeof said !== 'object' || said === null) return canon(said)
     const { thread: _thread, reminders: _reminders, told: _told, lines: _lines, prefs, ...memory } = said as Record<string, unknown>
-    if (typeof prefs !== 'object' || prefs === null) return JSON.stringify(memory)
+    if (typeof prefs !== 'object' || prefs === null) return canon(memory)
     const { activatedAt: _activatedAt, ...choices } = prefs as Record<string, unknown>
-    return JSON.stringify({ ...memory, prefs: choices })
+    return canon({ ...memory, prefs: choices })
   } catch {
     return stored
   }

@@ -61,6 +61,18 @@ describe('the notes file of one computer', () => {
       }
     }))
 
+  it('and the other say the same of a lesson in another order: nobody writes for that', () =>
+    two(async (pc, mac, rounds) => {
+      pc.library.savePageStore({ 'tn.q.study.v2': '{"done":[],"notes":{"a":"one","b":"two"}}' })
+      await rounds()
+      mac.library.savePageStore({ 'tn.q.study.v2': '{"notes":{"b":"two","a":"one"},"done":[]}' })
+      const states = (): string[] => readdirSync(pc.cloudDir, { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith('.tnsync')).sort()
+      const before = states()
+      expect(before.length).toBeGreaterThan(0)
+      await rounds()
+      expect(states()).toEqual(before)
+    }))
+
   it('has a picture whose file is gone from this disk: it comes out of the cloud folder again', () =>
     two(async (pc, mac, rounds) => {
       const { id } = pc.library.importImage({ bytes: makePng(6, 4, [9, 9, 9]), name: 'chart.png', width: 6, height: 4, preview: null })
