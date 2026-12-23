@@ -139,6 +139,8 @@ export interface LaunchOptions {
   dataDir?: string
   env?: Record<string, string>
   args?: string[]
+  /** A script that runs in the main process before the app's own. */
+  first?: string
   /** Window size to apply after launch (the app otherwise docks to half the screen). */
   size?: { width: number; height: number }
 }
@@ -147,7 +149,7 @@ export interface LaunchOptions {
 export async function launch(options: LaunchOptions = {}): Promise<Launched> {
   const dataDir = options.dataDir ?? freshDataDir()
   const app = await electron.launch({
-    args: [APP, '--no-sandbox', ...(options.args ?? [])],
+    args: [...(options.first ? ['-r', options.first] : []), APP, '--no-sandbox', ...(options.args ?? [])],
     cwd: ROOT,
     env: {
       ...(process.env as Record<string, string>),

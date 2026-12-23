@@ -62,6 +62,29 @@ test('the page reads the app’s own files and no other file on the PC', async (
   rmSync(outside, { recursive: true, force: true })
 })
 
+test('the page is there whatever moment of the start a debugger asks its question in', async () => {
+  // Every test here has one attached, and its first question reads `performance`. Asked just while Node
+  // loads fetch, which hands the page its files, that left it empty for good: no page, and no way to
+  // load it again. By chance that is one start in 170; here it is every one.
+  const dir = mkdtempSync(join(tmpdir(), 'tn-question-'))
+  const first = join(dir, 'ask.cjs')
+  writeFileSync(first, `
+    require('electron').app.whenReady().then(() => {
+      const list = process.moduleLoadList
+      const places = Array.from({ length: 300 }, (_, i) => list.length + i)
+      for (const at of places) Object.defineProperty(Array.prototype, at, { configurable: true, set(value) {
+        Object.defineProperty(this, at, { value, writable: true, configurable: true, enumerable: true })
+        if (this === list && value === 'NativeModule internal/perf/resource_timing') void globalThis.performance
+      } })
+      try { globalThis.fetchIs = new Response('there').status } catch (error) { globalThis.fetchIs = error.message }
+      for (const at of places) delete Array.prototype[at]
+    })`)
+  const { app, quit } = await launch({ first })
+  expect(await app.evaluate(() => (globalThis as unknown as { fetchIs: unknown }).fetchIs)).toBe(200)
+  await quit()
+  rmSync(dir, { recursive: true, force: true })
+})
+
 test('the app’s own recordings load every time they are asked for', async () => {
   const { app, page, quit } = await launch()
   const folder = join(await app.evaluate(({ app: electron }) => electron.getAppPath()), 'out', 'renderer', 'assets')

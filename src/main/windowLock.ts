@@ -12,6 +12,11 @@ import { isAbsolute, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { net, protocol, session, type WebContents } from 'electron'
 
+// Node loads fetch, whose Response hands the page its files, when the first file is asked for, and
+// fetch needs `performance`. Read once before that, it stays whole; read for the first time by a
+// debugger just as fetch is loading, it is empty for good, and no page loads any more.
+performance.now()
+
 const refused = (): Response => new Response('Not here', { status: 403 })
 
 /** True for a file inside `root`. A share on another computer (file://server/...) never is. */
