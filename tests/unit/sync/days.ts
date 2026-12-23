@@ -13,7 +13,7 @@ import type { NoteRecord } from '../../../src/main/store/db'
 import { makePng, tempDir } from '../helpers'
 import { madeDay } from '../made-candles'
 import { Cloud, FAIR, type Weather } from './cloud'
-import { Computer, LESSONS, MEMORY, type OpenSync } from './computer'
+import { canonical, Computer, LESSONS, MEMORY, type OpenSync } from './computer'
 import { dice, disk, type Fault, seedIds } from './guard'
 import { blocksOf, Truth, wordsIn } from './truth'
 
@@ -262,7 +262,7 @@ export class World {
       }
       const line = { id: `line-${this.word()}`, thread: 'q', who: 'You', text: `${this.word()} said to Q`, at: c.now() }
       library.savePageStore({}, { at: c.now(), days: { [key]: { put: [line], drop: [] } } })
-      this.truth.row(c, key, line.id, JSON.stringify(line))
+      this.truth.row(c, key, line.id, canonical(line))
       return this.say(c, `says "${line.text}" to Q`)
     }
     if (kind < 0.8) {
@@ -470,7 +470,7 @@ export class World {
       this.cloud.away(c.cloudDir, false)
       if (!c.linked) {
         await c.link()
-        if (c.library.listLive().length > 0 && this.computers.indexOf(c) > 0) this.truth.stranger(c)
+        if (c.library.listLive().length > 0 && this.computers.indexOf(c) > 0) this.truth.stranger(c, this.computers)
       }
     }
     const shows = (): string => JSON.stringify(this.computers.map((c) => [c.print(), this.cloud.files(c.cloudDir)]))
@@ -485,6 +485,7 @@ export class World {
         c.fuss()
         await c.tick('quiet')
         this.cloud.step(FAIR, () => 0)
+        await new Promise((resolve) => setImmediate(resolve))
       }
       const now = shows()
       quiet = now === last && this.cloud.still ? quiet + 1 : 0
@@ -574,7 +575,7 @@ export interface Told {
 }
 
 /** Lives through a plan; what was wrong at the first evening that was. */
-export async function live(plan: Plan, openSync: OpenSync, seed: number): Promise<Told> {
+export async function live(plan: Plan, openSync: OpenSync, seed: number, seen?: (world: World) => void): Promise<Told> {
   seedIds(seed)
   const world = new World(openSync)
   let wrong: string[] = []
@@ -598,7 +599,7 @@ export async function live(plan: Plan, openSync: OpenSync, seed: number): Promis
           const full = c.library.listLive().length > 0 || c.library.loadJournal().entries.length > 0
           await c.link()
           world.story.push(`${world.story.length + 1}. ${c.name} is linked`)
-          if (full && c !== pc) world.truth.stranger(c)
+          if (full && c !== pc) world.truth.stranger(c, world.computers)
         }
       } else if (what === 'round') await world.round(c, roll)
       else if (what === 'busy round') await world.round(c, roll, true)
@@ -625,6 +626,7 @@ export async function live(plan: Plan, openSync: OpenSync, seed: number): Promis
         const all = madeDay(day)
         c.library.db.candles.keep(day, 'MES=F', all.slice(0, all.length - Math.floor(roll() * 200)), c.now())
       }
+      seen?.(world)
     }
   } catch (error) {
     wrong = [`THE TEST ITSELF: ${error instanceof Error ? error.stack : String(error)}`]

@@ -4,6 +4,8 @@
  *
  *   SYNC_SEEDS=200     so many days made from numbers, and not the usual few
  *   SYNC_SEED=1234     the first number; with SYNC_SEEDS=1 that day alone
+ *   SYNC_PLANS=folder  every day that goes wrong is kept there, as short as it got
+ *   SYNC_PLAN=file     one of those again, and what each computer has after every step
  */
 import { join } from 'node:path'
 import { gunzipSync, gzipSync } from 'node:zlib'
@@ -13,7 +15,7 @@ import { cleanupTempDirs } from '../helpers'
 import { madeDay } from '../made-candles'
 import { FAIR } from './cloud'
 import { type Computer, LESSONS, MEMORY, type OpenSync } from './computer'
-import { live, planOf, shortest, World } from './days'
+import { live, type Plan, planOf, shortest, World } from './days'
 import { dice, disk, seedIds } from './guard'
 import { wordsIn } from './truth'
 
@@ -134,7 +136,7 @@ describe('the first link', () => {
       const own = world.newNote(mac, none)
       await pc.link()
       await mac.link()
-      world.truth.stranger(mac)
+      world.truth.stranger(mac, world.computers)
       expect(await world.evening(), world.story.join('\n')).toEqual([])
       expect(text(pc, note).split(/\bp\d+/)).toHaveLength(13)
       expect(text(pc, own)).not.toBe('')
@@ -196,7 +198,9 @@ describe('writing on both', () => {
       world.add2(pc, world.log(pc), 99)
       world.add2(mac, world.log(mac), 99)
       await same()
-      expect(mac.library.listLive().filter((note) => note.extra.sessionLog)).toHaveLength(1)
+      const days = mac.library.listLive().flatMap((note) => note.extra.sessionLog ?? [])
+      expect(days).toHaveLength(2)
+      expect(new Set(days).size).toBe(2)
     }))
 
   it('in two logs of one day with ids of their own, from before: one log with the words of both', () =>
@@ -299,6 +303,7 @@ describe('writing on both', () => {
       await same()
       expect(memory(mac).map(({ id }) => id)).toEqual(['one', 'two'])
       tell(mac, [fact('two')])
+      world.truth.row(mac, MEMORY, 'one', null)
       await same()
       expect(memory(pc).map(({ id }) => id)).toEqual(['two'])
       tell(pc, [fact('two'), fact('three')])
@@ -566,6 +571,8 @@ describe('the cloud folder', () => {
       expect(Date.now() - from).toBeLessThan(2500)
       pc.cloud.fault = null
       for (const release of pc.cloud.release.splice(0)) release()
+      // The disk answers in its own time.
+      await new Promise((resolve) => setTimeout(resolve, 100))
       await pc.open()
       await same()
     }))
@@ -601,7 +608,18 @@ describe('a program that is killed, a profile that is copied', () => {
 })
 
 describe('days made from a number', () => {
-  const many = Number(process.env.SYNC_SEEDS ?? 24)
+  const one = process.env.SYNC_PLAN
+  if (one)
+    it('one of them, step by step', { timeout: 120_000 }, async () => {
+      const { seed, plan } = JSON.parse(disk.readFileSync(one, 'utf8')) as { seed: number; plan: Plan }
+      let told = 0
+      const { wrong } = await live(plan, openSync, seed, (world) => {
+        console.log([...world.story.slice(told), ...world.computers.map((c) => `      ${c.name}: ${c.library.db.listAll().map((note) => `${note.id}${note.deletedAt === null ? '' : ' (Trash)'} ${note.title ?? ''}[${note.plainText.replaceAll('\n', ' | ')}${note.captions}]`).join('; ')}; pins ${c.library.db.getAllPins().join()}; ${c.library.db.listAllEntries().map((entry) => `${entry.id}${entry.deletedAt === null ? '' : ' (Trash)'} "${entry.data.rawText}"`).join('; ')}`)].join('\n'))
+        told = world.story.length
+      })
+      expect(wrong).toEqual([])
+    })
+  const many = one ? 0 : Number(process.env.SYNC_SEEDS ?? 24)
   const first = Number(process.env.SYNC_SEED ?? 1)
   const lanes = Math.min(4, many)
   for (let lane = 0; lane < lanes; lane++)
@@ -614,8 +632,9 @@ describe('days made from a number', () => {
         if (wrong.length === 0) continue
         const short = await shortest(plan, openSync, seed, Number(process.env.SYNC_SHORTEN_MS ?? 8000))
         cleanupTempDirs()
+        if (process.env.SYNC_PLANS) disk.writeFileSync(join(process.env.SYNC_PLANS, `${seed}.json`), JSON.stringify({ seed, plan: short.plan }))
         const told = short.wrong.length > 0 ? short : { ...(await live(plan, openSync, seed)), plan }
-        bad.push(`SEED ${seed} (${plan.start}), as short as it gets:\n  ${told.story.join('\n  ')}\n  WRONG: ${(told.wrong.length > 0 ? told.wrong : wrong).slice(0, 5).map((what) => what.slice(0, 700)).join('\n  WRONG: ')}`)
+        bad.push(`SEED ${seed} (${plan.start}), as short as it gets:\n  ${told.story.join('\n  ')}\n  WRONG: ${(told.wrong.length > 0 ? told.wrong : wrong).slice(0, 5).map((what) => what.slice(0, 500)).join('\n  WRONG: ')}`)
         if (bad.length >= Number(process.env.SYNC_STOP ?? 1)) break
       }
       expect(bad.join('\n\n')).toBe('')
