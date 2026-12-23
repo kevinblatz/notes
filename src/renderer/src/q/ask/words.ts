@@ -74,8 +74,8 @@ export const TOGETHER: ReadonlyArray<[RegExp, string]> = [
   // The open by its New York time is the open, and "right at" it is at it.
   [/\b(?:8:?30|9:?30) open\b/g, 'open'],
   [/\bright (?=(?:at|on|before|around) )/g, ''],
-  // One weekday named for all of them: "is friday my worst day", "is monday a good day".
-  [/\bis (mon|tues|wednes|thurs|fri)day (?=(?:always |usually |really |still )*(?:my |the |a |one of my )(?:best|worst|good|bad|strongest|weakest|better|weak|strong)\b)/g, 'are $1days '],
+  // One weekday named for all of them: "is friday my worst day", "is monday a good day", "is friday bad for me".
+  [/\bis (mon|tues|wednes|thurs|fri)day (?=(?:always |usually |really |still )*(?:my |the |a |one of my )(?:best|worst|good|bad|strongest|weakest|better|weak|strong)\b|(?:always |usually |really |that |so )*(?:good|bad|better|worse) for me\b)/g, 'are $1days '],
   // "Am I any good on friday", "do I lose on a monday or on friday": what he does on them, and no day of this week.
   [/(?<=\b(?:how do i (?:trade|do|perform)|do i (?:do (?:better|worse|well|bad|good)|always|usually|ever|suck|lose|win|make|trade|overtrade)|which is (?:better|worse))\b(?![^|]*\b(?:this|last|next|today|yesterday|tomorrow|did|was|were|coming)\b)[^|]*)\b(mon|tues|wednes|thurs|fri)day\b/g, '$1days'],
   [/\b(?:what is|whats|what's) the (?:story|deal|verdict|word) (?:with|on|about)\b/g, 'how is'],

@@ -49,6 +49,19 @@ describe('a question that names its own trades', () => {
     expect(slotsOf(answer.ask)).toBe('record · Fri Dec 11 · each one')
     expect(answer.text).toMatch(/^2 trades/)
   })
+  it('"show me my losers this month" lists them, whatever was asked before', async () => {
+    for (const before of ['what days should i not trade', 'how long do i hold winners', 'whats my best setup']) expect(slotsOf(reads('show me my losers this month', world, before)), before).toBe('record · this month · loss · each one')
+    expect(slotsOf(reads('show me my losers', world, 'whats my worst day of the week'))).toBe('record · loss · each one')
+  })
+  it('"why did that work" is about the trade before it, never about all of them', async () => {
+    const answer = await asks('why did that work', made, world, 'what was my last trade')
+    expect(slotsOf(answer.ask)).toContain('why · it')
+    expect(answer.text).toContain('10:00')
+  })
+  it('"is friday bad for me", asked on a Friday, is about his Fridays', () => {
+    expect(slotsOf(reads('is friday bad for me', world))).toBe('compare · Fridays')
+    expect(slotsOf(reads('how was friday', world))).toBe('recap · today')
+  })
   it('"what was my last trade" is that one trade, told as one', async () => {
     expect(await text('what was my last trade', made)).toMatch(/10:00 short: .*lost \$20/)
   })

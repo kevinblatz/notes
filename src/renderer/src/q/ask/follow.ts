@@ -25,8 +25,8 @@ export const FOLLOWS = /^(?:(?:ok|and|so|now|but|yeah|cool|nice|hmm|alright|well
 const OWN = /^(?:(?:ok|and|so|but|hey|yo|q) )*(?:have|has|had|did|do|does|how|what|which|when|where|who|why|am|is|are|was|were|can|could|should|would|will)\b/
 /** "Which one", "how many was that": it points at the question before it. */
 const POINTS = /\b(?:that|those|this|these|it|they|them|ones?)\b/
-/** "Show me my trades from last Friday": all of them, whatever he asked before it. */
-const ALL_MINE = /^(?:(?:ok|and|so|now|q) )*(?:show me|give me|pull up|list) (?:all )?(?:of )?my trades\b/
+/** "Show me my trades from last Friday", "show me my losers this month": all of them, whatever he asked before it. */
+const ALL_MINE = /^(?:(?:ok|and|so|now|q) )*(?:show me|give me|pull up|list) (?:all )?(?:of )?my \w+/
 /** Nothing in it but what a slot took and small words: "just the ifvgs", "on the 5m", "tuesday". */
 const bareSlots = (line: Line): boolean => (!OWN.test(line.words) || (POINTS.test(line.text) && !IDLE_IT.test(line.words))) && short(line.text).split(' ').every((word) => /^[A-Z]$/.test(word) || word === BREAK || SMALL.has(word) || /^(?:only|just|same|ones?)$/.test(word))
 
@@ -72,7 +72,7 @@ const HIS_RATE = whole(String.raw`what (?:is|was) my (?:win ?rate|hit rate|avera
 const WHICH_DAY = /^(?:(?:and|so|ok|but) )*which day (?:was|is) (?:the |my )?(?:best|worst)$/
 /** "What's the win rate": of them too, and never of one trade. */
 const THEIR_RATE = whole(String.raw`(?:what (?:is|was) )?(?:the |my )?(?:win ?rate|hit rate|rate|average|avg|profit factor)(?: (?:on|of|for|with) (?:those|them|these|that|it|this))?`)
-const BARE_WHY = whole(String.raw`(?:why|how come)(?: (?:is that|not|did it|was it|was that|did that|did i))?(?: (?:lose|win|a loser|a winner|a loss|a win))?`)
+const BARE_WHY = whole(String.raw`(?:why|how come)(?: (?:is that|not|did it|was it|was that|did that|did i))?(?: (?:lose|win|work|fail|a loser|a winner|a loss|a win))?`)
 /** "What about the one before that", "and the next one". */
 export const NEXT_TO = new RegExp(String.raw`${LEAD}(?:(?:what about|how about|how (?:was|is|about|did)|show me|what was|give me) )*(?:the )?(?:(?:one|trade) (?:right |just )*(before|after)(?: (?:that|it|this)(?: one)?)?|(next|previous|prior) (?:one|trade))(?: (?:go|do|end))?$`)
 /** The wants "it" can be asked with; the rest of them are how that trade went. */
@@ -152,7 +152,7 @@ export function pointing(line: Line, found: Found, previous: Ask | null, { named
   // "Which one is there more of", after two sides of his: one of the two.
   const either = previous?.versus != null && /\bwhich (?:one|side|of (?:them|the two|those))\b/.test(words)
   const ofStretch = !second && previous?.days != null && previous.days.from !== previous.days.to && OF_ONE_KIND.has(previous.want) && WHICH_DAY.test(words)
-  return { its, them, back, why, judged, step, follows: previous !== null && (tail || them || either || ofStretch || FOLLOWS.test(words) || bareSlots(line)) && !(ALL_MINE.test(words) && found.days.length > 0) }
+  return { its, them, back, why, judged, step, follows: previous !== null && (tail || them || either || ofStretch || FOLLOWS.test(words) || bareSlots(line)) && !(ALL_MINE.test(words) && found.days.length > 0 && !POINTS.test(words)) }
 }
 
 /** Makes it a question about that one trade; false when it is none ("what does it mean"). */
@@ -251,7 +251,7 @@ export function carryOver(ask: Ask, before: Ask, line: Line, own: Want | null): 
   const weak = !fresh && (own === null || (own === 'recap' && ask.measure !== 'when') || (own === 'record' && !(ask.measure === 'rate' && before.want === 'biggest')) || own === 'chat' || own === 'define' || own === 'feeling' || own === 'level')
   const day = own === 'recap' || (named.length === 1 && named[0] === 'days')
   if (weak) {
-    ask.want = before.want === 'act' || before.want === 'feeling' ? (own ?? 'record') : axis && named.includes(axis) ? 'record' : before.want === 'recap' && !day ? 'record' : before.want
+    ask.want = ask.lists && ALL_MINE.test(line.words) && before.want !== 'passes' ? 'record' : before.want === 'act' || before.want === 'feeling' ? (own ?? 'record') : axis && named.includes(axis) ? 'record' : before.want === 'recap' && !day ? 'record' : before.want
     if (before.want === 'compare' && before.versus) {
       const kind = Object.keys(before.versus[0])[0] as keyof Filters
       if (named.includes(kind) || (kind === 'without' && named.includes('tags'))) ask.want = 'record'
