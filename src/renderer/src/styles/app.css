@@ -846,11 +846,29 @@ kbd {
   margin: 0.35em 0 0.6em;
   max-width: 100%;
 }
-.note-image-button {
-  display: block;
-  width: 100%;
-  cursor: var(--cursor-zoom-in);
+.note-image-frame {
+  position: relative;
   border-radius: 6px;
+}
+/* A picture outside the open note is a way into it; the button in its corner opens it bigger. */
+.note-image-zoom {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ground) 82%, transparent);
+  color: var(--ink);
+  cursor: var(--cursor-zoom-in);
+  opacity: 0;
+  transition: opacity 110ms var(--ease);
+}
+.note-image-zoom:focus-visible,
+:is(.note-image-frame, .ni-frame):hover > .note-image-zoom {
+  opacity: 1;
 }
 .note-image img,
 .image-frame img {
@@ -876,7 +894,7 @@ kbd {
   line-height: 1.4;
   text-align: left;
 }
-.note-image[data-missing] img {
+.note-image[data-missing] :is(img, .note-image-zoom) {
   display: none;
 }
 .note-image[data-missing] .note-image-missing,
@@ -985,7 +1003,7 @@ kbd {
   max-width: calc(var(--picture-width, 100%) - var(--card-gap));
   margin: var(--card-gap) var(--card-gap) 0.15em 0;
 }
-.board.is-compact .note-image-button {
+.board.is-compact .note-image-frame {
   width: fit-content;
   max-width: 100%;
 }
@@ -2288,6 +2306,9 @@ p.setting-help {
   .preview-words {
     max-width: 640px;
   }
+}
+.preview-words.is-his {
+  cursor: var(--cursor-text);
 }
 .preview-word {
   display: flex;

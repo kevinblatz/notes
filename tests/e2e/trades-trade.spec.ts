@@ -932,7 +932,7 @@ test('the Notes zoom is the same viewer: wheel at the pointer, double click, the
   await expect.poll(() => page.locator('.image-node img').evaluateAll((images) => images.length === 1 && (images[0] as HTMLImageElement).naturalWidth > 0)).toBe(true)
   await page.keyboard.press('Control+Enter')
   await expect(focusView(page)).toBeHidden()
-  await notes(page).first().locator('.note-image-button').first().click()
+  await notes(page).first().locator('.note-image-zoom').first().click()
   const preview = page.getByTestId('image-preview')
   await expect(preview).toBeVisible()
   await expect.poll(() => scaleOf(page, preview)).toBeGreaterThan(0)
@@ -966,7 +966,7 @@ test('the Notes zoom is the same viewer: wheel at the pointer, double click, the
   await expect(preview).toBeHidden()
   await expect(focusView(page)).toBeHidden()
   // A click beside the picture closes it too.
-  await notes(page).first().locator('.note-image-button').first().click()
+  await notes(page).first().locator('.note-image-zoom').first().click()
   await expect(preview).toBeVisible()
   await expect.poll(() => scaleOf(page, preview)).toBeGreaterThan(0)
   const again = await geometry(page, preview)

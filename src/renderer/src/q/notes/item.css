@@ -25,6 +25,10 @@
   max-width: var(--ni-across);
   margin: 0;
 }
+.ni-frame {
+  position: relative;
+  max-width: 100%;
+}
 .ni-shot .shot-image {
   display: block;
   max-width: 100%;
@@ -35,6 +39,9 @@
 }
 .ni-shot button.shot-image {
   cursor: var(--cursor-zoom-in);
+}
+.ni-shot button.shot-image:not(:only-child) {
+  cursor: var(--cursor-pointer);
 }
 .ni-shot .shot-image.is-missing {
   display: grid;

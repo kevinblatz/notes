@@ -3,14 +3,16 @@
  * around this trade", Q's cards): his picture, small, with the words under it (items.ts). The list
  * itself says the time the row stands at. A picture or a line says its own only when its minute is
  * another than that of the one above it, and a line says when its words were changed later. A click
- * on a picture opens it large, as it does in the note.
+ * on a picture opens it large; in a list that opens his note (`opens`) it goes into the note, to write
+ * on under it, as on the note's card, and the button in its corner opens it large.
  */
+import { Maximize2 } from 'lucide-react'
 import type { CSSProperties, ReactNode } from 'react'
 import type { NoteEntry } from '@shared/noteEntries'
 import type { PictureBox } from '@shared/smallPicture'
 import { ShotImage } from '../../trades/ui/ShotImage'
 import { noteName } from './collect'
-import { openNoteAt, openPictureAt } from './open'
+import { openNoteAt, openPictureAt, openUnder } from './open'
 import './item.css'
 
 interface ShotsProps {
@@ -22,20 +24,30 @@ interface ShotsProps {
   room: PictureBox
   /** What stands under a picture: its caption, its own time. */
   below?: (picture: NoteEntry, i: number) => ReactNode
+  /** A click goes into the note there; a picture's corner opens it large. */
+  opens?: boolean
 }
 
-export function Shots({ look, noteId, pictures, room, below }: ShotsProps) {
+export function Shots({ look, noteId, pictures, room, below, opens = false }: ShotsProps) {
   if (pictures.length === 0) return null
   return (
     <div className="ni-shots" style={{ '--ni-across': `${room.across}px`, '--ni-down': `${room.down}px` } as CSSProperties}>
       {pictures.map((picture, i) => (
         <figure key={i} className={`ni-shot ${look}-picture`}>
-          <ShotImage
-            className={`${look}-shot`}
-            box={room}
-            shot={{ attachmentId: picture.attachmentId ?? '', caption: picture.caption ?? '', width: null, height: null }}
-            onOpen={() => void openPictureAt(noteId, picture)}
-          />
+          <div className="ni-frame">
+            <ShotImage
+              className={`${look}-shot`}
+              box={room}
+              shot={{ attachmentId: picture.attachmentId ?? '', caption: picture.caption ?? '', width: null, height: null }}
+              label={opens ? 'Write under this picture' : undefined}
+              onOpen={() => void (opens ? openUnder : openPictureAt)(noteId, picture)}
+            />
+            {opens ? (
+              <button type="button" className="note-image-zoom" title="Open bigger" aria-label="Open bigger" onClick={() => void openPictureAt(noteId, picture)}>
+                <Maximize2 size={13} />
+              </button>
+            ) : null}
+          </div>
           {below?.(picture, i)}
         </figure>
       ))}
@@ -43,7 +55,7 @@ export function Shots({ look, noteId, pictures, room, below }: ShotsProps) {
   )
 }
 
-interface NoteItemProps extends Omit<ShotsProps, 'pictures' | 'below'> {
+interface NoteItemProps extends Omit<ShotsProps, 'pictures' | 'below' | 'opens'> {
   /** Pictures, then the words under them; the first is what the row stands at. */
   entries: readonly NoteEntry[]
   /** The pictures its words stand under, from before this part of the list, and the most room one gets: they have a row of their own. */
@@ -88,12 +100,13 @@ export function NoteItem({ look, noteId, entries, under = [], beside, lead, room
   return (
     <div className={`ni ${look}-item`}>
       {lead ? <p className="ni-lead">{lead}</p> : null}
-      <Shots look={look} noteId={noteId} pictures={under} room={beside ?? room} below={lead ? undefined : (picture, i) => own(picture.at, i > 0 ? time(under[i - 1]!.at) : time(first.at))} />
+      <Shots look={look} noteId={noteId} pictures={under} room={beside ?? room} opens={opens} below={lead ? undefined : (picture, i) => own(picture.at, i > 0 ? time(under[i - 1]!.at) : time(first.at))} />
       <Shots
         look={look}
         noteId={noteId}
         pictures={pictures}
         room={room}
+        opens={opens}
         below={(picture, i) => (
           <>
             {!opens && words(picture) ? <figcaption>{words(picture)}</figcaption> : null}

@@ -853,7 +853,7 @@ test('restore into a brand-new profile: preview first, Add is the default, Repla
   await closePanel(page)
 
   // The larger preview loads the full-resolution original from the restored files.
-  await noteByText(page, 'Screens above').locator('.note-image-button').nth(1).click()
+  await noteByText(page, 'Screens above').locator('.note-image-zoom').nth(1).click()
   await expect(page.getByTestId('image-preview')).toBeVisible()
   await expect.poll(async () => page.locator('[data-testid="image-preview"] img').evaluate((image) => (image as HTMLImageElement).naturalWidth)).toBe(2400)
   await page.keyboard.press('Escape')

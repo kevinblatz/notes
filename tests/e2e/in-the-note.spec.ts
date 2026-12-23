@@ -259,7 +259,7 @@ test('a picture comes out of a note: copy, save, open bigger; pasted again it is
   await menu(page).filter({ hasText: 'Copy picture' }).click()
   await expect.poll(async () => (await clipboardPicture(app)).png).not.toBeNull()
   await copyHtmlToClipboard(app, '<p>other</p>', 'other')
-  await noteByText(page, 'second note').locator('.note-image-button').first().click()
+  await noteByText(page, 'second note').locator('.note-image-zoom').first().click()
   await expect(page.getByRole('button', { name: 'Save picture as' })).toBeVisible()
   await page.keyboard.press('Control+c')
   await expect.poll(async () => (await clipboardPicture(app)).png).not.toBeNull()
@@ -280,7 +280,7 @@ test('a note’s charts open as a set, from the note and from its card; one drop
   await page.keyboard.press('Escape')
   await expect(count).toHaveCount(0)
   await log(page)
-  await notes(page).first().locator('.note-image-button').first().click()
+  await notes(page).first().locator('.note-image-zoom').first().click()
   await expect(count).toHaveText('1 of 3')
   await page.keyboard.press('Escape')
 

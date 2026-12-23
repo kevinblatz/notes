@@ -7,7 +7,7 @@ import { describe, expect, test } from 'vitest'
 import { IMAGE_NODE, withoutTimes } from '@shared/content'
 import { entriesOf } from '@shared/noteEntries'
 import { organizeNote } from '@shared/organize'
-import { captionWith, itemsOf, keptUnder, kindsOf, setOfPicture, setsOf } from '@shared/pictureWords'
+import { captionWith, itemsOf, keptUnder, kindsOf, setOfPicture, setsOf, writesUnder } from '@shared/pictureWords'
 import { logParagraph, quickNoteLine, snapshotCaption } from '@shared/sessionLog'
 import { Speller } from '@shared/spelling'
 import type { RichDoc, RichNode } from '@shared/types'
@@ -211,4 +211,15 @@ test('Organize carries no sentence out of a picture’s words and none into them
   // Among one picture's own words, and in the loose text after them, it does as before.
   expect(after(pic(1), p(''), swept, aside, gap, p(''), p('water'))).toBe('P1 / _ / Price swept the low. / Anyway the displacement left a FVG on the 5 minute. / Ugh my neighbor is drilling again. / _ / Water')
   expect(after(pic(1), p('long here'), p(''), swept, aside, gap)).toBe('P1 / Long here / _ / Price swept the low. / Anyway the displacement left a FVG on the 5 minute. / Ugh my neighbor is drilling again.')
+})
+
+test('where he writes on under a picture: after its words, on the empty line kept for them, or right under it', () => {
+  const at = (nth: number, ...content: RichNode[]): number | null => writesUnder(doc(...content), nth)
+  expect(at(0, p('plan'), pic(1), p('a'), p('b'), p(''), p('c'))).toBe(3)
+  expect(at(1, pic(1), p('a'), pic(2), p(''))).toBe(3)
+  expect(at(0, pic(1), pic(2), p('a'))).toBe(2)
+  // With no words under either: under the first right there, under the last on the line kept for it.
+  expect([at(0, pic(1), pic(2), p('')), at(1, pic(1), pic(2), p(''))]).toEqual([0, 2])
+  expect(at(1, pic(1), quote(p('said'), pic(2)))).toBe(1)
+  expect([at(1, pic(1)), at(-1, pic(1)), at(0)]).toEqual([null, null, null])
 })

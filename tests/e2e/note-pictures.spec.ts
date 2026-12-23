@@ -287,7 +287,7 @@ test('opened bigger from a card: the chart he clicked, though the same one stand
   await page.waitForSelector('.app[data-ready="true"]')
   const card = notes(page).filter({ hasText: 'the same twice' })
   const words = page.getByTestId('preview-words')
-  await card.locator('.note-image-button').nth(1).click()
+  await card.locator('.note-image-zoom').nth(1).click()
   await expect(page.getByTestId('preview-count')).toHaveText('2 of 2')
   await expect(words).toHaveText('at night')
   await page.keyboard.press('ArrowLeft')

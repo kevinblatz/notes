@@ -34,7 +34,7 @@ vi.mock('../../src/renderer/src/components/ErrorBoundary', () => ({ ErrorBoundar
 vi.mock('../../src/renderer/src/q/notes/SaidToQ', () => ({ SaidToQ: ({ moment }: { moment: { text: string } }) => moment.text }))
 vi.mock('../../src/renderer/src/state/store', () => ({ getState: () => h.store, useStore: () => undefined, appNow: () => NOW }))
 vi.mock('../../src/renderer/src/state/actions', () => ({ goToNote: async () => {}, openImagePreview: (...args: unknown[]) => h.opened.push(args) }))
-vi.mock('../../src/renderer/src/components/pictureMenu', () => ({ openNotePictures: (doc: RichDoc, nth: number) => h.opened.push([doc, nth]) }))
+vi.mock('../../src/renderer/src/components/pictureMenu', () => ({ openNotePictures: (doc: RichDoc, nth: number, noteId: string) => h.opened.push([doc, nth, noteId]) }))
 vi.mock('../../src/renderer/src/trades/store', () => ({ entryById: () => null, getTrades: () => h.trades, useTrades: (pick: (s: unknown) => unknown) => pick(h.trades) }))
 vi.mock('../../src/renderer/src/trades/select', () => ({ allEntries: () => h.entries, useAllEntries: () => h.entries, useConfig: () => h.trades.config }))
 vi.mock('../../src/renderer/src/trades/actions', () => ({ openEntry: () => {} }))
@@ -165,7 +165,7 @@ describe('a picture and the words under it are one row', () => {
     keep('n1', [chart('a', ct('09:20')), { type: 'blockquote', content: [chart('b', ct('09:21')), chart('c', ct('09:22'))] }, chart('d', ct('09:23'))])
     const pictures = entriesIn('n1')!
     await openPictureAt('n1', pictures[2]!)
-    expect(h.opened).toEqual([[expect.objectContaining({ type: 'doc' }), 2]])
+    expect(h.opened).toEqual([[expect.objectContaining({ type: 'doc' }), 2, 'n1']])
     keep('n1', [p('all gone', ct('09:20'))])
     await openPictureAt('n1', pictures[2]!)
     expect(h.opened[1]).toEqual(['chart-c', ''])

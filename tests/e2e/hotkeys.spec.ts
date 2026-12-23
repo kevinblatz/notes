@@ -381,7 +381,7 @@ test('the strip keeps its keys over a drawing and stays in sight over the image 
   await pressAt(app, 'snapshot', at(25, 13, 5, 0))
   const card = page.locator('.board > .note').filter({ hasText: '13:00:00 — e1 entry 3 here' })
   await expect(card.locator('img')).toBeVisible()
-  await card.locator('.note-image-button').first().click()
+  await card.locator('.note-image-zoom').first().click()
   const preview = page.getByTestId('image-preview')
   await expect(preview).toBeVisible()
   await pressAt(app, 'quickNote', at(25, 13, 6, 0))

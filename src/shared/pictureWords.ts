@@ -112,6 +112,22 @@ export function setOfPicture(doc: RichDoc, nth: number): { pictures: RichNode[];
   return null
 }
 
+/**
+ * Where he writes on under the nth picture of a note, as the number of a top-level block: the last of
+ * its words, else the empty line kept for them, else the picture itself. Null when the note has no
+ * such picture.
+ */
+export function writesUnder(doc: RichDoc, nth: number): number | null {
+  let before = 0
+  for (const [at, block] of (doc.content ?? []).entries()) {
+    before += picturesIn(block).length
+    if (nth < 0 || nth >= before) continue
+    const set = setsOf(doc).find(({ pictures }) => pictures.includes(at))
+    return set?.words.at(-1) ?? (set && at === set.pictures.at(-1) && set.end > at + 1 ? at + 1 : at)
+  }
+  return null
+}
+
 /** The lines of a block as they read: a list's items, one by one. */
 const linesOf = (node: RichNode): string[] =>
   (node.content ?? []).some((child) => child.type === 'text') ? (node.content ?? []).map((child) => (child.type === 'hardBreak' ? '\n' : textOf(child))).join('').split('\n') : (node.content ?? []).flatMap(linesOf)

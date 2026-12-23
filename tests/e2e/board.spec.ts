@@ -662,7 +662,7 @@ test('a card with a picture and text shows both: a tall picture is kept low and 
   expect(compact.card).toBeLessThan(line * 16)
   expect((await cardFacts(page, 'Fill on the phone')).fade).toBe(0)
   // The picture still opens.
-  await noteByText(page, 'Fill on the phone').locator('.note-image-button').click()
+  await noteByText(page, 'Fill on the phone').locator('.note-image-zoom').click()
   await expect(page.getByRole('dialog')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toBeHidden()
