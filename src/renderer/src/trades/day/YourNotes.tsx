@@ -56,6 +56,9 @@ export function useDayNotes(day: DayKey, trades: readonly Entry[], planned: bool
 /** A line as it reads beside its time: a quick note without the clock it starts with. */
 const wordsOf = (entry: NoteEntry): string => ((entry.kind === 'picture' ? entry.caption : entry.text) ?? '').replace(LOG_LINE, '').replace(/^\d{1,2}:\d{2}(?::\d{2})? · /, '').trim()
 
+/** The room of a picture in the list (styles/trades-day.css, `.dn-shot`). */
+const SHOT = { across: 124, down: 78 }
+
 function Written({ noteId, entries }: { noteId: string; entries: readonly NoteEntry[] }) {
   const words = entries.map(wordsOf).filter(Boolean).join('\n')
   const first = entries[0]!
@@ -66,6 +69,7 @@ function Written({ noteId, entries }: { noteId: string; entries: readonly NoteEn
           <ShotImage
             key={entry.attachmentId}
             className="dn-shot"
+            box={SHOT}
             shot={{ attachmentId: entry.attachmentId ?? '', caption: entry.caption ?? '', width: null, height: null }}
             onOpen={() => openImagePreview(entry.attachmentId ?? '', entry.caption ?? '')}
           />

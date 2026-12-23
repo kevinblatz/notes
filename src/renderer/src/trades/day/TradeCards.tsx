@@ -38,6 +38,9 @@ import { SaidOnlyHelp } from '../said/SaidOnlyHelp'
 import { cardOf, runToSplit, splitLine, withoutWords, type TradeCard } from './model'
 import { splitRun, undoSplit } from './writeUp'
 
+/** The room of a card's picture (styles/trades-day.css, `.tcard-shot`). */
+const CARD = { across: 58, down: 38 }
+
 function Card({ entry, card, canSplit, onSplit }: { entry: Entry; card: TradeCard; canSplit: boolean; onSplit: () => void }) {
   const config = useConfig()
   const unit = useUnit()
@@ -111,7 +114,7 @@ function Card({ entry, card, canSplit, onSplit }: { entry: Entry; card: TradeCar
         </span>
         {shot ? (
           <span className="tcard-shot" aria-hidden="true" data-testid="day-card-shot" data-from={noted ? 'notes' : 'trade'}>
-            <ShotImage shot={shot} />
+            <ShotImage shot={shot} box={CARD} />
           </span>
         ) : null}
         <span className="tcard-result">

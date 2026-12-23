@@ -55,7 +55,7 @@ export const Tile = memo(function Tile({ entry, group, ctx, unit, selected, show
       data-tone={facts.tone ?? undefined}
     >
       <div className="log-tile-cover">
-        {cover ? <ShotImage shot={cover} box={{ across: width, down: (width * 10) / 16, cover: true }} /> : <DrawnCover entryId={entry.id} words={facts.words} />}
+        {cover ? <ShotImage shot={cover} box={{ across: width, down: (width * 10) / 16, cover: true }} /> : <DrawnCover entryId={entry.id} words={facts.words} width={width} />}
         <Star on={facts.starred} size={15} className="log-tile-star" />
         {shots > 1 ? <span className="log-tile-more">{shots} pictures</span> : null}
       </div>
@@ -76,9 +76,10 @@ export const Tile = memo(function Tile({ entry, group, ctx, unit, selected, show
 })
 
 /** A trade with no picture of its own, as its page has it: on its day's chart of his, the picture in his notes, on the kept candles; else its first words. */
-function DrawnCover({ entryId, words }: { entryId: string; words: string }) {
+function DrawnCover({ entryId, words, width }: { entryId: string; words: string; width: number }) {
   const drawn = useDrawnOn(entryId)
   const noted = useNotePicture(entryId)
-  if (noted && drawn !== 'his') return <ShotImage shot={notedShot(noted)} />
+  // A note does not say how large its picture is: of a chart twice as wide as high, the tile cuts a tenth off each side.
+  if (noted && drawn !== 'his') return <ShotImage shot={notedShot(noted)} box={{ across: width * 1.25, down: (width * 10) / 16 }} />
   return drawn ? <EntryChart entryId={entryId} view="trade" bare className="log-tile-drawn" testId="log-tile-chart" /> : <p className="log-tile-words">{words}</p>
 }
