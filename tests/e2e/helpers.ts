@@ -15,12 +15,22 @@ export const editorBody = (page: Page): Locator => page.locator('.focus-editor .
  */
 export const RESTORE_WAIT = 60_000
 
-/** A point in the open space below the last note (board coordinates). */
+/**
+ * A point in the open space below the last note (board coordinates). It is measured once the cards
+ * have come to rest: one just drawn has only a guess of its height until the first picture is painted
+ * (`contain-intrinsic-size`), and a click under that guess went into the long note above it.
+ */
 export async function emptyPointBelow(page: Page): Promise<{ x: number; y: number }> {
-  return page.evaluate(() => {
+  return page.evaluate(async () => {
     const element = document.querySelector<HTMLElement>('[data-testid="board"]')!
-    const cards = Array.from(element.querySelectorAll<HTMLElement>(':scope > .note'))
-    const bottom = cards.reduce((max, card) => Math.max(max, card.offsetTop + card.offsetHeight), 0)
+    const foot = (): number => Array.from(element.querySelectorAll<HTMLElement>(':scope > .note')).reduce((max, card) => Math.max(max, card.offsetTop + card.offsetHeight), 0)
+    let bottom = foot()
+    for (let same = 0; same < 2; ) {
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+      const now = foot()
+      same = now === bottom ? same + 1 : 0
+      bottom = now
+    }
     return { x: Math.round(element.clientWidth / 2), y: bottom + 90 }
   })
 }
