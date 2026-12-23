@@ -62,6 +62,7 @@ interface Block {
 
 const textOf = (node: RichNode): string => (node.type === 'text' ? (node.text ?? '') : node.type === 'hardBreak' ? '\n' : (node.content ?? []).map(textOf).join(node.content?.some((child) => child.type === 'text') ? '' : '\n'))
 const holdsPicture = (node: RichNode): boolean => node.type === IMAGE_NODE || (node.content ?? []).some(holdsPicture)
+const timesIn = (node: RichNode): number[] => (node.content ?? []).flatMap((child) => [storedTime(child.attrs?.[WRITTEN_AT]) ?? [], timesIn(child)].flat())
 const wordsIn = (text: string): string[] => text.split(/\s+/).filter((word) => !isBlank(word))
 const pictureOf = (node: RichNode): string => String(node.attrs?.attachmentId)
 
@@ -318,6 +319,9 @@ const oneLineOf = (x: Block, y: Block): boolean => x.at === null || y.at === nul
 function oneOfBoth(a: Block, b: Block): boolean {
   if (!a.under || !b.under || a.under.some((id) => b.under!.includes(id))) return true
   if (a.at !== null && b.at !== null) return a.at === b.at
+  // A list has no time of its own, the lines in it have.
+  const inside = HOLDERS.has(a.node.type) ? timesIn(a.node) : []
+  if (inside.length > 0 && same(inside, timesIn(b.node))) return true
   if (a.words.length >= 4 || (a.after === b.after && a.after.includes('"text":'))) return true
   return a.under.some((id) => b.beside.has(id)) || b.under.some((id) => a.beside.has(id))
 }

@@ -139,6 +139,13 @@ describe('pictures and their words', () => {
   test('the same words under two pictures are two', () => {
     expect(lines(null, ['P1', 'long'], ['P2', 'long'])).toEqual(['P1', 'long', 'P2', 'long'])
   })
+  test('a list whose lines were written in one moment is one, whatever picture each put above it', () => {
+    const timed = (at: number): RichNode => ({ type: 'bulletList', content: [{ type: 'listItem', content: [para('out early', at)] }] })
+    const above = (name: string, before: string, at: number): NoteValue => note({ type: 'doc', content: [para(before), picture(name), timed(at)] })
+    const lists = (value: NoteValue): number => value.content.content!.filter((node) => node.type === 'bulletList').length
+    expect(lists(merge(null, above('0001', 'one', T), above('0002', 'two', T)))).toBe(1)
+    expect(lists(merge(null, above('0001', 'one', T), above('0002', 'two', T + MINUTE)))).toBe(2)
+  })
   test('one picture has both captions', () => {
     expect(lines(['P1:a'], ['P1:a here'], ['P1:a there'])).toEqual(['P1:a here · a there'])
     expect(lines(['P1'], ['P1:here'], ['P1'])).toEqual(['P1:here'])
