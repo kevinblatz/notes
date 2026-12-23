@@ -5,6 +5,7 @@
 import { dayKeyOf, type DayChanges } from '@shared/qDays'
 import { api } from '../lib/api'
 import { keptPage, mirrorPage, mirrorSoon, mirrorsQ } from '../state/pageStore'
+import { joined, ledgerFrom, readLedger, writeLedger } from './findings/ledger'
 import { canWrite, initial, KEY, patch, q, save, whenSaved, type Fact, type Line, type Preferences } from './memory'
 import { ALL_LOST, chatLine, exported, keptLine, MAX_FACTS, NEWEST, readLine, readSaved, type KeptLine } from './saved'
 
@@ -102,7 +103,8 @@ export async function takeLines(gone: (line: Line) => boolean): Promise<() => vo
 
 export async function exportMemory(): Promise<string> {
   await wholeChat()
-  return exported(q())
+  const found = readLedger(localStorage)
+  return exported(q(), found.rows.length > 0 ? { found } : {})
 }
 /** Put with what is here: nothing here is lost, and nothing comes twice. */
 function together(facts: Fact[], lines: KeptLine[], change: { prefs?: Preferences } = {}): void {
@@ -122,6 +124,8 @@ export async function restore(raw: string, settings = false): Promise<string> {
   if (!canWrite()) throw new Error('Cannot replace unreadable memory.')
   await wholeChat().catch(() => undefined)
   together(read.saved.facts, read.saved.lines, settings ? { prefs: read.saved.prefs } : {})
+  const found = ledgerFrom((JSON.parse(raw) as { found?: unknown }).found)
+  if (found.rows.length > 0) writeLedger(localStorage, joined(readLedger(localStorage), found))
   return read.lost
 }
 /** Days of the chat from a backup (@shared/qDays.ts), put with the chat here. */

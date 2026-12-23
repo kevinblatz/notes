@@ -3,6 +3,7 @@ import { marketOpen } from '@shared/bias/dates'
 import { appNow, getState } from '../state/store'
 import { toast } from '../state/actions'
 import { storedSymbol } from '../news/useBias'
+import { useFindingsReady } from './findings/now'
 import { useEvidence } from './insights/evidence'
 import { addReminder, navigate, q, useQ, type Navigation } from './memory'
 import { openReviewedDay, openTradingDay } from './reviewReminder'
@@ -11,6 +12,8 @@ import { watchNotices, type Notice } from './watch'
 
 export function QWatch(nav: Navigation) {
   const active = useQ((s) => s.prefs.active && !!s.prefs.activatedAt)
+  // Whatever his reminders: a pattern waits until he asks for it.
+  useFindingsReady()
   return active ? <Watcher {...nav} /> : null
 }
 function Watcher({ openQ, openNews }: Navigation) {

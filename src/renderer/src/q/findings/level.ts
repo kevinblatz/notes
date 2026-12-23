@@ -25,6 +25,7 @@
 import { chooseBasis, moneyOf, totals, type Observation } from '../insights/model'
 import { MIN_SAMPLE, enoughGroup, wilson } from '../sample'
 import { ownCuts, searchCuts, sidesOf, type Cut, type Kind, type Limits } from './cuts'
+import { keyOf } from './ledger'
 import { SIDE_DAYS, SIDE_MIN, lookAt, scoreBeside, scoresOf, type Look, type Score, type Sides } from './luck'
 import type { DayKey } from '@shared/trades/types'
 import type { Row, Table } from './table'
@@ -97,10 +98,9 @@ export type Words = (row: Row) => ReadonlySet<string>
 export interface Held {
   /** The last day it had read, the time before. */
   ran: DayKey | null
-  /** By id and version (`keyOf`): the day it was first seen, and whether he was told. */
+  /** By id and version (ledger.ts `keyOf`): the day it was first seen, and whether he was told. */
   rows: ReadonlyMap<string, { firstSeen: DayKey; told: boolean }>
 }
-export const keyOf = (cut: { id: string; version: number }): string => `${cut.id}@${cut.version}`
 
 export interface Options {
   held?: Held

@@ -468,4 +468,25 @@ describe('in every copy', () => {
     await expect(other.restore('{"facts":"no"}')).rejects.toThrow()
     await expect(other.restore('[]')).rejects.toThrow()
   })
+
+  it('Export takes the patterns Q found along, and Restore puts them with the ones here: what he was told once is not told again', async () => {
+    const FOUND = 'tn.q.found.1'
+    const pattern = (id: string, firstSeen: string, level: string, lastTold: object = {}) => ({ id, version: 1, firstSeen, level, lastTold })
+    const app = await start()
+    expect(JSON.parse(await app.exportMemory())).not.toHaveProperty('found')
+    storage.setItem(FOUND, JSON.stringify({ version: 1, ran: '2026-11-20', rows: [pattern('after:600', '2026-11-06', 'holds', { early: '2026-11-06', holds: '2026-11-20' }), pattern('tag:sweep', '2026-11-13', 'early')] }))
+    const text = await app.exportMemory()
+    expect(OLD.safeParse(JSON.parse(text)).error).toBeUndefined()
+
+    // Here Q met one of them later and has not told him.
+    storage.setItem(FOUND, JSON.stringify({ version: 1, ran: '2026-11-27', rows: [pattern('side:long', '2026-11-27', 'early'), pattern('after:600', '2026-11-27', 'early')] }))
+    expect(await app.restore(text)).toBe('')
+    const { ran, rows } = JSON.parse(storage.getItem(FOUND)!)
+    expect(ran).toBe('2026-11-27')
+    expect(rows).toHaveLength(3)
+    expect(rows).toEqual(expect.arrayContaining([pattern('side:long', '2026-11-27', 'early'), pattern('after:600', '2026-11-06', 'early', { early: '2026-11-06', holds: '2026-11-20' }), pattern('tag:sweep', '2026-11-13', 'early')]))
+    // A file without them, or with something else there, takes nothing away.
+    for (const found of [undefined, 7, { version: 2, rows: [] }]) await app.restore(JSON.stringify({ ...MEMORY, found }))
+    expect(JSON.parse(storage.getItem(FOUND)!).rows).toHaveLength(3)
+  })
 })

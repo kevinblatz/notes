@@ -6,13 +6,14 @@
  *   toTell(findings, ledger, day)    the one pattern a week line may tell on that day
  *   told(ledger, finding, day)       he was told, so he is not told again
  *   heldFrom(ledger)                 the part of it a level depends on (level.ts)
+ *   joined(ledger, other)            put with the one of a Memory file (notesFile.ts)
  *
  * It is needed for two things only. A pattern is told once at each level, in the week it got there. And
  * a pattern that rests on words he wrote weeks later cannot count the trades in between as proof.
  * Without it, patterns start again as new.
  */
 import type { DayKey } from '@shared/trades/types'
-import { keyOf, type Finding, type Findings, type Held, type Level } from './level'
+import type { Finding, Findings, Held, Level } from './level'
 
 export interface Kept {
   /** The cut (cuts.ts): ids and numbers. */
@@ -30,6 +31,9 @@ export interface Ledger {
   ran: DayKey | null
   rows: Kept[]
 }
+
+/** A cut as it was defined when it was found. */
+export const keyOf = (cut: { id: string; version: number }): string => `${cut.id}@${cut.version}`
 
 export const FOUND_KEY = 'tn.q.found.1'
 const ROWS_MAX = 200
@@ -66,7 +70,11 @@ export function readLedger(storage: Pick<Storage, 'getItem'>): Ledger {
 }
 
 export function writeLedger(storage: Pick<Storage, 'setItem'>, ledger: Ledger): void {
-  storage.setItem(FOUND_KEY, JSON.stringify(ledger))
+  try {
+    storage.setItem(FOUND_KEY, JSON.stringify(ledger))
+  } catch {
+    // No room: the patterns start again as new the next time.
+  }
 }
 
 const wasTold = (row: Kept): boolean => !!(row.lastTold.early ?? row.lastTold.holds)
@@ -112,4 +120,16 @@ export function told(ledger: Ledger, finding: Finding, day: DayKey): Ledger {
   if (level === 'count' || rowOf(ledger, finding)?.lastTold[level]) return ledger
   const row = rowOf(ledger, finding) ?? { id: finding.id, version: finding.version, firstSeen: finding.seen ?? day, level, lastTold: {} }
   return { ...ledger, rows: [...ledger.rows.filter((one) => one !== row), { ...row, lastTold: { ...row.lastTold, [level]: day } }].slice(-ROWS_MAX) }
+}
+
+/** Both, for a file of Q's memory put with the one here: the first day of the two, and what he was told by either he was told. */
+export function joined(ledger: Ledger, other: Ledger): Ledger {
+  const rows = new Map(other.rows.map((row) => [keyOf(row), row]))
+  for (const row of ledger.rows) {
+    const theirs = rows.get(keyOf(row))
+    rows.delete(keyOf(row))
+    rows.set(keyOf(row), theirs ? { ...row, firstSeen: theirs.firstSeen < row.firstSeen ? theirs.firstSeen : row.firstSeen, lastTold: { ...theirs.lastTold, ...row.lastTold } } : row)
+  }
+  const ran = [ledger.ran, other.ran].filter((day) => day !== null).sort().at(-1) ?? null
+  return { version: 1, ran, rows: [...rows.values()].slice(-ROWS_MAX) }
 }

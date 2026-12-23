@@ -7,7 +7,7 @@
  *   findingsAt(day)          as they stood at the end of that day, for the page of an earlier week
  *   patternToTell(day)       the one pattern the line under that day's week may tell, and
  *   patternTold(finding, day)  that it did (ledger.ts)
- *   useFindingsReady(loaded) QWatch.tsx: read again after a change, in the window's idle moments, and noted
+ *   useFindingsReady()       QWatch.tsx: read again after a change, in the window's idle moments, and noted
  *
  * They are worked out from his journal each time it changed, and only the ledger is kept. What his notes
  * say comes through the q switch (notes/collect.ts) every time a pattern is asked for: a note switched
@@ -43,12 +43,7 @@ function ledgerNow(): Ledger {
   return stored!.ledger
 }
 function keep(ledger: Ledger): void {
-  if (ledger === ledgerNow()) return
-  try {
-    writeLedger(localStorage, ledger)
-  } catch {
-    // No room: the patterns start again as new the next time.
-  }
+  if (ledger !== ledgerNow()) writeLedger(localStorage, ledger)
 }
 
 // ---------------------------------------------------------------- his limits
@@ -177,7 +172,8 @@ function whenIdle(): void {
   )
 }
 
-export function useFindingsReady(loaded: boolean): void {
+export function useFindingsReady(): void {
+  const loaded = useTrades((s) => s.loaded)
   const all = useAllEntries()
   const days = useTrades((s) => s.days)
   const { setups, confluences, profile } = useConfig()
