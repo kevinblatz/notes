@@ -290,6 +290,9 @@ export class Truth {
         for (const known of this.blocks.values()) if (known.note === note.id && (known.latest === null || known.movedBy.size > 0)) known.loose = true
       }
       for (const entry of c.library.db.listAllEntries()) if (c.printEntry(entry) !== other.printEntry(other.library.db.getEntry(entry.id)) || this.latest.get(`entry/${entryKey(entry)}`) !== c.printEntry(entry)) differs(`entry/${entryKey(entry)}`)
+      // Deleted for good here before they met: nobody can tell that from never having had it.
+      for (const note of other.library.db.listAll()) if (!c.library.db.getNote(note.id)) differs(`note/${note.id}`)
+      for (const entry of other.library.db.listAllEntries()) if (!c.library.db.getEntry(entry.id)) differs(`entry/${entryKey(entry)}`)
     }
     for (const row of this.rows.values()) if (row.value === null) row.loose = true
     for (const pin of this.pins.values()) pin.by.add('the past')
