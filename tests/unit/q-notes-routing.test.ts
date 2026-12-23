@@ -11,6 +11,7 @@ import { defaultJournalConfig } from '@shared/trades/defaults'
 import { setQ } from '@shared/qSwitch'
 import type { Entry, EntryData } from '@shared/trades/types'
 import type { Note, RichNode } from '@shared/types'
+import { on } from './findings-made'
 import { blankData } from './trades/harness'
 
 /** A Chicago wall-clock time in December 2026 (CST, UTC-6). */
@@ -39,12 +40,17 @@ vi.mock('../../src/renderer/src/q/memory', () => ({
 }))
 vi.mock('../../src/renderer/src/state/store', () => ({ getState: () => h.store, useStore: () => undefined, appNow: () => NOW }))
 vi.mock('../../src/renderer/src/trades/select', () => ({ allEntries: () => h.entries }))
-vi.mock('../../src/renderer/src/trades/store', () => ({ getTrades: () => ({ loaded: true, config: { profile: { timeZone: 'America/Chicago' } } }) }))
+vi.mock('../../src/renderer/src/trades/store', () => ({ getTrades: () => ({ loaded: true, config: defaultJournalConfig('America/Chicago', 0), days: {} }) }))
 vi.mock('../../src/renderer/src/q/research/moments', () => ({ loadMoments: async () => {}, readMoments: () => h.moments }))
 vi.mock('../../src/renderer/src/q/insights/evidence', async () => {
   const { indexJournal, reportEvidence } = await vi.importActual<typeof import('../../src/renderer/src/q/insights/model')>('../../src/renderer/src/q/insights/model')
-  const journal = indexJournal([], defaultJournalConfig('America/Chicago', 0), '2026-12-17')
-  return { getEvidence: (text: string) => ({ ...reportEvidence(journal, text), journal, each: () => [{ name: '', journal, entries: [] }], loaded: true, error: null }) }
+  return {
+    getEvidence: (text: string) => {
+      const entries = h.entries as Entry[]
+      const journal = indexJournal(entries, defaultJournalConfig('America/Chicago', 0), '2026-12-17', NOW)
+      return { ...reportEvidence(journal, text), journal, each: () => [{ name: '', journal, entries }], loaded: true, error: null }
+    }
+  }
 })
 vi.mock('../../src/renderer/src/q/voice/VoicePicker', () => ({ stopSpeaking: () => {}, isSpeechEnabled: () => false }))
 vi.mock('../../src/renderer/src/q/capture/log', () => ({}))
@@ -73,10 +79,10 @@ const read = note('r1', 'Market read', [p(LATEST, ct(17, '09:35')), p('The 4H cl
 const lecture = note('l1', 'Order block lecture notes', [p('A lecture line written at 9:40, never read by Q.', ct(17, '09:40'))])
 
 const trade = (id: string, patch: Partial<EntryData>): Entry => ({ id, revision: 1, createdAt: NOW, updatedAt: NOW, deletedAt: null, data: blankData({ day: '2026-12-17', loggedAt: NOW, instrument: 'MES', direction: 'long', ...patch }) })
-const FILLED = trade('e-file', { entryMin: 9 * 60 + 42, imported: { source: 'tradesyncer', at: NOW, contract: 'MESZ6', trades: [{ account: 'Sample-1', key: 'k1' }], tIn: ct(17, '09:42') + 12_000, tOut: ct(17, '09:47') } })
+const FILLED = trade('e-file', { entryMin: 9 * 60 + 44, exitMin: 9 * 60 + 49, legs: [on('Sample-1', 4100)], imported: { source: 'tradesyncer', at: NOW, contract: 'MESZ6', trades: [{ account: 'Sample-1', key: 'k1' }], tIn: ct(17, '09:44') + 12_000, tOut: ct(17, '09:49') } })
 const SAID = trade('e-said', { entryMin: 9 * 60 + 50, direction: 'short', said: { at: ct(17, '09:51'), via: 'typed' } })
 const MISSED = trade('e-missed', { entryMin: 10 * 60 + 5, missed: true })
-const LATER = trade('e-later', { entryMin: 11 * 60, imported: { source: 'tradesyncer', at: NOW, contract: 'MESZ6', trades: [{ account: 'Sample-1', key: 'k2' }], tIn: ct(17, '11:00'), tOut: ct(17, '11:05') } })
+const LATER = trade('e-later', { entryMin: 11 * 60, exitMin: 11 * 60 + 5, legs: [on('Sample-1', -2300)], imported: { source: 'tradesyncer', at: NOW, contract: 'MESZ6', trades: [{ account: 'Sample-1', key: 'k2' }], tIn: ct(17, '11:00'), tOut: ct(17, '11:05') } })
 
 beforeEach(() => {
   h.q = { ...h.q, provider: 'ollama', draft: '', lines: [], error: '' }
@@ -110,7 +116,7 @@ describe('what happened between X and Y: the timeline lane', () => {
       { kind: 'moment', at: ct(17, '09:33'), momentId: 'm1' },
       { kind: 'entry', at: ct(17, '09:35'), noteId: 'r1' },
       { kind: 'entry', at: ct(17, '09:36'), noteId: 'r1' },
-      { kind: 'trade', at: ct(17, '09:42') + 12_000, entryId: 'e-file' },
+      { kind: 'trade', at: ct(17, '09:44') + 12_000, entryId: 'e-file' },
       { kind: 'trade', at: ct(17, '09:50'), entryId: 'e-said' },
       { kind: 'trade', at: ct(17, '10:05'), entryId: 'e-missed' }
     ])
@@ -134,10 +140,11 @@ describe('what happened between X and Y: the timeline lane', () => {
   })
 
   it('stats wording still goes to the time filter exactly as before', async () => {
-    for (const question of ['What was my win rate on MES between 9:10 AM and 9:20 AM CT?', 'what did I trade between 9:30 and 10:15 today', 'How did I do between 9:30 and 10:15?']) {
-      const { extra } = await ask(question)
+    // The one trade his file has in it (9:44), and not the one he only told or the setup he let go.
+    for (const [question, said] of [['What was my win rate on MES between 9:10 AM and 9:20 AM CT?', 'None. You have 2 MES trades, none of them 9:10–9:20 AM.'], ['what did I trade between 9:30 and 10:15 today', 'Trades 9:30–10:15 AM today: one, the 9:44 long, +$41.'], ['How did I do between 9:30 and 10:15?', '9:30–10:15 AM: once, today’s 9:44 long, +$41. One trade says nothing.']] as const) {
+      const { text, extra } = await ask(question)
       expect(extra.timeline, question).toBeUndefined()
-      expect(extra.evidence, question).toBe(`${question} `)
+      expect(text, question).toBe(said)
     }
     expect(timelineAsked('show my pnl between 9:30 and 10:15')).toBe(false)
     expect(timelineAsked('what happened between 9:30 and 10:15')).toBe(true)
@@ -196,7 +203,7 @@ describe('have I seen this before: the reads lane', () => {
     expect(text).toBe('2 reads in your notes name Triple top.\nTimes are when you wrote them, Chicago time (CT).')
     expect(extra.reads).toEqual({ items: [{ noteId: 'r1', at: ct(17, '09:35') }, { noteId: 't1', at: ct(14, '09:41') }] })
     expect(extra.timeline).toBeUndefined()
-    expect((await ask('what happened after the open yesterday')).text).toBe('Ask for a range, like “between 9:30 and 10:15”.')
+    expect((await ask('what happened after breakfast yesterday')).text).toBe('I didn’t get “after breakfast”. Say it another way and I’ll look.')
   })
 
   it('trade questions keep going to Similar setups, lessons to Learn', () => {
@@ -227,9 +234,9 @@ describe('a question about something else keeps its own answer', () => {
 
   it('with a note open, or a market read in his last message, stats, behaviour, replay and news questions are not taken for "this"', async () => {
     const LANES: Array<[string, (answer: { text: string; extra: Record<string, unknown> }) => void]> = [
-      ['Have I had a losing day this week?', ({ extra }) => expect(extra.evidence).toBe('Have I had a losing day this week? ')],
-      ['When was the last time I got stopped out?', ({ extra }) => expect(extra.research).toBe('behavior')],
-      ['Did I note my mood on red days?', ({ extra }) => expect(extra.research).toBe('behavior')],
+      ['Have I had a losing day this week?', ({ text }) => expect(text).toBe('No red day this week. You traded 1 day.')],
+      ['When was the last time I got stopped out?', ({ text }) => expect(text).toBe('Your last loss, today’s 11:00 long: lost $23 in 5 minutes.')],
+      ['Did I note my mood on red days?', ({ text }) => expect(text).toBe('Nothing tagged that lost money.')],
       ['pull up my session replay', ({ extra }) => expect(extra.research).toBe('replay')],
       ['What happened last time CPI came out?', ({ text }) => expect(text).toBe('No market snapshot is available. Check News for feed status.')]
     ]
@@ -263,15 +270,16 @@ describe('a question about something else keeps its own answer', () => {
       expect((await ask(question)).extra.reads, question).toBeDefined()
     }
     expect(readsAsked('When was the last time I got stopped out at the London low?')).toBe(false)
-    expect((await ask('When was the last time I got stopped out at the London low?')).extra.research).toBe('behavior')
+    expect((await ask('When was the last time I got stopped out at the London low?')).text).toBe('None that you wrote down. No trade since Dec 17 names the London low.')
   })
 
   it('stats, the market brief and the replay library keep their questions, with a time in them or not', async () => {
-    for (const question of ['show me my stats between 9:30 and 10:15', 'show me the stats between 9:30 and 10:15', 'show me my stats for today', 'give me my mistakes from Monday', 'give me the mistakes from Monday']) {
+    const [between, monday] = ['9:30–10:15 AM: once, today’s 9:44 long, +$41. One trade says nothing.', 'I don’t have Mon Dec 14. Your journal starts Dec 17.']
+    for (const [question, said] of [['show me my stats between 9:30 and 10:15', between], ['show me the stats between 9:30 and 10:15', between], ['show me my stats for today', 'Today: 1 of 2 won, +$18.'], ['give me my mistakes from Monday', monday], ['give me the mistakes from Monday', monday]] as const) {
       expect(timelineAsked(question), question).toBe(false)
-      const { extra } = await ask(question)
+      const { text, extra } = await ask(question)
       expect(extra.timeline, question).toBeUndefined()
-      expect(extra.evidence, question).toBe(`${question} `)
+      expect(text, question).toBe(said)
     }
     // A daily rule replayed on his days stays with What if.
     for (const question of ['what happened between 9:30 and 10:15 if I stopped after 2 losses', 'simulate what happened between 9:30 and 10:15']) {
@@ -288,7 +296,7 @@ describe('a question about something else keeps its own answer', () => {
     for (const question of ['what is on the economic calendar', 'what’s on the calendar today']) expect((await ask(question)).text, question).toBe('No market snapshot is available. Check News for feed status.')
     for (const question of ['How much did I make on my Funded calendar this month?', 'how am I doing on my funded calendar', 'what is my win rate in my funded calendar?']) {
       expect(timelineAsked(question), question).toBe(false)
-      expect((await ask(question)).extra.evidence, question).toBe(`${question} `)
+      expect((await ask(question)).text, question).toBe('Nothing in Funded yet. Every trade I have is on Eval.')
     }
     // His own words still ask for the timeline.
     expect(timelineAsked('Hey Q, give me what happened between the time of 9:30 and 10:15')).toBe(true)

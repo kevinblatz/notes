@@ -115,29 +115,30 @@ describe('the news brief', () => {
 describe('Q answers for the calendar he names', () => {
   it('Funded, or Eval, alone and under its name; with neither named, both counted together and the dollars of the one showing', async () => {
     const funded = await ask('How much did I make on my Funded calendar this month?')
-    expect(funded).toMatch(/^Funded · This month · 1 trade · 1 W · \+\$500 net/)
-    expect(await ask('What is my win rate on Funded?')).toMatch(/^Funded · All time · 1 trade · .*You won 1 of 1 trades with results/)
-    expect(await ask('how much did I make on eval this week?')).toMatch(/^Eval · This week · 2 trades · 1 W 1 L · \+\$100 net/)
-    expect(await ask('how am I doing on my funded calendar')).toMatch(/^Funded · /)
+    expect(funded).toMatch(/^Trades on Funded this month: once, today’s 9:50 long, \+\$500\./)
+    expect(await ask('What is my win rate on Funded?')).toMatch(/^On Funded: 1 of 1 won: today’s 9:50 long, \+\$500\./)
+    expect(await ask('how much did I make on eval this week?')).toMatch(/^Trades on Eval this week: \+\$100, 1 of 2 won\./)
+    expect(await ask('how am I doing on my funded calendar')).toMatch(/^On Funded: /)
     expect(await ask('show my trades on the calendar')).not.toBe(NO_NEWS)
     expect(await ask('what is on the economic calendar')).toBe(NO_NEWS)
-    expect(await ask('What is my win rate?')).toMatch(/^All time · 3 trades · 2 W 1 L · \+\$100 net in Eval on 2\. You won 2 of 3 /)
+    expect(await ask('What is my win rate?')).toBe('2 of 3 won, +$100 in Eval on 2. No rate yet. Only 3 so far.')
     show('funded')
-    expect(await ask('What is my win rate?')).toMatch(/^All time · 3 trades · 2 W 1 L · \+\$500 net in Funded on 1\. You won 2 of 3 /)
+    expect(await ask('What is my win rate?')).toBe('2 of 3 won, +$500 in Funded on 1. No rate yet. Only 3 so far.')
     show('eval')
     // No rate from one calendar's few trades either.
-    expect(await ask('What is my win rate on Funded?')).toContain('not enough yet: 1 of 30')
+    expect(await ask('What is my win rate on Funded?')).toMatch(/One trade says nothing\.$/)
+    expect(await ask('What is my win rate on Funded?')).not.toContain('%')
   })
 
   it('both named: a line for each, never the two added together', async () => {
     const both = await ask('compare my eval and funded calendars')
-    expect(both.split('\n').map((line) => line.split(' · ').slice(0, 3).join(' · '))).toEqual(['Eval · All time · 2 trades', 'Funded · All time · 1 trade'])
-    expect(both).not.toContain('3 trades')
+    expect(both.split('\n')).toEqual([expect.stringMatching(/^On Eval: 1 of 2 won, \+\$100\./), expect.stringMatching(/^On Funded: .*\+\$500\./)])
+    expect(both).not.toMatch(/of 3|3 trades/)
     expect(both).not.toContain('+$600')
   })
 
   it('a time of day, a replayed rule, a pattern and a habit are of that calendar too', async () => {
-    expect(await ask('How much did I make before 9:45 AM on my eval?')).toMatch(/^Eval · All time · Entries before 09:45 CT [\s\S]*\+\$200 net on 1 of 1/)
+    expect(await ask('How much did I make before 9:45 AM on my eval?')).toMatch(/^Trades before 9:45 AM on Eval: once, today’s 9:35 long, \+\$200\./)
     // Two losses in a row in each calendar the day before: only that calendar's days are replayed.
     const day = '2026-11-25'
     seed(
@@ -145,22 +146,23 @@ describe('Q answers for the calendar he names', () => {
       at('f1', '9:40', -20_000, { day, book: 'funded' }), at('f2', '10:10', -20_000, { day, book: 'funded' }), at('f3', '10:45', -70_000, { day, book: 'funded' })
     )
     const rule = await ask('What if I stopped after two losses on my funded account?')
-    expect(rule).toMatch(/^Funded · All time · Stop after 2 consecutive losses each day/)
-    expect(rule).toContain('Actual −\u2060$1,100 → replay −\u2060$400')
-    expect(await ask('What if I stopped after two losses on eval?')).toContain('Actual +$100 → replay −\u2060$200')
-    expect(await ask('What if I only traded between 9:30 and 10:00 on my funded?')).toMatch(/^Funded · Only entries/)
-    expect(await ask('Do I trade better long or short on funded?')).toMatch(/^Funded · /)
-    expect(await ask('How often do I revenge trade on my funded account?')).toMatch(/^Funded · Revenge trading/)
+    // −$1,100 as it was, −$400 with the rule; on Eval +$100, and −$200 with it.
+    expect(rule).toMatch(/^On Funded: stopping after 2 losses in a row: \$700 better over 1 day, 1 trade skipped\./)
+    expect(await ask('What if I stopped after two losses on eval?')).toMatch(/^On Eval: stopping after 2 losses in a row: \$300 worse over 1 day, 1 trade skipped\./)
+    expect(await ask('What if I only traded between 9:30 and 10:00 on my funded?')).toMatch(/^On Funded: only 9:30–10 AM: \$900 better over 1 day, 2 trades skipped\./)
+    expect(await ask('Do I trade better long or short on funded?')).toMatch(/^On Funded: Longs: 0 of 3 won, −\u2060\$1,100\. Shorts: none\./)
+    expect(await ask('How often do I revenge trade on my funded account?')).toBe('On Funded: none of your 3 trades is marked Revenge trade.')
   })
 
   it('with no trade in that calendar, it says so of that calendar', async () => {
     seed(at('e1', '9:35', 20_000))
-    expect(await ask('What is my win rate on Funded?')).toMatch(/^Funded · I don’t see any trades with results yet/)
+    expect(await ask('What is my win rate on Funded?')).toBe('Nothing in Funded yet. Every trade I have is on Eval.')
   })
 
   it('a model on this PC is given that calendar’s trades, under its name', async () => {
     h.provider = 'ollama'
-    await ask('What stands out in my results on Funded?')
+    // Open talk is all that goes to a model: his figures Q tells itself.
+    await ask('How should I think about my results on Funded?')
     const { journal } = JSON.parse(h.contexts[0]!) as { journal: string }
     expect(journal).toContain('Only his Funded calendar.')
     expect(journal).toContain('+$500')
@@ -194,10 +196,9 @@ describe('one decision counts once, on however many accounts and in whichever ca
   it('the same count, the same rate line and the same What if, with the Funded copies and without', async () => {
     seed(...sixteen((...one) => [evalOnly(...one)]))
     const [rate, whatIf] = await answers()
-    expect(rate).toContain('16 trades · 12 W 4 L')
-    expect(rate).toContain('Win rate: not enough yet: 16 of 30')
-    expect(whatIf).toMatch(/^All time · Stop after the first loss each day\. Actual /)
-    expect(whatIf).toContain('across 12 eligible days (0 excluded)')
+    expect(rate).toBe('12 of 16 won, +$840. No rate yet. Only 16 so far.')
+    expect(whatIf).toMatch(/^Stopping after the first loss: \$90 better over 12 days, 1 trade skipped\./)
+    expect(whatIf).not.toContain('left out')
 
     for (const copies of [
       // Kept twice: the file was dropped on each calendar.
@@ -208,15 +209,15 @@ describe('one decision counts once, on however many accounts and in whichever ca
       seed(...copies)
       const both = await answers()
       // Only the words that say whose dollars they are come with the second calendar.
-      expect(both[0]!.replace('net in Eval', 'net')).toBe(rate)
-      expect(both[1]).toBe(`Eval · ${whatIf}`)
-      expect(both.join('\n')).not.toMatch(/32 trades|32 of|16 trades · 24/)
+      expect(both[0]!.replace(' in Eval', '')).toBe(rate)
+      expect(both[1]!.replace(' in Eval', '')).toBe(whatIf)
+      expect(both[1]).toContain('better in Eval over')
+      expect(both.join('\n')).not.toMatch(/32 trades|32 of|24 of|of 32/)
       // With Funded showing: the same decisions, that account's dollars.
       show('funded')
       const funded = await answers()
-      expect(funded[0]).toContain('16 trades · 12 W 4 L · +$420 net in Funded. You won 12 of 16')
-      expect(funded[0]).toContain('Win rate: not enough yet: 16 of 30')
-      expect(funded[1]).toMatch(/^Funded · All time · Stop after the first loss each day\. Actual \+\$420 /)
+      expect(funded[0]).toBe('12 of 16 won, +$420 in Funded. No rate yet. Only 16 so far.')
+      expect(funded[1]).toMatch(/^Stopping after the first loss: \$45 better in Funded over 12 days, 1 trade skipped\./)
     }
   })
 

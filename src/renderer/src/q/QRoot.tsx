@@ -36,7 +36,8 @@ import { Composer, focus, prompt } from './Composer'
 import { getStatus, type QStatus } from './QProvider'
 import { findLesson } from './learn/catalog'
 import { requestListen } from './activation'
-import { canUndoCapture, undoCapture, reviewDownloads } from './capture/log'
+import { canUndoCapture, reviewDownloads } from './capture/log'
+import { undoNote, unremember } from './takeBack'
 import { stopSpeaking } from './voice/VoicePicker'
 import { audioState, observeAudio } from './voice/playback'
 import { useSyncExternalStore } from 'react'
@@ -46,6 +47,7 @@ import { dayLabel } from '@shared/trades/query'
 import type { DayKey } from '@shared/trades/types'
 import { goLab, panelNames } from './research/routes'
 import { NoteAnswerCard } from './notes/NoteCards'
+import { Said } from './Said'
 import './coach.css'
 const Lab = lazy(() => import('./research/Lab'))
 const CandleReview = lazy(() => import('./candles/CandleReview'))
@@ -163,37 +165,12 @@ function Charts({ line }: { line: Line }) {
     </div>
   )
 }
-async function undoNote(line: Line) {
-  if (q().busy || !line.entry) return
-  patch({ busy: 'Undoing', warning: '' })
+async function undo(line: Line) {
   try {
-    if (!(await undoCapture(line.entry))) {
-      patch({ warning: 'I couldn’t undo this change. Check the entry in Trades.' })
-      return
-    }
-    stopSpeaking()
-    if (line.decision)
-      await import('./research/moments')
-        .then((m) => m.removeMoment(line.decision!))
-        .catch(() => patch({ warning: 'Removed from Trades. Your words to Q could not be taken back: they still stand on that day.' }))
-    const state = q()
-    patch({
-      lines: state.lines.map((item) =>
-        item.id === line.id ? { ...item, entry: undefined, source: 'Undone', text: 'Removed this change from Trades.' } : item
-      ),
-      ...(state.link === line.entry ? { link: '', lane: state.lane === 'followup' ? 'ask' : state.lane } : {})
-    })
-    save()
+    if (await undoNote(line)) stopSpeaking()
   } catch (error) {
     patch({ warning: issue(error) })
-  } finally {
-    patch({ busy: '' })
   }
-}
-function unremember(line: Line) {
-  forget(line.fact!)
-  patch({ lines: q().lines.map((item) => (item.id === line.id ? { ...item, fact: undefined, source: 'Undone', text: 'Taken out of memory.' } : item)) })
-  save()
 }
 function Bubble({ line, nav, latest, last }: { line: Line; nav: Navigation; latest: boolean; last: boolean }) {
   const you = line.who === 'You'
@@ -213,7 +190,7 @@ function Bubble({ line, nav, latest, last }: { line: Line; nav: Navigation; late
         )}
         <time>{showDate(line.at)}</time>
       </div>
-      <div className="q-bubble">{line.shown ?? line.text}</div>
+      {!you && line.source === 'Built-in' && line.shown === undefined ? <Said text={line.text} /> : <div className="q-bubble">{line.shown ?? line.text}</div>}
       {/* A model's answer to his notes around a trade: shown here, never kept (shared/trades/quotedNotes.ts NOTES_ANSWER). */}
       {line.shown !== undefined && <p className="q-caption">{line.text}</p>}
       {!you && <NoteAnswerCard timeline={line.timeline} reads={line.reads} nav={nav} />}
@@ -252,7 +229,7 @@ function Bubble({ line, nav, latest, last }: { line: Line; nav: Navigation; late
                 Add to trade
               </button>
               {latest && canUndoCapture(line.entry) && (
-                <button className="qb-action" disabled={!!q().busy} onClick={() => void undoNote(line)}>
+                <button className="qb-action" disabled={!!q().busy} onClick={() => void undo(line)}>
                   <Undo2 size={14} /> Undo
                 </button>
               )}

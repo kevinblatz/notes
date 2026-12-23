@@ -1,7 +1,9 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import { indexJournal, reportEvidence, type Observation } from '../../src/renderer/src/q/insights/model'
-import { defaultJournalConfig } from '@shared/trades/defaults'
+import { reportEvidence } from '../../src/renderer/src/q/insights/model'
 import { NOTES_ANSWER, NOTES_AROUND_HEADER } from '@shared/trades/quotedNotes'
+import { at, chicago, journalFrom, ofMade } from './ask-made'
+import { on, took } from './findings-made'
+import { entry } from './trades/fixtures'
 
 const state = vi.hoisted(() => ({
   provider: 'off',
@@ -39,13 +41,16 @@ vi.mock('../../src/renderer/src/q/memory', () => ({
   relevant: (facts: Array<{ kind: string; text: string }>) => facts.map((fact) => fact.kind + ' · ' + fact.text)
 }))
 vi.mock('../../src/renderer/src/q/insights/evidence', () => ({
-  getEvidence: (text: string) => ({ ...reportEvidence(journal, text), journal, each: () => [{ name: '', journal, entries: [] }], loaded: true, error: null })
+  getEvidence: (text: string) => ({ ...reportEvidence(journal, text), journal, each: () => [{ name: '', journal, entries }], loaded: true, error: null })
 }))
 vi.mock('../../src/renderer/src/q/voice/VoicePicker', () => ({ stopSpeaking: () => {}, isSpeechEnabled: () => false }))
 vi.mock('../../src/renderer/src/q/capture/log', () => ({}))
-vi.mock('../../src/renderer/src/state/store', () => ({}))
+vi.mock('../../src/renderer/src/state/store', () => ({ appNow: () => NOW }))
 vi.mock('../../src/renderer/src/news/useBias', () => ({}))
 vi.mock('../../src/renderer/src/trades/actions', () => ({ ensureJournalLoaded: async () => {} }))
+vi.mock('../../src/renderer/src/trades/store', () => ({ getTrades: () => ({ loaded: true, config }) }))
+/** What the answers are made from (q/ask/now.ts): the entries below, in place of the window's stores. */
+vi.mock('../../src/renderer/src/q/ask/now', () => ({ ofNow: (_book: unknown, asked: string, before?: string) => ofMade(entries, { now: NOW, config, facts: state.facts as never, asked, before }) }))
 vi.mock('../../src/renderer/src/q/QProvider', () => ({
   getStatus: async () => ({ provider: state.provider, model: state.provider }),
   ask: async (question: string) => {
@@ -59,39 +64,19 @@ const { intent, send } = await vi.importActual<{
 }>('../../src/renderer/src/q/coach')
 
 const today = '2026-12-11'
-const journal = indexJournal([], defaultJournalConfig('America/Chicago', 0), today)
-journal.runs.add('2026-12-09')
-for (const [symbol, day] of [
-  ['NQ', today],
-  ['MES', '2026-12-10']
-] as const) {
-  for (const minute of [540, 550, 560]) {
-    const net = minute === 560 ? (symbol === 'MES' ? -50000 : 50000) : -10000
-    const row: Observation = {
-      id: day + minute,
-      day,
-      title: symbol,
-      minute,
-      start: minute * 60000,
-      end: (minute + 1) * 60000,
-      outcome: net < 0 ? 'loss' : 'win',
-      net,
-      gross: null,
-      r: null,
-      accounts: 1,
-      fees: symbol === 'NQ' ? 100 : 300,
-      cues: [symbol],
-      tags: [],
-      rules: [],
-      framed: [],
-      setups: [],
-      mistakes: [],
-      fromFile: true
-    }
-    journal.rows.push(row)
-  }
-}
-journal.rows.sort((a, b) => b.day.localeCompare(a.day) || b.minute! - a.minute!)
+const NOW = at(today, '14:00')
+/** Three on each of two markets: $100 lost, $100 lost, then $500 made on NQ today and lost on MES the day before. */
+const entries = [
+  ...(['MES', 'NQ'] as const).flatMap((symbol) =>
+    [540, 550, 560].map((minute) =>
+      took(`${symbol}-${minute}`, symbol === 'NQ' ? today : '2026-12-10', minute, [on('x', minute === 560 ? (symbol === 'MES' ? -50000 : 50000) : -10000, { feesCents: symbol === 'NQ' ? 100 : 300 })], { held: 1, instrument: symbol, contract: `${symbol}Z6` })
+    )
+  ),
+  // A day he only told Q about: nobody knows the order of it.
+  entry('told', { day: '2026-12-09', entryMin: 555, instrument: 'MES', direction: 'long', legs: [on('x', -2000, { netFrom: 'typed' })], said: { at: at('2026-12-09', '10:00'), via: 'typed' } })
+]
+const config = chicago()
+const journal = journalFrom(entries, config, NOW)
 beforeEach(() => {
   state.provider = 'off'
   state.asked = []
@@ -99,7 +84,7 @@ beforeEach(() => {
 it('keeps local stats out of a configured cloud provider when sharing is disabled', async () => {
   state.provider = 'openai'
   expect(await query('What is my win rate on MES?')).toContain('0 of 3')
-  expect(await query('What if I stopped after two losses?')).toContain('+$500 across')
+  expect(await query('What if I stopped after two losses?')).toContain('$500 better over 1 day')
 })
 async function query(text: string) {
   state.draft = text
@@ -151,18 +136,19 @@ it('asks about what was are questions; only "remember" and a statement is someth
 })
 it('answers "remember when" from his trades, never by reciting his rules', async () => {
   state.facts = [{ id: 'a', kind: 'Rule', text: 'MES only after nine', at: 0 }]
-  expect(await query('remember when I traded MES?')).toContain('MES · 3 trades')
+  expect(await query('remember when I traded MES?')).toContain('MES trades: 0 of 3 won')
   expect(await query('Remember, how did I do on MES?')).not.toContain('From your saved memory')
   expect(await query('what do you remember?')).toBe('From your saved memory\n\nRule · MES only after nine')
   state.facts = []
 })
 it('reads personal numbers before teaching general definitions', async () => {
   expect(await query('What is my win rate on MES?')).toContain('0 of 3')
-  expect(await query('My win rate')).toContain('You won 1 of 6 trades with results')
-  expect(await query('My win rate')).toContain('Win rate: not enough yet: 6 of 30.')
+  expect(await query('My win rate')).toContain('1 of 6 won')
+  expect(await query('My win rate')).toContain('No rate yet. Only 6 so far.')
   expect(await query('My win rate')).not.toMatch(/\d%/)
-  expect(await query('What are my best setups?')).toContain('same tag')
-  expect(await query('Teach me about win rate')).toContain('Open the topic')
+  // Nothing is written on them, so there is no setup to lead: said so, and never one picked out.
+  expect(await query('What are my best setups?')).toBe('You wrote no setup on these trades, so there’s nothing to pick from.')
+  expect(await query('Teach me about win rate')).toBe('How many of your trades won, out of all that have a result.')
 })
 it('keeps a question about his own calendar away from the news, and the economic calendar with it', async () => {
   const news = 'No market snapshot is available. Check News for feed status.'
@@ -171,24 +157,28 @@ it('keeps a question about his own calendar away from the news, and the economic
 })
 it('uses only the requested symbol for fee totals', async () => {
   expect(await query('How much did I pay in fees for NQ?')).toContain('−\u2060$3 in fees on 3 of 3')
-  expect(await query('How much did I pay in fees for MNQ?')).toContain('didn’t find')
+  expect(await query('How much did I pay in fees for MNQ?')).toBe('No MNQ trades since Dec 9.')
 })
 it('injects no second replay that includes the unfinished day or omits grouped days', async () => {
   const text = 'What if I stopped after two losses?'
-  expect(await query(text)).toContain('+$500 across 1 eligible day (2 excluded)')
+  // Today is not over, and nobody knows the order of the day he only told: one day is left.
+  expect(await query(text)).toBe('Stopping after 2 losses in a row: $500 better over 1 day, 1 trade skipped. I left out 1 day I can’t put in order. Only 1 day, so it says little.')
   expect(reportEvidence(journal, text).context).not.toContain('Stopping after two losses')
 })
 it.each([
-  'stopped at noon',
-  'only took longs',
-  'stopped after $100 in losses',
-  'set my drawdown limit to 2%',
-  'stopped after 2 losses after noon'
-])('does not substitute a default replay for %s', async (rule) => {
-  expect(await query('What if I ' + rule + '?')).toContain('Which daily rule')
+  ['stopped at noon', 'Without the ones after 12 PM: '],
+  ['only took longs', 'Only longs: '],
+  ['stopped after $100 in losses', 'Stopping once down $100: $600 better over 1 day, 2 trades skipped.'],
+  ['set my drawdown limit to 2%', 'I can’t run that one.'],
+  ['stopped after 2 losses after noon', 'I can only run “']
+])('does not substitute a default replay for %s', async (rule, said) => {
+  const answer = await query('What if I ' + rule + '?')
+  expect(answer.startsWith(said), answer).toBe(true)
+  // The rule Q would fall back on is never the one it answers.
+  expect(answer).not.toContain('after 2 losses in a row: ')
 })
 it('declines a symbol-filtered replay', async () => {
-  expect(await query('What if I stopped after two losses on NQ?')).toContain('without those filters')
+  expect(await query('What if I stopped after two losses on NQ?')).toMatch(/^I can only run “[^”]+” on whole days, with every trade in them\. Ask it without the rest\.$/)
 })
 
 it('keeps Chicago entry-time questions local and uses only their matching trades', async () => {
@@ -196,7 +186,7 @@ it('keeps Chicago entry-time questions local and uses only their matching trades
   expect(await query('What was my win rate on MES between 9:10 AM and 9:20 AM CT?')).toContain('0 of 1')
   expect(await query('How much did I pay in fees on NQ before 9:15 AM CT?')).toContain('−\u2060$2 in fees on 2 of 2')
   const absent = await query('How did my MNQ longs after a sweep perform before 10 AM Chicago time?')
-  expect(absent).toContain('didn’t find')
+  expect(absent).toBe('None that you wrote down. No trade since Dec 9 names a sweep.')
   expect(absent).not.toContain('$')
 })
 

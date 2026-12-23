@@ -26,6 +26,6 @@ const OWN = /\b(?:my|your|mine|trad(?:e|es|ed|ing)|win(?:s|ning|ners?)?|won|los(
  * by themselves.
  */
 export function asksBrief(text: string): boolean {
-  if (/\b(news|briefing|cpi|fomc|macro|economic|what.s happening|market today|upcoming|headlines|next release)\b/i.test(text)) return true
+  if (/\b(news|briefing|cpi|fomc|macro|economic|what.s happening|market (?:today|doing)|upcoming|headlines|next release)\b/i.test(text)) return true
   return /\bon the calendar\b/i.test(text) && !OWN.test(text) && calendarsNamed(text).length === 0
 }

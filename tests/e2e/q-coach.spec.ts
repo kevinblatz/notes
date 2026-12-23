@@ -72,6 +72,31 @@ test('Q logs typed instructions in the journal and Undo removes only the latest 
   removeDataDir(dataDir)
 })
 
+test('Q shows a long list of rules in part, says how many more there are, and shows them all on one click', async () => {
+  const { page, quit, dataDir } = await launch({ args: ['--q'], size: { width: 430, height: 740 } })
+  const input = page.getByRole('textbox', { name: 'Message Q' })
+  const last = page.locator('.q-bubble').last()
+  const rules = ['the 5m close', 'a retest', 'the second push', 'the news to pass', 'a clean swing', 'the first candle', 'my alarm', 'a wide enough stop', 'the lunch hour to end', 'one good reason', 'a full bar', 'the open to settle']
+  for (const [n, rule] of rules.entries()) {
+    await input.fill(`Remember that I wait for ${rule}`)
+    await input.press('Enter')
+    await expect(page.locator('.q-bubble')).toHaveCount(2 * (n + 1))
+    await expect(last).toContainText('Saved on this device')
+  }
+  await input.fill('What are my rules?')
+  await input.press('Enter')
+  const more = last.getByRole('button', { name: 'Show 4 more', exact: true })
+  await expect(more).toBeVisible()
+  // Newest or oldest first: eight of them are there, and four are not.
+  const shown = async (): Promise<number> => (await last.innerText()).split('\n').filter((line) => rules.some((rule) => line.includes(rule))).length
+  expect(await shown()).toBe(8)
+  await more.click()
+  await expect(more).toHaveCount(0)
+  expect(await shown()).toBe(12)
+  await quit()
+  removeDataDir(dataDir)
+})
+
 test('Q never asks for an API key: no cloud engine, key field or cloud voice', async () => {
   const { page, quit, dataDir } = await launch({ args: ['--q'], size: { width: 760, height: 900 } })
   const root = page.getByTestId('q-root')

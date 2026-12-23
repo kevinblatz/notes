@@ -187,7 +187,7 @@ describe('Q no longer asks what the calendar holds', () => {
     expect(answer).toContain('You flagged Chased.')
     expect(answer).not.toContain('?')
     const untagged = indexJournal([fileTrade('trade-0003', { r: 100, outcome: 'win' })], config, '2026-12-18', ct('16:00', '2026-12-18'), CT)
-    const mistakes = reportEvidence(untagged, 'what mistakes do I make').answer
+    const mistakes = reportEvidence(untagged, 'what mistakes do I make').context
     expect(mistakes).toContain('No mistakes tagged here. Mistakes are tags on the trade’s page in Trades.')
     expect(mistakes).not.toContain('hardest to follow')
   })
