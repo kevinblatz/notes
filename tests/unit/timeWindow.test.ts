@@ -4,7 +4,7 @@
  * refuses with a plain reason. "Now" is Thursday 17 December 2026, 2:48 PM in Chicago.
  */
 import { describe, expect, it } from 'vitest'
-import { parseTimeWindow, type TimeWindow } from '@shared/timeWindow'
+import { parseTimeWindow, sessionsOf, type TimeWindow } from '@shared/timeWindow'
 
 const NOW = Date.parse('2026-12-17T20:48:00Z')
 /** A Chicago wall-clock time in December (CST, UTC-6), as ms. */
@@ -100,12 +100,113 @@ const REFUSED: Array<[string, RegExp]> = [
   ['what happened from 3 to 2', /^The end \(2:00 PM\) comes before the start \(3:00 PM\)\. Ask with the earlier time first, like “between 2:00 and 3:00”\.$/],
   ['what happened from 10:15 am to 9:30 am', /^The end \(9:30 AM\) comes before the start \(10:15 AM\)\. Ask with the earlier time first, like “between 9:30 and 10:15”\.$/],
   // A clock he gave that cannot be read is not widened to the whole day.
-  ['what happened after the open today', /^Ask for a range, like “between 9:30 and 10:15”\.$/],
-  ['what did I write yesterday before lunch', /^Ask for a range, like “between 9:30 and 10:15”\.$/],
-  ['what happened today after 2 setups', /^Ask for a range, like “between 9:30 and 10:15”\.$/]
+  ['what happened after the sweep today', /^Ask for a range, like “between 9:30 and 10:15”\.$/],
+  ['what did I write yesterday before the news', /^Ask for a range, like “between 9:30 and 10:15”\.$/],
+  ['what happened today after 2 setups', /^Ask for a range, like “between 9:30 and 10:15”\.$/],
+  // A piece of the time left over is named, and neither another day nor the whole day is shown instead.
+  ['what happened between 9 and 10 on the 40th', /^I didn’t get “40th”\. Say the day and the times, like “Tuesday between 9:30 and 10:15”\.$/],
+  ['what happened between 9 and 10 the other day', /get “the other day”\. Say the day/],
+  ['what happened yesterday around midday', /^I didn’t get “midday”\. Say the day and the times/],
+  ['what happened the last hour yesterday', /^I didn’t get “last hour”\. Say the day and the times/],
+  ['what happened between 9 and 10 last week', /one day at a time/],
+  ['what happened between 9 and 10 in november', /one day at a time/],
+  ['what happened on the 16th and yesterday morning and tuesday', /one day at a time/],
+  ['what happened after the close', /hasn’t happened yet: it is 2:48 PM CT now/],
+  ['what happened tonight', /hasn’t happened yet/],
+  ['what happened between 9 and 10 tomorrow', /hasn’t happened yet/],
+  ['what happened next friday from 9 to 10', /hasn’t happened yet/]
 ]
 
-const NONE = ['what did I trade', 'how did I do this week', 'between 1 and 2 contracts', 'took 4-5 trades', 'what happened at 9', 'pull up the 0.62 to 0.79', 'what happened between 25:00 and 26:00', 'between 1 and 2 pt', 'what happened after 3 red days']
+/**
+ * A time as he says it, fast or dictated: fillers before a clock, "8 30", a half of any day, "the
+ * 16th", the open, the close, lunch, overnight, the last hour. Every one of these was read as the
+ * wrong day, as the whole day, or not at all.
+ */
+const SPOKEN: Array<[string, Want]> = [
+  ['what happened between like 9 and 10', [ct('2026-12-17', '09:00'), ct('2026-12-17', '10:00'), 'Thu Dec 17 · 9:00–10:00 AM CT']],
+  ['between around 9 and 10', [ct('2026-12-17', '09:00'), ct('2026-12-17', '10:00'), 'Thu Dec 17 · 9:00–10:00 AM CT']],
+  ['what happened from like 9 to 10 yesterday', [ct('2026-12-16', '09:00'), ct('2026-12-16', '10:00'), 'Wed Dec 16 · 9:00–10:00 AM CT']],
+  ['from about 9 to roughly 10:15 yesterday', [ct('2026-12-16', '09:00'), ct('2026-12-16', '10:15'), 'Wed Dec 16 · 9:00–10:15 AM CT']],
+  ['what happened after like 9:30 today', [ct('2026-12-17', '09:30'), ct('2026-12-18', '00:00'), 'Thu Dec 17 · after 9:30 AM CT']],
+  ['what was i doing at like 942', [ct('2026-12-17', '09:37'), ct('2026-12-17', '09:48'), 'Thu Dec 17 · 9:37–9:48 AM CT']],
+  ['what happened like 9:42', [ct('2026-12-17', '09:37'), ct('2026-12-17', '09:48'), 'Thu Dec 17 · 9:37–9:48 AM CT']],
+  ['between 8 30 and 9 15', [ct('2026-12-17', '08:30'), ct('2026-12-17', '09:15'), 'Thu Dec 17 · 8:30–9:15 AM CT']],
+  ['what happened from 9 to 10 30 yesterday', [ct('2026-12-16', '09:00'), ct('2026-12-16', '10:30'), 'Wed Dec 16 · 9:00–10:30 AM CT']],
+  ['between 830ish and 915', [ct('2026-12-17', '08:30'), ct('2026-12-17', '09:15'), 'Thu Dec 17 · 8:30–9:15 AM CT']],
+  ['what happened 940ish', [ct('2026-12-17', '09:35'), ct('2026-12-17', '09:46'), 'Thu Dec 17 · 9:35–9:46 AM CT']],
+  ['what happened between 9 ish and 10-ish', [ct('2026-12-17', '09:00'), ct('2026-12-17', '10:00'), 'Thu Dec 17 · 9:00–10:00 AM CT']],
+  ['what happened between eight thirty and like nine fifteen', [ct('2026-12-17', '08:30'), ct('2026-12-17', '09:15'), 'Thu Dec 17 · 8:30–9:15 AM CT']],
+  ['what happened from like nine to around ten thirty', [ct('2026-12-17', '09:00'), ct('2026-12-17', '10:30'), 'Thu Dec 17 · 9:00–10:30 AM CT']],
+  ['what happened after nine thirty yesterday', [ct('2026-12-16', '09:30'), ct('2026-12-17', '00:00'), 'Wed Dec 16 · after 9:30 AM CT']],
+  ['what happened before ten', [ct('2026-12-17', '00:00'), ct('2026-12-17', '10:00'), 'Thu Dec 17 · before 10:00 AM CT']],
+  ['yesterday 9-10', [ct('2026-12-16', '09:00'), ct('2026-12-16', '10:00'), 'Wed Dec 16 · 9:00–10:00 AM CT']],
+  ['8 to 9 what happened', [ct('2026-12-17', '08:00'), ct('2026-12-17', '09:00'), 'Thu Dec 17 · 8:00–9:00 AM CT']],
+  ['what happened after 10', [ct('2026-12-17', '10:00'), ct('2026-12-18', '00:00'), 'Thu Dec 17 · after 10:00 AM CT']],
+  ['after 10', [ct('2026-12-17', '10:00'), ct('2026-12-18', '00:00'), 'Thu Dec 17 · after 10:00 AM CT']],
+  // A half of any day.
+  ['what happened yesterday afternoon', [ct('2026-12-16', '12:00'), ct('2026-12-16', '17:00'), 'Wed Dec 16 · afternoon, 12:00–5:00 PM CT']],
+  ['what happened yesterday morning', [ct('2026-12-16', '00:00'), ct('2026-12-16', '12:00'), 'Wed Dec 16 · morning, 12:00 AM–12:00 PM CT']],
+  ['what happened tuesday morning', [ct('2026-12-15', '00:00'), ct('2026-12-15', '12:00'), 'Tue Dec 15 · morning, 12:00 AM–12:00 PM CT']],
+  ['monday afternoon', [ct('2026-12-14', '12:00'), ct('2026-12-14', '17:00'), 'Mon Dec 14 · afternoon, 12:00–5:00 PM CT']],
+  ['what did i write on the 16th in the morning', [ct('2026-12-16', '00:00'), ct('2026-12-16', '12:00'), 'Wed Dec 16 · morning, 12:00 AM–12:00 PM CT']],
+  ['what happened yesterday evening', [ct('2026-12-16', '17:00'), ct('2026-12-17', '00:00'), 'Wed Dec 16 · evening, 5:00 PM–12:00 AM CT']],
+  ['what happened late yesterday morning', [ct('2026-12-16', '10:00'), ct('2026-12-16', '12:00'), 'Wed Dec 16 · late morning, 10:00 AM–12:00 PM CT']],
+  ['what happened tuesday morning between 9 and 10', [ct('2026-12-15', '09:00'), ct('2026-12-15', '10:00'), 'Tue Dec 15 · 9:00–10:00 AM CT']],
+  // Between midnight and four he still means the evening before.
+  ['what did i write last night', [ct('2026-12-16', '17:00'), ct('2026-12-17', '04:00'), 'Wed Dec 16 5:00 PM – Thu Dec 17 4:00 AM CT']],
+  ['what happened overnight', [ct('2026-12-16', '17:00'), ct('2026-12-17', '08:30'), 'Wed Dec 16 5:00 PM – Thu Dec 17 8:30 AM CT']],
+  // Days.
+  ['what happened between 9 and 10 on the 16th', [ct('2026-12-16', '09:00'), ct('2026-12-16', '10:00'), 'Wed Dec 16 · 9:00–10:00 AM CT']],
+  ['what happened between 9 and 10 on the 18th', [ct('2026-11-18', '09:00'), ct('2026-11-18', '10:00'), 'Wed Nov 18 · 9:00–10:00 AM CT']],
+  // November has no 31st, and October still ran on summer time.
+  ['what happened between 9 and 10 the 31st', [Date.parse('2026-10-31T14:00:00Z'), Date.parse('2026-10-31T15:00:00Z'), 'Sat Oct 31 · 9:00–10:00 AM CT']],
+  ['on dec 16 between 9 and 10', [ct('2026-12-16', '09:00'), ct('2026-12-16', '10:00'), 'Wed Dec 16 · 9:00–10:00 AM CT']],
+  ['what happened two days ago between 9 and 10', [ct('2026-12-15', '09:00'), ct('2026-12-15', '10:00'), 'Tue Dec 15 · 9:00–10:00 AM CT']],
+  ['what happened the day before yesterday', [ct('2026-12-15', '00:00'), ct('2026-12-16', '00:00'), 'Tue Dec 15 · all day, CT']],
+  ['what happened wednesday the 16th', [ct('2026-12-16', '00:00'), ct('2026-12-17', '00:00'), 'Wed Dec 16 · all day, CT']],
+  // The open is 8:30 and the close 3:00 in Chicago; lunch is New York's.
+  ['what did i write around the open', [ct('2026-12-17', '08:15'), ct('2026-12-17', '08:45'), 'Thu Dec 17 · around the open, 8:15–8:45 AM CT']],
+  ['what happened after the open', [ct('2026-12-17', '08:30'), ct('2026-12-18', '00:00'), 'Thu Dec 17 · after 8:30 AM CT']],
+  ['what happened before the opening bell yesterday', [ct('2026-12-16', '00:00'), ct('2026-12-16', '08:30'), 'Wed Dec 16 · before 8:30 AM CT']],
+  ['what did i write premarket', [ct('2026-12-17', '00:00'), ct('2026-12-17', '08:30'), 'Thu Dec 17 · before 8:30 AM CT']],
+  ['what happened from the open to 10', [ct('2026-12-17', '08:30'), ct('2026-12-17', '10:00'), 'Thu Dec 17 · 8:30–10:00 AM CT']],
+  ['what happened yesterday from 1 to the close', [ct('2026-12-16', '13:00'), ct('2026-12-16', '15:00'), 'Wed Dec 16 · 1:00–3:00 PM CT']],
+  ['what happened after the open ET', [ct('2026-12-17', '08:30'), ct('2026-12-17', '23:00'), 'Thu Dec 17 · after 9:30 AM ET (after 8:30 AM CT)']],
+  ['what happened the first hour yesterday', [ct('2026-12-16', '08:30'), ct('2026-12-16', '09:30'), 'Wed Dec 16 · the first hour, 8:30–9:30 AM CT']],
+  ['what happened in the first 15 minutes', [ct('2026-12-17', '08:30'), ct('2026-12-17', '08:45'), 'Thu Dec 17 · the first 15 minutes, 8:30–8:45 AM CT']],
+  ['what happened before lunch', [ct('2026-12-17', '00:00'), ct('2026-12-17', '11:00'), 'Thu Dec 17 · before 11:00 AM CT']],
+  ['what happened during lunch yesterday', [ct('2026-12-16', '11:00'), ct('2026-12-16', '12:00'), 'Wed Dec 16 · lunch, 11:00 AM–12:00 PM CT']],
+  ['what did i do after lunch monday', [ct('2026-12-14', '12:00'), ct('2026-12-15', '00:00'), 'Mon Dec 14 · after 12:00 PM CT']],
+  ['what happened yesterday during london', [ct('2026-12-16', '01:00'), ct('2026-12-16', '06:00'), 'Wed Dec 16 · london, 1:00–6:00 AM CT']],
+  ['what happened during asia', [ct('2026-12-16', '17:00'), ct('2026-12-17', '01:00'), 'Wed Dec 16 5:00 PM – Thu Dec 17 1:00 AM CT']],
+  ['anything in the am session', [ct('2026-12-17', '06:00'), ct('2026-12-17', '11:00'), 'Thu Dec 17 · am session, 6:00–11:00 AM CT']],
+  // To the end of the day, from its start, up to now.
+  ['what happened from 9:30 on yesterday', [ct('2026-12-16', '09:30'), ct('2026-12-17', '00:00'), 'Wed Dec 16 · since 9:30 AM CT']],
+  ['what happened today from 9 onwards', [ct('2026-12-17', '09:00'), ct('2026-12-18', '00:00'), 'Thu Dec 17 · since 9:00 AM CT']],
+  ['what happened 10am and later', [ct('2026-12-17', '10:00'), ct('2026-12-18', '00:00'), 'Thu Dec 17 · since 10:00 AM CT']],
+  ['what happened past 10 today', [ct('2026-12-17', '10:00'), ct('2026-12-18', '00:00'), 'Thu Dec 17 · after 10:00 AM CT']],
+  ['what happened by 10 today', [ct('2026-12-17', '00:00'), ct('2026-12-17', '10:00'), 'Thu Dec 17 · before 10:00 AM CT']],
+  ['what happened today from 9 to now', [ct('2026-12-17', '09:00'), ct('2026-12-18', '00:00'), 'Thu Dec 17 · since 9:00 AM CT']],
+  ['what happened between half past nine and ten yesterday', [ct('2026-12-16', '09:30'), ct('2026-12-16', '10:00'), 'Wed Dec 16 · 9:30–10:00 AM CT']],
+  ['what happened at quarter to ten', [ct('2026-12-17', '09:40'), ct('2026-12-17', '09:51'), 'Thu Dec 17 · 9:40–9:51 AM CT']],
+  ['9 30 to 10 15 what happened', [ct('2026-12-17', '09:30'), ct('2026-12-17', '10:15'), 'Thu Dec 17 · 9:30–10:15 AM CT']],
+  ['what happened wed between 9 and 10', [ct('2026-12-16', '09:00'), ct('2026-12-16', '10:00'), 'Wed Dec 16 · 9:00–10:00 AM CT']],
+  ['what happened mon am', [ct('2026-12-14', '00:00'), ct('2026-12-14', '12:00'), 'Mon Dec 14 · morning, 12:00 AM–12:00 PM CT']],
+  ['early this morning', [ct('2026-12-17', '00:00'), ct('2026-12-17', '08:30'), 'Thu Dec 17 · early morning, 12:00–8:30 AM CT']],
+  ['what did i write late monday night', [ct('2026-12-14', '17:00'), ct('2026-12-15', '04:00'), 'Mon Dec 14 5:00 PM – Tue Dec 15 4:00 AM CT']],
+  ['what did i write last night at 9', [ct('2026-12-16', '20:55'), ct('2026-12-16', '21:06'), 'Wed Dec 16 · 8:55–9:06 PM CT']],
+  // Counted back from now.
+  ['the last hour', [ct('2026-12-17', '13:48'), ct('2026-12-17', '14:49'), 'Thu Dec 17 · the last hour, 1:48–2:48 PM CT']],
+  ['last 30 minutes', [ct('2026-12-17', '14:18'), ct('2026-12-17', '14:49'), 'Thu Dec 17 · the last 30 minutes, 2:18–2:48 PM CT']],
+  ['what happened in the past two hours', [ct('2026-12-17', '12:48'), ct('2026-12-17', '14:49'), 'Thu Dec 17 · the last 2 hours, 12:48–2:48 PM CT']],
+  ['what happened the last half hour', [ct('2026-12-17', '14:18'), ct('2026-12-17', '14:49'), 'Thu Dec 17 · the last 30 minutes, 2:18–2:48 PM CT']],
+  // What stands beside the time and is no time stays out of it.
+  ['what happened between 9 and 10 when i took the 942 long', [ct('2026-12-17', '09:00'), ct('2026-12-17', '10:00'), 'Thu Dec 17 · 9:00–10:00 AM CT']],
+  ['what happened between 9 and 10 at the 5m fvg by 7204.25', [ct('2026-12-17', '09:00'), ct('2026-12-17', '10:00'), 'Thu Dec 17 · 9:00–10:00 AM CT']],
+  ['what happened yesterday on my 2nd trade between 9 and 10', [ct('2026-12-16', '09:00'), ct('2026-12-16', '10:00'), 'Wed Dec 16 · 9:00–10:00 AM CT']]
+]
+
+const NONE = ['what happened after two red days', 'what happened after three straight losses', 'am i any good on the opening range', 'what happened after the 4h close above pdh', 'what did I trade', 'how did I do this week', 'between 1 and 2 contracts', 'took 4-5 trades', 'what happened at 9', 'pull up the 0.62 to 0.79', 'what happened between 25:00 and 26:00', 'between 1 and 2 pt', 'what happened after 3 red days']
 
 describe('parseTimeWindow', () => {
   it('has at least thirty phrasings', () => {
@@ -115,6 +216,26 @@ describe('parseTimeWindow', () => {
   it.each(TABLE)('%s', (text, [from, to, label]) => {
     const window = parseTimeWindow(text, NOW) as TimeWindow
     expect({ from: window.from, to: window.to, label: window.label }).toEqual({ from, to, label })
+  })
+
+  it.each(SPOKEN)('as he says it: %s', (text, [from, to, label]) => {
+    const window = parseTimeWindow(text, NOW) as TimeWindow
+    expect({ from: window?.from, to: window?.to, label: window?.label }).toEqual({ from, to, label })
+  })
+
+  it('lunch and the sessions are the journal’s own windows, from the clock it keeps', () => {
+    // A journal on New York's clock: lunch moved to 12:30 to 2:00 there is 11:30 to 1:00 in Chicago.
+    const sessions = sessionsOf([{ id: 'ny-lunch', startMin: 12 * 60 + 30, endMin: 14 * 60 }, { id: 'london', startMin: 3 * 60, endMin: 5 * 60 }], 'America/New_York', NOW)
+    expect(parseTimeWindow('what happened after lunch', NOW, 'America/Chicago', sessions)).toMatchObject({ from: ct('2026-12-17', '13:00') })
+    expect(parseTimeWindow('what happened before lunch', NOW, 'America/Chicago', sessions)).toMatchObject({ to: ct('2026-12-17', '11:30') })
+    expect(parseTimeWindow('what happened in london', NOW, 'America/Chicago', sessions)).toMatchObject({ from: ct('2026-12-17', '02:00'), to: ct('2026-12-17', '04:00') })
+    // The one it does not name keeps the hours a new journal starts with.
+    expect(parseTimeWindow('what happened in the ny pm session yesterday', NOW, 'America/Chicago', sessions)).toMatchObject({ from: ct('2026-12-16', '12:00'), to: ct('2026-12-16', '16:00') })
+  })
+
+  it('the last hour just after midnight reaches into the day before', () => {
+    const late = ct('2026-12-17', '00:20')
+    expect(parseTimeWindow('the last hour', late)).toMatchObject({ from: ct('2026-12-16', '23:20'), to: ct('2026-12-17', '00:21'), day: '2026-12-16', label: 'Wed Dec 16 11:20 PM – Thu Dec 17 12:20 AM CT' })
   })
 
   it.each(REFUSED)('refuses %s with a plain reason', (text, reason) => {
