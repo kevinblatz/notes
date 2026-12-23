@@ -154,7 +154,8 @@ export function journalOf(trades: readonly MadeTrade[], { accounts = 1, open = [
       trackRules: false,
       scope: 'All accounts, including sim',
       lists: new Map([...NAMES.values()].map((name) => [name.toLowerCase(), name])),
-      indicators: new Set(NAMES.values())
+      indicators: new Set(NAMES.values()),
+      ahead: Infinity
     }
   }
 }

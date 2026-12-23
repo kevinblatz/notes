@@ -61,6 +61,15 @@ afterEach(() => {
 })
 
 describe('his journal as the window has it', () => {
+  it('a trade written ahead of its time counts once its time has come, though nothing else changed', () => {
+    const today = '2026-12-21'
+    vi.setSystemTime(momentOf(today, 535, CT))
+    has([...trades, { ...trades[0]!, day: today, minute: 540 }])
+    expect(now.findingsNow().upTo).toBe(trades.at(-1)!.day)
+    vi.setSystemTime(momentOf(today, 600, CT))
+    expect(now.findingsNow().upTo).toBe(today)
+  })
+
   it('the entries of a file come to the same patterns as the table alone, whichever calendar is showing', () => {
     const { journal, source } = journalOf(trades)
     const made = findingsOf(tableOf(journal, source))

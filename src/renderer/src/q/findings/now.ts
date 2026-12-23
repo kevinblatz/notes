@@ -22,7 +22,7 @@ import { appNow } from '../../state/store'
 import { allEntries, useAllEntries, useConfig, useToday } from '../../trades/select'
 import { getTrades, useTrades } from '../../trades/store'
 import { dayRecordsOf, sleptOn } from '../behavior/calendar'
-import { cuesOf, indexJournal, type Journal } from '../insights/model'
+import { clockChanged, cuesOf, indexJournal, type Journal } from '../insights/model'
 import { q, useQ } from '../memory'
 import { entriesBetween, provablyBefore, readsFrom, useShared } from '../notes/collect'
 import type { Limits } from './cuts'
@@ -67,8 +67,9 @@ function limitsOf({ profile }: JournalConfig, today: DayKey): Limits {
 
 /** One reading of the journal, as far as it has come. */
 interface Job {
-  /** What it was read from: the same objects, the same patterns. */
+  /** What it was read from, and when: the same objects, the same patterns, until the clock alone changes the journal. */
   from: readonly unknown[]
+  at: number
   table: Table
   limits: Limits
   held: Held
@@ -85,9 +86,9 @@ function jobOf(book: Book | null): Job {
   const now = appNow()
   const today = tradingDayAt(now, CT)
   const limits = limitsOf(config, today)
-  const from = [all, state.days, config.setups, config.confluences, config.profile, bookOf(config.ui), config.ui.lens.unit, today, JSON.stringify(limits)]
+  const from = [all, state.days, config.setups, config.confluences, config.profile, bookOf(config.ui), config.ui.lens.unit, JSON.stringify(limits)]
   const last = jobs.get(book)
-  if (last && from.every((part, i) => part === last.from[i])) return last
+  if (last && from.every((part, i) => part === last.from[i]) && !clockChanged(last.table.journal, last.at, now)) return last
   const entries = book ? entriesIn(all, book) : all
   // All he has is in that calendar: the one reading of everything serves both.
   if (book && entries.length === all.length && entries.every((entry, i) => entry === all[i])) {
@@ -101,7 +102,7 @@ function jobOf(book: Book | null): Job {
   const kept = heldFrom(ledgerNow())
   // What he was told was of the whole journal: one calendar by itself takes nothing back.
   const held: Held = book ? { ...kept, rows: new Map([...kept.rows].map(([key, row]) => [key, { ...row, told: false }])) } : kept
-  const job: Job = { from, table, limits, held, work: reading(table, limits, { held }), findings: null, past: new Map() }
+  const job: Job = { from, at: now, table, limits, held, work: reading(table, limits, { held }), findings: null, past: new Map() }
   jobs.set(book, job)
   return job
 }
