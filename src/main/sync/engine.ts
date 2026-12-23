@@ -639,7 +639,8 @@ class Engine implements Sync {
   private movesBoard(item: StateItem): boolean {
     const here = this.host.library.db.getNote(idOf(item.key))
     const live = item.value !== null && (JSON.parse(item.value) as NoteValue).deletedAt === null
-    return live !== (here !== null && here.deletedAt === null)
+    // One in Trash that is not here yet may have a pin.
+    return live !== (here !== null && here.deletedAt === null) || (item.value !== null && here === null)
   }
 
   /** A whole backup before the first thing that comes in beside what is here, and before many go to Trash. False: it could not be made, so nothing comes in now. */
