@@ -211,7 +211,7 @@ export class Truth {
 
   pin(c: Computer, id: string, on: boolean): void {
     const known = this.pins.get(id)
-    this.pins.set(id, { on, by: new Set([...(known?.by ?? []), c.name]) })
+    this.pins.set(id, { on, by: new Set([...(known?.by ?? []), c.name, ...(this.strange ? ['the past'] : [])]) })
   }
 
   account(id: string): void {
