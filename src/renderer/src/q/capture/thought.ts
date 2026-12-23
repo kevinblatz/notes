@@ -278,3 +278,16 @@ export function onFileReceipt(data: EntryData, config: JournalConfig): string {
   const what = [start === null ? null : clock(start), data.instrument, data.direction].filter(Boolean).join(' ') || 'trade'
   return `${summaryOf(data, config)}\nAdded to your ${what} from your file. Its numbers stayed the file’s.`
 }
+
+/** "Actually it was mnq": the trade as it is now. */
+export const changedReceipt = (data: EntryData, config: JournalConfig): string =>
+  `${summaryOf(data, config)}\nChanged. ${data.missed ? 'It stays a setup you didn’t take.' : 'It stays said only until your import confirms the fill.'}`
+
+/** Several told in one go, each on its line, and where they went. */
+export function severalReceipt(made: readonly Entry[], more: readonly Entry[], config: JournalConfig): string {
+  const taken = made.filter(({ data }) => !data.missed).length
+  const passed = made.length - taken
+  const kept = [taken && `${taken} ${taken === 1 ? 'trade' : 'trades'} saved in Trades as said only`, passed && `${passed} ${passed === 1 ? 'setup' : 'setups'} as “Didn’t take it”`, more.length && `your words added to ${more.length} more`].filter(Boolean)
+  const line = [kept.slice(0, -1).join(', '), kept.at(-1)].filter(Boolean).join(' and ') + '.'
+  return [...[...made, ...more].map(({ data }) => summaryOf(data, config)), line[0]!.toUpperCase() + line.slice(1), taken > 0 ? 'They count in no stat until your Tradesyncer import confirms the fills.' : ''].filter(Boolean).join('\n')
+}

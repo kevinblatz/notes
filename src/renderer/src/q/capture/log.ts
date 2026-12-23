@@ -10,12 +10,12 @@ import { BOOK_NAME, bookOf, otherBook, shownIn, standsIn } from '@shared/trades/
 import { isSaidOnly } from '@shared/trades/math'
 import { isLive } from '@shared/trades/query'
 import { withoutQuotedNotes } from '@shared/trades/quotedNotes'
-import { newEntryData } from '@shared/trades/reader/apply'
+import { newEntryData, setByHand } from '@shared/trades/reader/apply'
 import { MAX_PARAGRAPH, MAX_SHOTS, sanitizeEntryData } from '@shared/trades/sanitize'
 import type { Book, Entry, EntryData, SaidMark, Shot } from '@shared/trades/types'
 import { api } from '../../lib/api'
 import { importImageFile } from '../../lib/images'
-import { loadSpelling } from '../../lib/spelling'
+import { getSpeller, loadSpelling } from '../../lib/spelling'
 import { switchTab } from '../../state/actions'
 import { appNow } from '../../state/store'
 import { applyBatch, ensureJournalLoaded, openImport, roleOnArrival, undoJournal, updateEntry } from '../../trades/actions'
@@ -26,12 +26,18 @@ import { entrySeen, showingBook } from '../../trades/select'
 import { entryById, getTrades, type JournalUndo } from '../../trades/store'
 import { calendarSaid } from '../namedCalendar'
 import { passedSetup, type PassContext } from './pass'
-import { alreadySaid, matchingEntries, onFileReceipt, prepareThought, receipt } from './thought'
+import { putsRight, type Right } from './right'
+import { noTradeIn, toTrades, type ToTrades } from './tells'
+import { alreadySaid, changedReceipt, matchingEntries, onFileReceipt, prepareThought, receipt, severalReceipt } from './thought'
 
 export interface CaptureReply {
   message: string
   /** Present only when the words are already in the saved journal. */
   entryId?: string
+  /** More than one trade came of his words, or went onto. */
+  several?: boolean
+  /** There is no trade in his words, so there is nothing to give back to him either. */
+  none?: boolean
 }
 const unavailable = { message: 'I couldn’t open the journal. Try again from Trades.' }
 
@@ -124,7 +130,8 @@ export async function undoCapture(entryId: string): Promise<boolean> {
       const state = getTrades()
       if (!state.loaded || state.failed[entryId] || state.saving[entryId]) return false
       const after = state.entries[entryId]
-      if (step.kind === 'batch') return !after
+      // One it made is gone; one it added his words to is as it was.
+      if (step.kind === 'batch') return step.made.includes(entryId) ? !after : !!after && after.revision > revision
       return (
         step.kind === 'data' &&
         after?.revision === revision + 1 &&
@@ -180,6 +187,7 @@ async function save(id: string | undefined, text: string, images: string[], now:
   if (!state.loaded) return unavailable
   const { config, entries } = state
   if (id === undefined) {
+    if (!shots.length && noTradeIn(withoutQuotedNotes(text), speller, config, now)) return { none: true, message: 'There’s no trade in that, so I kept nothing.' }
     const prepared = prepareThought(text, now, config, speller)
     if (prepared.warning) return { message: prepared.warning }
     // A setup he says he did not take is read as the day box reads one: its side, level and time are in no trade.
@@ -309,6 +317,77 @@ export function capturePass(words: string, told: PassContext, frames: string[] =
     const [again] = matchingEntries(data, all)
     const entryId = again?.id ?? (await create(data, calendarSaid(words) ?? showingBook(), 'Log a setup with Q'))
     return entryId ? { entryId, message: withCalendar(receipt(data, config, false), entryId) } : failed
+  })
+}
+
+/** What of a line he types goes to Trades (tells.ts), read against the journal as it is now; null when he asks. */
+export function toldHere(words: string): ToTrades | null {
+  const { entries, config } = getTrades()
+  return toTrades(words, Object.values(entries), config, showingBook(), appNow(), getSpeller())
+}
+/** What he puts right of the trade he just told (right.ts); null when his words are anything else. */
+export const rightHere = (words: string): Right | null => putsRight(words, getSpeller())
+
+/**
+ * What he tells Q without "log" in front (tells.ts), kept like the same words in the day's box: read by the day
+ * box's reader against the trades that day has, and placed in one step that Undo takes back. More than one
+ * trade in his words are as many entries.
+ */
+export function placeTold({ words, day, book }: ToTrades): Promise<CaptureReply> {
+  return enqueue(async () => {
+    latest = undefined
+    if (words.length > MAX_PARAGRAPH) return { message: 'That exceeds the journal limit. Shorten the note.' }
+    if (!(await ensureJournalLoaded())) return unavailable
+    const { placeWriteUp } = await import('../../trades/day/writeUp')
+    const placed = await placeWriteUp(day, words, book, false)
+    const { undo: stack, entries, config } = getTrades()
+    if (placed.kind === 'already') {
+      const there = Object.values(entries).find(({ data, deletedAt }) => deletedAt === null && data.kind !== 'day' && data.day === day && alreadySaid(data, words))
+      return { entryId: there?.id, message: 'Already saved on this trade. Include an entry time to distinguish another trade.' }
+    }
+    const step = stack.at(-1)
+    if (placed.kind !== 'placed' || step?.kind !== 'batch') return failed
+    const trades = (ids: string[]): Entry[] => ids.flatMap((id) => entries[id] ?? []).filter(({ data }) => data.kind !== 'day')
+    const made = trades(step.made)
+    const more = trades(step.changed.map(({ id }) => id))
+    const lead = made[0] ?? more[0]
+    if (!lead) return failed
+    rememberCapture(lead.id, stack, step, lead.revision)
+    const those = Object.values(entries).filter(({ data }) => standsIn(data, book))
+    const file = isSaidOnly(lead.data) ? onFileFor(lead.data, those.filter(({ id }) => id !== lead.id), config.profile.timeZone) : null
+    const several = made.length + more.length > 1
+    const message = several ? severalReceipt(made, more, config) : lead.data.imported ? onFileReceipt(lead.data, config) : receipt(lead.data, config, made.length === 0, file)
+    return { entryId: lead.id, several, message: withCalendar(message, lead.id) }
+  })
+}
+
+/**
+ * "Actually it was mnq", "I meant short": one value of the trade he just told, put right, with his words
+ * under the ones it had. Only one that is said only: what his file brought is the file's.
+ */
+export function correctTrade(entryId: string, words: string, { kind, role, now: value }: Right): Promise<CaptureReply> {
+  return enqueue(async () => {
+    latest = undefined
+    if (!(await ensureJournalLoaded())) return unavailable
+    const state = getTrades()
+    const entry = state.entries[entryId]
+    const prior = entrySeen(entryId, state)?.data
+    if (!entry || !prior || !isLive(entry)) return { message: 'I couldn’t find that trade. Check the original entry in Trades.' }
+    if (prior.imported) return { message: 'That one is from your file, so it stays as the file has it.' }
+    const prices = { entry: 'entryPrice', exit: 'exitPrice', stop: 'stopPrice', target: 'targetPrice' } as const
+    // A price with nothing said of it is the only one the trade has.
+    const priced = (['entry', 'exit'] as const).filter((one) => prior[prices[one]] !== null)
+    const field = kind === 'side' ? 'direction' : kind === 'market' ? 'instrument' : kind === 'time' ? 'entryMin' : kind === 'size' ? 'contracts' : kind === 'outcome' ? 'outcome' : role ? prices[role] : priced.length === 1 ? prices[priced[0]!] : null
+    if (!field) return { message: 'I can’t tell which price that is. Say “in was …” or “out was …”.' }
+    const minute = (at: number): number => (prior.entryMin !== null && prior.entryMin >= 720 && at < 720 ? at + 720 : at < 6 * 60 ? at + 720 : at)
+    const set = (data: EntryData): EntryData => setByHand({ ...structuredClone(data), rawText: `${data.rawText}\n${words}` }, field, (kind === 'time' ? minute(value as number) : value) as never, state.config)
+    if (prior.rawText.length + words.length + 1 > MAX_PARAGRAPH) return { message: 'There’s too much for one trade. Try a shorter note.' }
+    const write = updateEntry(entryId, set, { undoLabel: 'Correct a trade with Q' })
+    const stack = getTrades().undo
+    const step = stack.at(-1)
+    if (!(await write)) return failed
+    if (step?.kind === 'data' && step.id === entryId && step.before === entry.data) rememberCapture(entryId, stack, step, entry.revision + 1)
+    return { entryId, message: withCalendar(changedReceipt(getTrades().entries[entryId]!.data, state.config), entryId) }
   })
 }
 

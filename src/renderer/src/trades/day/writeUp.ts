@@ -75,8 +75,11 @@ async function read(day: DayKey, text: string, state: TradesState, book: Book, f
 
 const batchOf = (plan: DayPlan): Parameters<typeof applyBatch>[0] => ({ create: plan.create, update: plan.update.map(({ id, recipe }) => ({ id, recipe })), trash: plan.lift ?? [] })
 
-/** His words about the day placed on its page in `book` (the day page passes its own calendar). */
-export async function placeWriteUp(day: DayKey, text: string, book: Book = showingBook()): Promise<PlaceResult> {
+/**
+ * His words about the day placed on its page in `book` (the day page passes its own calendar). `boxed`: typed in the
+ * day's box, where an Undo puts them back; what he told Q (q/capture/log.ts) still stands in its chat.
+ */
+export async function placeWriteUp(day: DayKey, text: string, book: Book = showingBook(), boxed = true): Promise<PlaceResult> {
   if (text.trim() === '' || !getTrades().loaded) return { kind: 'nothing' }
   const { plan, hadFile } = await read(day, text, getTrades(), book)
   if (plan.already) return { kind: 'already' }
@@ -86,7 +89,7 @@ export async function placeWriteUp(day: DayKey, text: string, book: Book = showi
     await undoBatchStep(PLACE_LABEL)
     return { kind: 'failed' }
   }
-  stands(day, book, text)
+  if (boxed) stands(day, book, text)
   return { kind: 'placed', counts: plan.counts, hadFile, text }
 }
 
