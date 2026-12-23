@@ -278,11 +278,12 @@ function chunksOf(tokens: Token[]): Chunk[] {
     while (end < tokens.length && end - i < LOOK && !isMark(tokens[end])) end++
     const word = (at: number): string | undefined => (at >= 0 && at < tokens.length && !isMark(tokens[at]) ? tokens[at]!.t : undefined)
     let found: Chunk | null = null
+    // The longest run of words; every shorter one is how it starts.
+    let longest = ''
+    const ends: number[] = []
+    for (let k = i; k < end; k++) ends.push((longest += k > i ? ` ${tokens[k]!.t}` : tokens[k]!.t).length)
     for (let length = end - i; length > 0 && !found; length--) {
-      const words = tokens
-        .slice(i, i + length)
-        .map((t) => t.t)
-        .join(' ')
+      const words = longest.slice(0, ends[length - 1])
       if (!ANY_PIECE.test(words)) continue
       const around = { prev: word(i - 1), prev2: word(i - 1) === undefined ? undefined : word(i - 2), next: word(i + length) }
       for (const [pattern, build] of PIECES) {

@@ -677,6 +677,12 @@ function dayNamed(toks: Tok[], n: readonly string[], day: string): (k: number) =
 function otherDay(toks: Tok[], n: string[], sentences: ReadonlyArray<[number, number]>, who: Array<Who | null>, day: string | null): void {
   let on = false
   const dated = day === null ? () => 0 : dayNamed(toks, n, day)
+  /** The first place in a stretch where it holds, -1 when there is none. Only the stretch is looked at: a day can be long. */
+  const firstIn = (from: number, to: number, is: (k: number) => boolean): number => {
+    for (let k = from; k < to; k++) if (is(k)) return k
+    return -1
+  }
+  const tells = (k: number): boolean => SIDE.has(n[k]!) || (toks[k]!.kind === 'num' && (toks[k] as { value: number }).value >= 1000)
   for (const [t0, t1] of sentences) {
     let first = t0
     while (first < t1 && (toks[first]!.kind === 'punct' || LINKS.has(n[first]!))) first++
@@ -684,15 +690,14 @@ function otherDay(toks: Tok[], n: string[], sentences: ReadonlyArray<[number, nu
     let lead = first
     while (lead < t1 && DATE_LEADS.has(n[lead]!)) lead++
     const said = phraseIn(n, first, OTHER_DAY) || (dated(lead) > 0 ? lead - first + dated(lead) : 0)
-    const trade = (from: number): boolean => toks.slice(from, t1).some((tok, step) => SIDE.has(n[from + step]!) || (tok.kind === 'num' && tok.value >= 1000))
+    const trade = (from: number): boolean => firstIn(from, t1, tells) >= 0
     const next = n[first + said] ?? ''
     // "Yesterday was rough, long 7304 out 7311": how it was, then a trade of this day.
-    const told = toks.findIndex((tok, k) => k >= first && k < t1 && (SIDE.has(n[k]!) || (tok.kind === 'num' && tok.value >= 1000)))
-    const turns = toks.slice(0, Math.max(0, told)).some((tok, k) => k > first + said && isBreak(tok, n[k]!))
+    const turns = firstIn(first + said + 1, firstIn(first, t1, tells), (k) => isBreak(toks[k]!, n[k]!)) >= 0
     const opens = said > 0 && !['high', 'highs', 'low', 'lows', 'close', 'open', 'range', 'vah', 'val', 'poc'].includes(next) && trade(first) && !turns
     // "Long 7312 on dec 2 out 7317", "long 7306 out 7313 is from monday".
     if (!opens && !on && trade(first)) {
-      const at = toks.findIndex((_, k) => k > first && k < t1 && ['on', 'from'].includes(n[k]!) && dated(k + 1) > 0 && (n[k] === 'on' ? toks[k - 1]!.kind === 'num' || SIDE.has(n[k - 1]!) : OF_IT.has(n[k - 1]!)))
+      const at = firstIn(first + 1, t1, (k) => (n[k] === 'on' || n[k] === 'from') && dated(k + 1) > 0 && (n[k] === 'on' ? toks[k - 1]!.kind === 'num' || SIDE.has(n[k - 1]!) : OF_IT.has(n[k - 1]!)))
       if (at > 0) {
         for (let k = t0; k < t1; k++) who[k] ??= 'other day'
         continue

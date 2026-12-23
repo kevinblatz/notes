@@ -922,14 +922,19 @@ export function readPasses(text: string, context: PassContext = {}): PassReading
     const { sentence } = segs[mention.seg]!
     if (mention.form === 'plain' && mention.side !== null && MARKED.test(lineOf(mention.t1, sentences.get(sentence)!.t1))) mention.form = 'setup'
   }
-  const inSeg = (index: number): Mention[] => mentions.filter((mention) => mention.seg === index)
+  // (Sorted out once: every cue and every setup asks for them, and a day can be long.)
+  const bySeg = segs.map((): Mention[] => [])
+  for (const mention of mentions) bySeg[mention.seg]!.push(mention)
+  const inSeg = (index: number): readonly Mention[] => bySeg[index] ?? []
   const trades = (from: number, to: number): 0 | 1 | 2 => {
     let most: 0 | 1 | 2 = 0
     for (let k = from; k < to; k++) most = Math.max(most, did(k)) as 0 | 1 | 2
     return most
   }
   const segTrades = segs.map((seg, index) => Math.max(trades(seg.t0, seg.t1), inSeg(index).some((mention) => mention.form === 'did') ? 1 : 0))
-  const sentenceSegs = (sentence: number): number[] => segs.flatMap((seg, index) => (seg.sentence === sentence ? [index] : []))
+  const bySentence = new Map<number, number[]>()
+  segs.forEach((seg, index) => (bySentence.get(seg.sentence) ?? bySentence.set(seg.sentence, []).get(seg.sentence)!).push(index))
+  const sentenceSegs = (sentence: number): readonly number[] => bySentence.get(sentence) ?? []
 
   const inSkipped = (mention: Mention): boolean => mention.side !== null && LET_GO_ONE.test(lineOf(mention.t1, segs[mention.seg]!.t1))
   // ---- each cue

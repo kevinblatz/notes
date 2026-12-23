@@ -111,7 +111,11 @@ const PROOFS: readonly Proof[] = [
   // What he says of one he is in: the account, his stop, what was wrong with taking it.
   { id: 'as his', sure: false, words: `(?:on|in|across) (?:(?:the|my|both|all) )?(?:${ACCOUNT})|(?:stop|sl)(?: (?:at|was|is|under|over|below|above|of|then))? #p|risk(?:ing|ed)? #n|(?:just |pure |total |straight )*(?:fomo|revenge|impulse|impulsive)|no (?:patience|plan|stop|discipline|reason)(?! (?:to|for))|(?:was|is|such a|what a)(?: (?:just|so|really|pretty|kinda|a|fucking))* (?:dumb|stupid|terrible|sloppy|forced|rushed|undisciplined|garbage|trash|mistake)|felt (?:rushed|forced)|(?:should|could|would)(?:ve|a| have| of)(?: (?:been|had|gone|sized|taken|used|done))* (?:bigger|smaller|heavier|lighter|sized (?:up|down)|(?:full|more|less|half) size|(?:more|less|fewer) (?:cons|contracts|size|mes|mnq)|#n (?:cons?|contracts?|mes|mnq|micros?))` }
 ]
-const PROVE = PROOFS.map((proof) => ({ ...proof, find: new RegExp(`(?<![^ \\n])(?:${proof.words.replace(/'/g, '')})(?![^ \\n])`, 'g') }))
+const PROVE = PROOFS.map((proof) => {
+  const find = new RegExp(`(?<![^ \\n])(?:${proof.words.replace(/'/g, '')})(?![^ \\n])`, 'g')
+  // Whether it is there at all is asked first, without the "g": most are not, and finding all of nothing costs more than asking.
+  return { ...proof, find, there: new RegExp(find.source) }
+})
 /** Just before such words these make them something he did not do, or another trade's: "pissed about a quick loss", "never got stopped". */
 const UNSAID = new Set('didnt|never|not|no|would|wouldve|woulda|could|couldve|coulda|should|shouldve|shoulda|if|almost|nearly|cant|couldnt|wont|without|after|about|since|before|wasnt|til|till|until|might|mightve|id|to|gonna'.split('|'))
 const DENIES = new Set('didnt|never|cant|couldnt|wouldnt|not|dont'.split('|'))
@@ -119,7 +123,7 @@ const BROKEN = new Set(['.', '!', '?', ';', ':', '\n'])
 
 /** Every stretch that tells he was in a trade, by where it stands in the line. */
 export function provedIn(line: string): Array<{ from: number; to: number; sure: boolean; id: string }> {
-  return PROVE.flatMap(({ find, sure, id, even }) => [...line.matchAll(find)].flatMap((found) => {
+  return PROVE.flatMap(({ find, there, sure, id, even }) => !there.test(line) ? [] : [...line.matchAll(find)].flatMap((found) => {
     if (even) return [{ from: found.index, to: found.index + found[0].length, sure, id }]
     const before = line.slice(Math.max(0, found.index - 80), found.index).replaceAll('\n', ' \n ').trimEnd().split(' ').slice(-6)
     const own = before.slice(before.findLastIndex((word) => BROKEN.has(word)) + 1)
