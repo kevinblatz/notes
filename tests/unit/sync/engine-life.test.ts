@@ -87,4 +87,32 @@ describe('the notes file of one computer', () => {
       await rounds()
       for (const c of [pc, mac]) expect(c.library.db.getNote('note-3-here')!.plainText).toBe('line 3 once more')
     }), 30_000)
+
+  it('has something new in it and the program is killed before it wrote that down: thrown away on the other since, it goes here too', () =>
+    two(async (pc, mac, rounds) => {
+      pc.library.createNote({ id: 'note-new-there', title: null, content: doc('a new line'), tags: [], placement: { kind: 'row', index: 0 } })
+      await pc.tick('now')
+      const { db } = mac.library
+      const real = db.transaction.bind(db)
+      let photo = ''
+      let depth = 0
+      db.transaction = ((fn: () => unknown) => {
+        depth++
+        try {
+          return real(fn)
+        } finally {
+          // The moment after it is in his notes: what is on the disk now is all there is at the next start.
+          if (--depth === 0 && photo === '' && db.getNote('note-new-there')) mac.photograph((photo = tempDir()))
+        }
+      }) as typeof db.transaction
+      await mac.tick('now')
+      expect(photo).not.toBe('')
+      await mac.die(photo)
+      pc.library.trashNote('note-new-there')
+      await pc.tick('now')
+      await mac.open()
+      expect(mac.library.db.getNote('note-new-there')?.deletedAt).toBeNull()
+      await rounds()
+      for (const c of [pc, mac]) expect(c.library.listTrash().map((item) => item.id)).toEqual(['note-new-there'])
+    }))
 })
