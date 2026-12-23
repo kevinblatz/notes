@@ -206,7 +206,7 @@ export class Computer {
   /** What a window changes by itself, all day, on each computer another way: that is nobody else's. */
   fuss(): void {
     const memory = this.library.getPageStore()[MEMORY]
-    const own = memory === undefined ? {} : { [MEMORY]: JSON.stringify({ ...(JSON.parse(memory) as object), reminders: [`${this.name} ${this.now()}`], thread: this.name }) }
+    const own: Record<string, string> = memory === undefined ? {} : { [MEMORY]: JSON.stringify({ ...(JSON.parse(memory) as object), reminders: [`${this.name} ${this.now()}`], thread: this.name }) }
     this.library.savePageStore({ [SIGHTS]: `{"${this.name}":${this.now()}}`, ...own }, { at: this.now() })
   }
 
