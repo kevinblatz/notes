@@ -80,7 +80,7 @@ const { openReviewedDay, openTradingDay, reviewedDay } = await vi.importActual<{
   reviewedDay: (at: number, zone: string) => string
 }>('../../src/renderer/src/q/reviewReminder')
 type Notice = { key: string; text: string; to: 'stats' | 'review' | 'today' }
-type WatchEvidence = { loaded: boolean; weekly: string; bestHour: string | null; bestHourNote: string | null; clock: string; todayCount: number; lossStreak: number; reminder: string | null }
+type WatchEvidence = { loaded: boolean; weekly: string; todayCount: number; lossStreak: number; reminder: string | null }
 type WatchPrefs = { daily: boolean; clock: string; watchTime: boolean; coach: boolean; limit: number; streak: number }
 // Through vi.importActual: it opens pages in the window, whose code the node project's type check does not follow.
 const { watchNotices } = await vi.importActual<{ watchNotices: (at: number, ev: WatchEvidence, prefs: WatchPrefs) => Notice[] }>('../../src/renderer/src/q/watch')
@@ -619,7 +619,8 @@ describe('reminders: the weekday review opens the day he just traded, and none a
 })
 
 describe('a day the market is closed', () => {
-  const ev: WatchEvidence = { loaded: true, weekly: 'This week · 6 trades', bestHour: '10:00', bestHourNote: 'made up', clock: CT, todayCount: 4, lossStreak: 3, reminder: 'made up too' }
+  // What an older version's reminder of his best hour went by is still in its evidence and his choices: it is not read.
+  const ev: WatchEvidence & Record<string, unknown> = { loaded: true, weekly: 'This week · 6 trades', bestHour: '10:00', bestHourNote: 'made up', clock: CT, todayCount: 4, lossStreak: 3, reminder: 'made up too' }
   const prefs: WatchPrefs = { daily: true, clock: '16:05', watchTime: true, coach: true, limit: 3, streak: 2 }
   const keys = (day: string, clock: string): string[] => watchNotices(ct(clock, day), ev, prefs).map((n) => n.key.slice(day.length + 1))
 
@@ -627,7 +628,8 @@ describe('a day the market is closed', () => {
     for (const day of ['2026-12-25', '2027-01-01', '2026-04-03', '2026-12-19', '2026-12-20']) for (const clock of ['10:00', '16:05']) expect(keys(day, clock), day).toEqual([])
     // Every other weekday, half days too, at the time he set.
     for (const day of ['2026-12-24', '2026-12-31', '2026-11-26', '2026-11-27', '2026-12-21']) expect(keys(day, '16:05'), day).toEqual(['review', 'limit', 'loss'])
-    expect(keys('2026-12-24', '10:00')).toEqual(['hour', 'limit', 'loss'])
+    // At ten, the hour once called his best, no more than at any other time.
+    expect(keys('2026-12-24', '10:00')).toEqual(['limit', 'loss'])
   })
 
   it('the week is gone through on its last trading day', () => {

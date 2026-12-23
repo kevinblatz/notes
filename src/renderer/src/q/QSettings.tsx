@@ -22,8 +22,6 @@ import { toast } from '../state/actions'
 import { forget, patch, preference, q, remember, save, useQ, type Fact, type Preferences } from './memory'
 import { exportMemory, restore } from './notesFile'
 import { voiceOnOpen, voiceOnOpenKey } from './activation'
-import { MIN_SAMPLE } from './sample'
-import { HELD_OUT_SHARE } from './scenarios/holdout'
 import './qSettings.css'
 
 interface Props {
@@ -134,12 +132,6 @@ function Reminders() {
             )
           })}
         </div>
-        <Toggle
-          name="watchTime"
-          label="Historical performance by hour"
-          disabled={disabled}
-          detail={`Remind me when the hour with my best average starts, only if it led on my older trades and held up on my latest ${Math.round(HELD_OUT_SHARE * 100)}% of days, with ${MIN_SAMPLE} or more trades each. Past results can change.`}
-        />
         <label className="qs-field">
           Plan for setup reviews
           <textarea

@@ -1,9 +1,10 @@
 /**
  * What Q's reminders say at a moment (QWatch.tsx shows them, once each): the weekday review, the
- * hour that held up on the held-out days, the trade limit, the loss limit, and a mistake he tagged
- * on his last two trades. Q stays in the background: a reminder says what is so and where to look.
- * Only the loss limit asks a question, one to pause on; none asks him for a lesson or anything to
- * fill in, and the ones about his day open its page in Trades, never Q's chat.
+ * trade limit, the loss limit, and a mistake he tagged on his last two trades. Q stays in the
+ * background: a reminder says what is so and where to look. Only the loss limit asks a question, one
+ * to pause on; none asks him for a lesson or anything to fill in, and the ones about his day open its
+ * page in Trades, never Q's chat. None comes from a pattern in his trades (findings/level.ts): those
+ * wait until he asks, or for the line under his week.
  */
 import { ctParts, shiftDay } from '@shared/bias/clock'
 import { closedAllDay } from '@shared/bias/dates'
@@ -26,10 +27,6 @@ export interface Notice {
 export interface WatchEvidence {
   loaded: boolean
   weekly: string
-  bestHour: string | null
-  bestHourNote: string | null
-  /** The clock the best hour is on. */
-  clock: string
   todayCount: number
   lossStreak: number
   /** A mistake tagged on his last two trades today (insights/model.ts), or null. */
@@ -37,18 +34,13 @@ export interface WatchEvidence {
 }
 
 /** The reminders due at `at`, on Chicago's clock: none on a day the market is closed. */
-export function watchNotices(at: number, ev: WatchEvidence, prefs: Pick<Preferences, 'daily' | 'clock' | 'watchTime' | 'coach' | 'limit' | 'streak'>): Notice[] {
+export function watchNotices(at: number, ev: WatchEvidence, prefs: Pick<Preferences, 'daily' | 'clock' | 'coach' | 'limit' | 'streak'>): Notice[] {
   const { day, weekday, minutes } = ctParts(at)
   if (closedAllDay(day) || !ev.loaded) return []
   const due: Notice[] = []
   // The week is gone through on its last trading day: the Thursday, when the Friday is closed.
   const weekEnds = weekday === 4 && closedAllDay(shiftDay(day, 1))
   if (prefs.daily && prefs.clock === clockText(minutes)) due.push({ key: day + '-review', text: reviewReminder(weekEnds ? 5 : weekday, ev.weekly), to: 'review' })
-  // Only an hour that led on older days and held up on the held-out latest 30% of days.
-  if (prefs.watchTime && ev.bestHour && ev.bestHourNote) {
-    const zoneTime = new Intl.DateTimeFormat('en-GB', { timeZone: ev.clock, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(at))
-    if (zoneTime === ev.bestHour) due.push({ key: day + '-hour', text: ev.bestHourNote, to: 'stats' })
-  }
   if (prefs.coach) {
     if (prefs.limit > 0 && ev.todayCount >= prefs.limit)
       due.push({ key: day + '-limit', text: 'Your journal has ' + ev.todayCount + ' scored trades today. Your review threshold is ' + prefs.limit + '.', to: 'stats' })

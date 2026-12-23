@@ -127,6 +127,7 @@ const options = z.object({
   cloudMemory: z.boolean(),
   cloudStats: z.boolean(),
   plan: z.string().max(260),
+  /** Nothing reads it: a reminder of 0.9.0's, of the hour it called his best. It stays because 0.9.0 refuses all of Q's memory without it. */
   watchTime: z.boolean(),
   activatedAt: z.number().catch(1)
 })
@@ -268,8 +269,8 @@ const readable = (held: Held, lines: Line[]) => ({
 export const writtenOut = (held: Held, newest = NEWEST): string =>
   JSON.stringify({ ...readable(held, newest > 0 ? held.lines.slice(-newest) : []), ...(held.told ? { told: held.told } : {}) })
 
-/** What Export writes: all of the chat, in a file 0.9.0 reads too (the newest of it). */
-export function exported(held: Held): string {
+/** What Export writes: all of the chat and `more`, in a file 0.9.0 reads too (the newest of the chat). */
+export function exported(held: Held, more: object = {}): string {
   const earlier = held.lines.slice(0, -NEWEST).flatMap((line) => keptLine(line) ?? [])
-  return JSON.stringify({ ...readable(held, held.lines.slice(-NEWEST)), ...(earlier.length > 0 ? { earlier } : {}) }, null, 2)
+  return JSON.stringify({ ...readable(held, held.lines.slice(-NEWEST)), ...(earlier.length > 0 ? { earlier } : {}), ...more }, null, 2)
 }
