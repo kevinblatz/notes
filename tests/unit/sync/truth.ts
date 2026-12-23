@@ -48,6 +48,9 @@ export const entryKey = (entry: Entry): string => {
   const keys = orderKeys(entry.data)
   return keys.length > 0 ? `order ${keys.sort()[0]}` : entry.id
 }
+const NO_FILE = '"attachmentId":"NO FILE"'
+const withoutPictures = (print: string): string => print.replace(/"attachmentId":"[^"]*"/g, NO_FILE)
+
 /** A note's print, its blocks in no order. */
 function inAnyOrder(print: string): string {
   if (print === '') return ''
@@ -89,6 +92,8 @@ export class Truth {
   private accounts = new Set<string>()
   /** Today a computer came in whose past the others do not know, or notes went back in time. */
   private strange = false
+  /** Today notes went back in time on one of them. */
+  private wentBack = false
 
   note(c: Computer, id: string, deed: Deed, how: () => void): void {
     const key = `note/${id}`
@@ -211,7 +216,7 @@ export class Truth {
 
   pin(c: Computer, id: string, on: boolean): void {
     const known = this.pins.get(id)
-    this.pins.set(id, { on, by: new Set([...(known?.by ?? []), c.name, ...(this.strange ? ['the past'] : [])]) })
+    this.pins.set(id, { on, by: new Set([...(known?.by ?? []), c.name, ...(this.wentBack ? ['the past'] : [])]) })
   }
 
   account(id: string): void {
@@ -230,6 +235,7 @@ export class Truth {
   /** Notes went back in time on this computer: like any change of his, of everything that says something else now. */
   back(c: Computer, before: Record<string, NoteRecord | Entry>, prints: Record<string, string>): void {
     this.strange = true
+    this.wentBack = true
     const now = c.print()
     // Back to nothing at all looks like a lost notes file, and that comes back from the folder.
     const empty = !Object.keys(now).some((key) => key.startsWith('note/') || key.startsWith('entry/'))
@@ -345,6 +351,8 @@ export class Truth {
         if (latest === '' && note && note.deletedAt !== null) continue
         // One moved a line while the other wrote beside it and took that out again: all of it, in either order.
         if ((this.hands.get(key)?.size ?? 0) > 1 && inAnyOrder(c.printNote(note)) === inAnyOrder(latest)) continue
+        // Notes put back without a picture that was deleted since: the cloud may still have had it.
+        if (latest.includes(NO_FILE) && withoutPictures(c.printNote(note)) === withoutPictures(latest)) continue
         if (c.printNote(note) !== latest) wrong.push(`note ${id}: only one computer changed it, and it is not as he left it: ${note ? c.printNote(note) : 'GONE'} instead of ${latest || 'GONE'}`)
         continue
       }
@@ -461,5 +469,6 @@ export class Truth {
     }
     this.mayGo.clear()
     this.strange = false
+    this.wentBack = false
   }
 }
