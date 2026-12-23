@@ -8,6 +8,7 @@
 import type { PictureBox } from '@shared/smallPicture'
 import { attachmentUrl } from '@shared/types'
 import type { Shot } from '@shared/trades/types'
+import { PictureMissing } from '../../components/PictureMissing'
 import { useLatePicture } from '../../lib/latePictures'
 import { pictureIn } from '../../lib/smallPictures'
 
@@ -25,7 +26,7 @@ export function ShotImage({ shot, variant = 'preview', box, onOpen, label, class
   const { missing, again, onError } = useLatePicture(shot.attachmentId)
   const asked = box ? pictureIn(box, shot.attachmentId, shot) : { src: attachmentUrl(shot.attachmentId, variant) }
   const picture = missing ? (
-    <span className="shot-missing">Picture file missing</span>
+    <span className="shot-missing"><PictureMissing lost="Picture file missing" /></span>
   ) : (
     <img
       {...asked}

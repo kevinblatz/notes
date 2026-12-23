@@ -105,6 +105,8 @@ export function countersIn(names: readonly string[]): { here: number[]; away: nu
 
 export class CloudFolder {
   readonly root: string
+  /** States of ours that did not let themselves be written over in time: they are left alone. */
+  private readonly stuck = new Set<string>()
 
   /** `path`: the folder he chose, or the one of ours in it. */
   constructor(private readonly path: string) {
@@ -210,15 +212,14 @@ export class CloudFolder {
    * writing would leave 90 MB in it. Of a file that changes it keeps the last 25 at most. Under its old
    * name nobody reads it any more, and one that is cut short or has the wrong name is not taken for a
    * whole one.
-   * False: it is held just now, or not on this disk, and nothing was done.
+   * False: it is held just now, or OneDrive took it off this disk and is not running, or something else
+   * is the matter with this one file: a new one is written then, and what is in the old one is nothing.
    */
   async writeOver(dir: string, old: string, name: string, bytes: Uint8Array): Promise<boolean> {
-    if (!(await this.stampOf(dir, old))) return false
-    let opened = false
+    if (this.stuck.has(old) || !(await this.stampOf(dir, old))) return false
     try {
       await limited(async () => {
         const file = await open(this.at(dir, old), 'w')
-        opened = true
         try {
           await file.writeFile(bytes)
           await file.sync()
@@ -226,12 +227,13 @@ export class CloudFolder {
           await file.close()
         }
       }, LONG_MS)
+      await this.rename(dir, this.at(dir, old), name)
+      return true
     } catch (error) {
-      if (!opened && isHeld(error)) return false
-      throw error
+      if (error instanceof TooSlow) this.stuck.add(old)
+      if (error instanceof TooSlow || isFull(error)) throw error
+      return false
     }
-    await this.rename(dir, this.at(dir, old), name)
-    return true
   }
 
   /** Half-written files of a round that was cut short. In our own folder nobody else writes; elsewhere only old ones are surely nobody's. */

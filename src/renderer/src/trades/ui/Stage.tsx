@@ -290,6 +290,8 @@ export function Stage({ label, size, aspect, pictureKey, fullWindow = true, onEm
 
 export interface StagePictureProps {
   attachmentId: string
+  /** At the end of the address when it is asked for again (lib/latePictures.ts). */
+  again?: string
   alt: string
   /** The full file's size in pixels, when the journal knows it: the preview then shows first. */
   width?: number | null
@@ -305,7 +307,7 @@ export interface StagePictureProps {
  * preview is drawn first and the full file takes its place once the zoom shows more pixels than
  * the preview has (it never goes back). Without one the full file is loaded and measured.
  */
-export function StagePicture({ attachmentId, alt, width, height, onSize, onMissing }: StagePictureProps) {
+export function StagePicture({ attachmentId, again = '', alt, width, height, onSize, onMissing }: StagePictureProps) {
   const density = useContext(StageDensity)
   const known = !!width && !!height
   const [full, setFull] = useState(!known)
@@ -320,7 +322,7 @@ export function StagePicture({ attachmentId, alt, width, height, onSize, onMissi
   return (
     <img
       className="viewer-picture"
-      src={attachmentUrl(attachmentId, full ? 'full' : 'preview')}
+      src={attachmentUrl(attachmentId, full ? 'full' : 'preview') + again}
       alt={alt}
       draggable={false}
       decoding="async"

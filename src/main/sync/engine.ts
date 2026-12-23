@@ -152,8 +152,8 @@ class Engine implements Sync {
   private readonly asked = new Set<string>()
   /** Pictures that something in the folder waits for before it comes in. */
   private awaited = 0
-  /** When one last came, or something came in without its own. */
-  private picturesAt = -Infinity
+  /** Pictures that are missing here: when one of them last came or was found missing, and those given up by then. */
+  private late: { at: number; lost: string[] }
   private swept = false
   /** The cloud folders have been looked for since the start. */
   private looked = false
@@ -179,6 +179,7 @@ class Engine implements Sync {
     this.computer = this.versions.get<string>('computer') ?? this.newComputer()
     this.counter = this.versions.get<number>('counter') ?? 0
     this.peers = this.versions.get<Record<string, Peer>>('peers') ?? {}
+    this.late = this.versions.get<{ at: number; lost: string[] }>('late') ?? { at: 0, lost: [] }
     if (this.place) this.folder = new CloudFolder(this.place.path)
     this.putBackFile = join(dirname(options.stateFile), PUT_BACK_FILE)
     // What the record knows is from before he stopped: nothing to go by.
@@ -194,7 +195,7 @@ class Engine implements Sync {
     // A name a computer gave up is not a computer, unless something still writes under it.
     const real = Object.values(this.peers).filter((peer) => !was.some((old) => old.id === peer.id && peer.at <= old.at))
     const pictures = this.picturesToCome()
-    const since = real.some((peer) => peer.behind && !peer.stopped) ? this.versions.get<{ at: number } | null>('unheard')?.at : undefined
+    const since = real.some((peer) => peer.behind && !peer.stopped) ? (this.versions.get<number | null>('behindAt') ?? undefined) : undefined
     return {
       on: this.place !== null,
       place: this.place && { name: this.place.name, path: this.place.path },
@@ -212,10 +213,25 @@ class Engine implements Sync {
   }
 
   private picturesToCome(): number {
-    if (!this.place || this.host.now() - this.picturesAt > PICTURES_COME_MS) return 0
+    if (!this.place) return 0
     let count = this.awaited
-    for (const picture of this.versions.pictures.values()) if (picture.missing) count++
+    if (!this.areGivenUp()) for (const [id, picture] of this.versions.pictures) if (picture.missing && !this.late.lost.includes(id) && this.host.library.db.isAttachmentReferenced(id)) count++
     return count
+  }
+
+  private areGivenUp(): boolean {
+    return Math.abs(this.host.now() - this.late.at) > PICTURES_COME_MS
+  }
+
+  /** Something came in without these. Those that were missing for an hour by then are lost, not late. */
+  private areLate(ids: ReadonlySet<string>): void {
+    const lost = this.areGivenUp() ? [...this.versions.pictures].flatMap(([id, picture]) => (picture.missing && !ids.has(id) ? [id] : [])) : this.late.lost
+    this.versions.set('late', (this.late = { at: this.host.now(), lost }))
+  }
+
+  /** One that was missing has come: was it given up, the others may come too. */
+  private hasCome(id: string): void {
+    this.versions.set('late', (this.late = { at: this.host.now(), lost: this.late.lost.includes(id) ? [] : this.late.lost }))
   }
 
   look(): Promise<SyncState> {
@@ -438,6 +454,8 @@ class Engine implements Sync {
         break
       }
     }
+    const behind = Object.values(this.peers).some((peer) => peer.behind && !peer.stopped)
+    if (behind !== ((this.versions.get<number | null>('behindAt') ?? null) !== null)) this.versions.set('behindAt', behind ? this.host.now() : null)
   }
 
   // ---------------------------------------------------------------- look: what changed here
@@ -941,10 +959,7 @@ class Engine implements Sync {
       if (this.host.now() - since < PICTURES_MS) notHere.add(key)
       else this.waiting.delete(mark)
     }
-    if (notHere.size > 0) {
-      this.awaited += new Set([...notHere].flatMap((key) => users.get(key)!.filter((id) => !rows.has(id)))).size
-      this.picturesAt = this.host.now()
-    }
+    this.awaited += new Set([...notHere].flatMap((key) => users.get(key)!.filter((id) => !rows.has(id)))).size
     return { rows, notHere, rushed }
   }
 
@@ -977,7 +992,6 @@ class Engine implements Sync {
     if (!bytes) return null
     const preview = ref.preview ? await load(ref.preview) : null
     if (ref.preview && !preview && !late) return null
-    this.picturesAt = this.host.now()
     return this.wait(
       this.host.library.attachments.bring({ id, bytes, sha256: ref.sha256, name: ref.originalName, width: ref.width, height: ref.height, createdAt: ref.createdAt, preview: preview && { bytes: preview, width: 0, height: 0 } })
     )
@@ -1011,6 +1025,7 @@ class Engine implements Sync {
       if (db.getAttachment(id)) db.mendAttachment(row)
       else if (db.isAttachmentReferenced(id)) db.insertAttachment(row)
       this.versions.keepPicture(id, ref)
+      this.hasCome(id)
       this.mended = true
       this.tell(false)
     }
@@ -1056,6 +1071,8 @@ class Engine implements Sync {
       if (left === jobs.length && (boardIsOld || settled.touched.length > 0)) library.db.saveLayout(library.db.getLayout())
       this.versions.expect(changes)
     })
+    const late = new Set([...pictures].flatMap(([id, picture]) => (picture.missing ? [id] : [])))
+    if (late.size > 0) this.areLate(late)
     for (const [id, { ref, missing }] of pictures) this.versions.keepPicture(id, ref, missing)
     this.purge(purge, changes, taken)
     this.versions.write(changes, true)
@@ -1136,7 +1153,6 @@ class Engine implements Sync {
       const row = rows.get(id)
       db.insertAttachment(row ?? { ...ref, id, fileName: `${id}${EXTENSIONS[ref.mime] ?? '.png'}`, previewName: null })
       pictures.set(id, { ref, missing: !row })
-      if (!row) this.picturesAt = this.host.now()
       // The values read back below show it already.
       this.versions.pictures.set(id, { ref, missing: !row })
     }
@@ -1491,7 +1507,13 @@ class Engine implements Sync {
       for (const [sha, path] of open) {
         if (performance.now() > until) return null
         this.at('out', null, left--)
-        const bytes = await this.wait(readFile(path).catch(() => null))
+        const bytes = await this.wait(
+          readFile(path).catch((error: unknown) => {
+            // Only held just now (a virus scanner): the next time somebody asks for it, it is sent.
+            if (!isGone(error)) for (const asked of this.asked) if (asked.endsWith(` ${sha}`)) this.asked.delete(asked)
+            return null
+          })
+        )
         // Damaged or gone here: whoever has it whole sends it.
         if (!bytes || sha256Hex(bytes) !== sha) continue
         await this.wait(folder.write('pictures', sha, bytes))

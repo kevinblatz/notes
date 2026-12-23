@@ -24,9 +24,11 @@ import { flushSync } from 'react-dom'
 import { MAX_CAPTION } from '@shared/trades/sanitize'
 import { journalClock } from '@shared/trades/time'
 import { SHOT_ROLES, type Shot } from '@shared/trades/types'
+import { PictureMissing } from '../../components/PictureMissing'
 import { SpellTextArea } from '../../components/SpellInput'
 import { MenuList, Popover } from '../../components/ui'
 import { ACCEPT_ATTRIBUTE } from '../../lib/images'
+import { whenPictureCame } from '../../lib/latePictures'
 import { useSoon } from '../../lib/soon'
 import type { AroundItem } from '../../q/notes/around'
 import { noteName } from '../../q/notes/collect'
@@ -70,6 +72,14 @@ export function Pictures({ entryId }: { entryId: string }) {
   const shots = entry?.data.shots ?? []
   const [chosen, setChosen] = useState<string | null>(null)
   const [missing, setMissing] = useState<string | null>(null)
+  const [tries, setTries] = useState(0)
+  useEffect(() => {
+    if (!missing) return
+    return whenPictureCame(() => {
+      setTries((n) => n + 1)
+      setMissing(null)
+    })
+  }, [missing])
   const [measured, setMeasured] = useState<{ id: string; size: Size } | null>(null)
   const filePicker = useRef<HTMLInputElement>(null)
   const stage = useRef<HTMLDivElement>(null)
@@ -156,13 +166,14 @@ export function Pictures({ entryId }: { entryId: string }) {
       <div ref={stage} className="trade-stage-view" data-testid="entry-shot" data-shot={showing.id} data-role={showing.noted ? undefined : shot?.role} data-own={showing.own || undefined} onKeyDown={onStageKey}>
         {shot && missing === shot.id ? (
           <div className="trade-stage-missing" role="status">
-            Picture file missing
+            <PictureMissing lost="Picture file missing" />
           </div>
         ) : shot ? (
           <Stage label={label} size={size} pictureKey={shot.id} testId="entry-stage">
             <StagePicture
               key={shot.id}
               attachmentId={shot.attachmentId}
+              again={tries > 0 ? `&again=${tries}` : ''}
               alt={shot.caption}
               width={shot.width}
               height={shot.height}

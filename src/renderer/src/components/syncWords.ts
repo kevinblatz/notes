@@ -42,11 +42,14 @@ export function syncWords(state: SyncState, now: number): string[] {
     const last = (peer: SyncPeer): string => `Last change from ${state.peers.length === 1 && same ? 'it' : `your ${peer.name}`}: ${lastChange(peer.lastTakenAt!, now)}.`
     // Nothing has come from it for a day: what it wrote since, only that computer knows.
     const silent = state.peers.filter((peer) => peer.wroteAt !== undefined && now - peer.wroteAt > DAY_MS)
-    if (coming > 0 && calm && (same || state.waiting)) said.push(coming === 1 ? `1 picture is still on its way through ${place}. It shows up by itself.` : `${coming.toLocaleString('en-US')} pictures are still on their way through ${place}. They show up by themselves.`)
-    else if (same && silent.length > 0) return [...silent.map((peer) => `Same as your ${peer.name} as of ${lastChange(peer.wroteAt!, now)}.`), `Did you write there since? Then ${lookAt('there')}`]
-    else if (same) said.push(`Same as your ${names(state.peers)}.`)
-    else if (calm) {
-      if (state.waiting) said.push(`Something new from your ${names(state.peers)} comes in when you pause.`)
+    if (coming > 0 && calm) said.push(coming === 1 ? `1 picture is still on its way through ${place}. It shows up by itself.` : `${coming.toLocaleString('en-US')} pictures are still on their way through ${place}. They show up by themselves.`)
+    else if (same && silent.length > 0) {
+      const others = state.peers.filter((peer) => !silent.includes(peer))
+      return [...(others.length > 0 ? [`Same as your ${names(others)}.`] : []), ...silent.map((peer) => `Same as your ${peer.name} as of ${lastChange(peer.wroteAt!, now)}.`), `Did you write there since? Then ${lookAt('there')}`]
+    } else if (same) said.push(`Same as your ${names(state.peers)}.`)
+    if (calm && !same) {
+      // What waits for its picture does not wait for him.
+      if (state.waiting && coming === 0) said.push(`Something new from your ${names(state.peers)} comes in when you pause.`)
       else if (state.checking) said.push(`Looking in ${place} for what is new…`)
       else if (state.unsent) said.push(`What you just wrote goes to ${place} in a moment.`)
       if (stopped.length > 0) said.push(`Syncing is stopped on your ${names(stopped)}. What you write waits in ${place} until you turn it on there again.`)

@@ -125,27 +125,66 @@ export function placeAfter(state: EditorState, tr: Transaction, pos: number): nu
   return Math.min(best.start + 1 + inside, tr.doc.content.size)
 }
 
+interface Line {
+  from: number
+  to: number
+}
+const isEmptyLine = (node: PMNode | null | undefined): boolean => node?.type.name === 'paragraph' && node.content.size === 0
+
+/** The editor keeps a line to write on under a picture that ends the note, and he may stand on it: what came without one gets it. */
+function withLastLine(note: PMNode, came: PMNode): PMNode {
+  return isEmptyLine(note.lastChild) && came.lastChild?.type.name !== 'paragraph' ? came.copy(came.content.addToEnd(note.lastChild!)) : came
+}
+
+/** The empty line of the note he stands on, when in what came there are words on it or it is gone: from now on it is his alone. */
+function takenLine(state: EditorState, came: PMNode): Line | null {
+  const { empty, $from } = state.selection
+  if (!empty || $from.depth !== 1 || !isEmptyLine($from.parent)) return null
+  const change = changeTo(state, came)
+  if (!change) return null
+  const place = change.doc.resolve(placeAfter(state, change, $from.pos))
+  return isEmptyLine(place.depth === 0 ? place.nodeAfter : place.parent) ? null : { from: $from.before(), to: $from.after() }
+}
+
+/**
+ * Where in what came a line of his own goes that stood at `pos` of the note (which is without it here), so that what he
+ * writes next is in nobody else's line: above the same picture or words as before, or else under the same ones. And under
+ * what was written there at that very place, which belongs to the picture before it.
+ */
+function placeFor(note: PMNode, pos: number, came: PMNode): number {
+  if (note.childCount === 1 && isEmptyLine(note.firstChild)) return came.content.size
+  const change = changeTo(EditorState.create({ doc: note }), came)
+  const place = came.resolve(Math.min(change?.mapping.map(pos, 1) ?? pos, came.content.size))
+  const at = place.depth === 0 ? place.pos : place.after(1)
+  const same = (block: PMNode | null): Line | null => {
+    if (!block || isEmptyLine(block)) return null
+    const id: unknown = block.attrs.attachmentId
+    const found: Line[] = []
+    came.forEach((one, from) => void ((id ? one.attrs.attachmentId === id : one.eq(block)) && found.push({ from, to: from + one.nodeSize })))
+    return found.length === 1 ? found[0]! : null
+  }
+  const { nodeBefore, nodeAfter } = note.resolve(Math.min(pos, note.content.size))
+  const [above, below] = [same(nodeBefore), same(nodeAfter)]
+  // They stand the other way round there: nothing to go by.
+  if (above && below && above.to > below.from) return at
+  return below?.from ?? Math.max(above?.to ?? 0, at)
+}
+
 /** Put `content` in the open note, the caret and what he sees staying where they are. */
 export function putInPlace(editor: Editor, content: unknown): void {
   if (editor.isDestroyed) return
   const { state, view } = editor
-  const came = state.schema.nodeFromJSON(content)
-  // An empty line he clicked is not in what came: it stays above the same picture or words, under what
-  // was written there at that very place, which belongs to the picture before it.
-  const free = freeSpan(state)
-  let at = 0
-  let next: PMNode = came
-  if (free) {
-    const bare = EditorState.create({ doc: state.tr.delete(free.from, free.to).doc })
-    const place = came.resolve(Math.min(changeTo(bare, came)?.mapping.map(free.from, 1) ?? free.from, came.content.size))
-    at = place.depth === 0 ? place.pos : place.after(1)
-    next = new Transform(came).insert(at, state.doc.slice(free.from, free.to).content).doc
-  }
-  const tr = changeTo(state, next)
+  const without = (line: Line | null): PMNode => (line ? state.tr.delete(line.from, line.to).doc : state.doc)
+  const clicked = freeSpan(state)
+  const came = withLastLine(without(clicked), state.schema.nodeFromJSON(content))
+  // A line that is no part of what came, for he has only clicked it, or has yet to write on it.
+  const own = clicked ?? takenLine(state, came)
+  const at = own ? placeFor(without(own), own.from, came) : 0
+  const tr = changeTo(state, own ? new Transform(came).insert(at, state.doc.slice(own.from, own.to).content).doc : came)
   if (!tr) return
   const { selection } = state
-  if (free) standAt(tr, { from: at, to: at + free.to - free.from })
-  if (free && selection.from >= free.from && selection.to <= free.to) tr.setSelection(TextSelection.create(tr.doc, at + selection.from - free.from))
+  if (own) standAt(tr, { from: at, to: at + own.to - own.from })
+  if (own && selection.from >= own.from && selection.to <= own.to) tr.setSelection(TextSelection.create(tr.doc, at + selection.from - own.from))
   else if (selection instanceof TextSelection) {
     const now = (pos: number): number => placeAfter(state, tr, pos)
     tr.setSelection(TextSelection.between(tr.doc.resolve(now(selection.anchor)), tr.doc.resolve(now(selection.head)), -1))

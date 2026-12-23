@@ -1,5 +1,5 @@
 /** What the panel says is what is so (components/syncWords.ts, engine.ts `state`). */
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SyncState } from '@shared/sync/types'
@@ -93,7 +93,8 @@ describe('how it stands, from the engine', () => {
     }))
 
   it('a Mac he did not let in still offers OneDrive, so that it can say where to allow it', async () => {
-    const home = tempDir()
+    // The whole name of it: on Windows the temporary folder may come with a short one (RUNNER~1), and the app names the real one.
+    const home = realpathSync.native(tempDir())
     const oneDrive = join(home, 'Library', 'CloudStorage', 'OneDrive-Personal')
     mkdirSync(oneDrive, { recursive: true })
     const mac = new Computer('Mac', 'darwin', tempDir(), oneDrive, { now: Date.UTC(2026, 10, 16, 15) }, (host, options) => openSync(host, { ...options, places: () => foundPlaces({ platform: 'darwin', home, env: {} }) }))
@@ -109,7 +110,7 @@ describe('how it stands, from the engine', () => {
   })
 
   it('while the Mac still asks him about the folder it is being looked for, not missing', { timeout: 20_000 }, async () => {
-    const home = tempDir()
+    const home = realpathSync.native(tempDir())
     const oneDrive = join(home, 'Library', 'CloudStorage', 'OneDrive-Personal')
     mkdirSync(oneDrive, { recursive: true })
     const mac = new Computer('Mac', 'darwin', tempDir(), oneDrive, { now: Date.UTC(2026, 10, 16, 15) }, (host, options) => openSync(host, { ...options, places: () => foundPlaces({ platform: 'darwin', home, env: {} }) }))
