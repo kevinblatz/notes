@@ -127,9 +127,12 @@ describe('merging', () => {
     expect(out.tags).toHaveLength(16)
   })
   it('a number he put right on one, with Enter after it, stays when the line went on after the old one on the other (SYNC_SEED=70052)', () => {
-    const { value: out } = mergeNote({ base: value([], 'risk 15'), here: { ...value([]), content: { type: 'doc', content: [...doc('risk 1').content, { type: 'paragraph' }] } as never }, hereAt: 1, theirs: value([], 'risk 15 on MES'), theirsAt: 2 })
-    const said = JSON.stringify(out.content)
-    expect([/risk 1"/.test(said), said.includes('risk 15 on MES')], said).toEqual([true, true])
+    const line = (text: string) => ({ type: 'paragraph', attrs: { writtenAt: 1_794_837_614_340 }, content: [{ type: 'text', text }] })
+    const note = (...content: object[]): NoteValue => ({ ...value([]), content: { type: 'doc', content } as never })
+    const { value: out } = mergeNote({ base: note(line('risk 15')), here: note(line('risk 1'), { type: 'paragraph' }), hereAt: 1, theirs: note(line('risk 15 on MES')), theirsAt: 2 })
+    const said = (out.content.content ?? []).map((block) => block.content?.[0]?.text)
+    expect(said).toContain('risk 1')
+    expect(said).toContain('risk 15 on MES')
   })
   it('the words of a trade written anew on both: "1 contract" is not in "11 contracts"', () => {
     const now = Date.UTC(2026, 10, 16, 15)
