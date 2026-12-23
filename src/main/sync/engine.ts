@@ -88,6 +88,8 @@ class Engine implements Sync {
   private readonly unread = new Map<string, { stamp: string; until: number }>()
   private readonly waiting = new Map<string, number>()
   private twins = new Set<ItemKey>()
+  /** Notes one of the two deleted for good and the other went on with: they live, and so does their pin. */
+  private readonly alive = new Set<string>()
   /** The board and the pins as they were before notes began to come in, and which came: what that did to them is not a change of his. */
   private before: { board: BoardValue; pins: string[]; put: Set<string> } | null = null
   private working: SyncState['working'] = null
@@ -95,6 +97,8 @@ class Engine implements Sync {
   private notArriving = false
   private newer = false
   private seenWrites = ''
+  /** Of Q's memory, what an older copy of the notes did not have: it goes in again. */
+  private readonly lost = new Map<string, string>()
   private seenDay = 0
   private unsent = true
   private dirtyAt: number | null = null
@@ -334,6 +338,11 @@ class Engine implements Sync {
       // The setup and the market's own minutes are never thrown away by anybody: what was put back had none, so they go in again.
       if (kind === 'config' || kind === 'candles') items.put(key, JSON.parse(versions.value(key)!), known.at)
       if (kind !== 'note' && kind !== 'entry' && kind !== 'page') continue
+      if (kind === 'page' && this.seenWrites === '') {
+        // Gone since the last time the app ran: an older copy of the notes was put back. Only what he takes away himself is taken away.
+        this.lost.set(idOf(key), JSON.parse(versions.value(key)!) as string)
+        continue
+      }
       const value = kind === 'page' ? null : (JSON.parse(versions.value(key) ?? GONE_TEXT) as { deletedAt?: number | null } | null)
       const binned = this.host.library.thrownAway.has(idOf(key)) || (value?.deletedAt ?? null) !== null
       this.mark(this.host.now())
@@ -498,6 +507,10 @@ class Engine implements Sync {
   /** True when something is still on its way that a next round could go on with at once. */
   private async take(folder: CloudFolder): Promise<boolean> {
     let more = false
+    if (this.lost.size > 0 && (await this.settled()) && (await this.wait(this.host.takePage({ mode: 'merge', page: Object.fromEntries(this.lost), gone: [] })))) {
+      this.lost.clear()
+      await this.lookHere()
+    }
     for (const [id, state] of [...this.incoming]) {
       await this.settleSame(state)
       if (state.items.length > 0 && (await this.takeFrom(folder, id, state))) more = true
@@ -508,6 +521,7 @@ class Engine implements Sync {
         this.versions.set('peers', this.peers)
       }
     }
+    if (this.incoming.size === 0) this.alive.clear()
     if (this.twins.size > 0 && this.incoming.size === 0) {
       const settled = await this.settled()
       if (settled) this.putTwins(settled.leave)
@@ -516,7 +530,7 @@ class Engine implements Sync {
   }
 
   private theirBase(item: StateItem): Named {
-    return { v: item.v, h: item.h, at: item.at }
+    return { v: item.v, h: item.h, at: item.at, seen: item.seen }
   }
 
   /** What needs no change of the library: the same words, or older ones. What is left has to come in. */
@@ -545,7 +559,7 @@ class Engine implements Sync {
   private agree(changes: Map<ItemKey, Change>, item: StateItem, known: Kept, is: 'same' | 'keep'): void {
     if (is === 'keep') {
       // Made from it, and newer than the last one we knew of.
-      if (known.base && (known.base.v === item.v || !isLater(this.theirBase(item), known.base))) return
+      if (known.base && knows(known.base, item.v)) return
       changes.set(item.key, { ...known, base: this.theirBase(item), baseValue: item.value })
       return
     }
@@ -554,7 +568,7 @@ class Engine implements Sync {
     if (v === known.v && known.base?.v === v && seen.length === known.seen.length && seen.every((name) => known.seen.includes(name))) return
     const at = v === item.v ? item.at : known.at
     // They have these words already: a new name for them alone is no reason to write.
-    changes.set(item.key, { ...known, v, at, seen, base: { v, h: known.h, at }, sent: known.sent === known.v ? v : known.sent })
+    changes.set(item.key, { ...known, v, at, seen, base: { v, h: known.h, at, seen }, sent: known.sent === known.v ? v : known.sent })
   }
 
   private tombstone(item: StateItem, known: Kept | undefined): Change {
@@ -847,6 +861,7 @@ class Engine implements Sync {
         // He went on with it here: it stays, and lives on there too.
         const v = this.versions.nextName()
         changes.set(key, { ...known!, v, seen: short(seen, v), base: null })
+        this.alive.add(idOf(key))
         return true
       }
       return this.takeAway(item, known!, changes, purge, news)
@@ -877,7 +892,7 @@ class Engine implements Sync {
         const h = hashOf(canon(merged.value))
         const at = Math.max(known!.at, item.at)
         if (merged.spare !== undefined) this.keepSpare(key, merged.spare, at, news)
-        if (h === known!.h) {
+        if (h === known!.h && !(kind === 'pins' && this.alive.size > 0)) {
           changes.set(key, { ...known!, seen: short(seen, known!.v), base: this.theirBase(item), baseValue: item.value })
           return true
         }
@@ -888,6 +903,12 @@ class Engine implements Sync {
       }
     }
     if (kind === 'note') this.before?.put.add(idOf(key))
+    if (known?.gone) this.alive.add(idOf(key))
+    if (kind === 'pins') {
+      const pinned = withPins(value as string[], ours === null ? [] : (JSON.parse(ours) as string[]), theirs as string[], this.alive)
+      if (pinned !== value && hashOf(canon(pinned)) !== item.h) mine ??= { v: this.versions.nextName(), at: Math.max(known?.at ?? 0, item.at) }
+      value = pinned
+    }
     this.items.put(key, value, mine?.at ?? item.at)
     this.note(news, key)
     if (kind === 'note' || kind === 'entry') twins.add(key)
@@ -929,12 +950,20 @@ class Engine implements Sync {
     return board.flat().every((id) => had.has(id) || before.put.has(id)) && sameOrder(before.board, board)
   }
 
-  /** The newest version both have had, of the one we know of and the one they do. */
+  /**
+   * The newest version both have had, of the one we know of and the one they do. Where each knows of
+   * another (both put the two together, and went on), it is the two of them in one: what either had,
+   * and is not in one side any more, was taken away there.
+   */
   private baseOf(key: ItemKey, known: Kept, item: StateItem): unknown {
     const both = (base: Named | null): base is Named => base !== null && knows(known, base.v) && knows(item, base.v)
+    const read = (text: string | null): unknown => (text === null ? null : JSON.parse(text))
     const [ours, theirs] = [both(known.base) ? known.base : null, both(item.base) ? item.base : null]
-    const text = theirs && (!ours || isLater(theirs, ours)) ? (item.base!.h === item.h ? item.value : item.baseValue) : ours ? this.versions.baseValue(key) : null
-    return text === null ? null : JSON.parse(text)
+    const own = ours && read(this.versions.baseValue(key))
+    const its = theirs && read(theirs.h === item.h ? item.value : item.baseValue)
+    if (!ours || own === null || (theirs && its !== null && knows(theirs, ours.v))) return its
+    if (!theirs || its === null || knows(ours, theirs.v)) return own
+    return this.items.merge(key, { base: null, here: own, hereAt: ours.at, theirs: its, theirsAt: theirs.at })?.value ?? (isLater(ours, theirs) ? own : its)
   }
 
   /** What one of them wrote and the one value has no place for: in Trash, under the same id on both. */
@@ -1175,6 +1204,19 @@ class Engine implements Sync {
     }
     return [...new Set(needed)]
   }
+}
+
+/** `pins` with the ones of notes that live on after all, where they were. */
+function withPins(pins: string[], here: string[], theirs: string[], alive: ReadonlySet<string>): string[] {
+  let out = pins
+  for (const list of [here, theirs]) {
+    for (const [index, id] of list.entries()) {
+      if (!alive.has(id) || out.includes(id)) continue
+      const after = out.indexOf(list[index - 1] ?? '')
+      out = [...out.slice(0, after + 1), id, ...out.slice(after + 1)]
+    }
+  }
+  return out
 }
 
 /** Whether two arrangements say the same of the notes that are in both. */

@@ -23,6 +23,7 @@ export interface Named {
   v: string
   h: string
   at: number
+  seen: string[]
 }
 
 /** A version without its value. */
@@ -98,12 +99,13 @@ interface Row {
   base_v: string | null
   base_h: string | null
   base_at: number | null
+  base_seen: string | null
   local: string | null
   stamp: string
   sent: string | null
 }
 
-const COLUMNS = 'key, v, h, at, seen, gone, binned, base_v, base_h, base_at, local, stamp, sent'
+const COLUMNS = 'key, v, h, at, seen, gone, binned, base_v, base_h, base_at, base_seen, local, stamp, sent'
 
 export class Versions {
   private db: DatabaseSync
@@ -120,7 +122,7 @@ export class Versions {
     for (const row of this.stmt(`SELECT ${COLUMNS} FROM items`).all() as unknown as Row[]) {
       this.items.set(row.key as ItemKey, {
         v: row.v, h: row.h, at: row.at, seen: JSON.parse(row.seen) as string[], gone: row.gone === 1, binned: row.binned === 1,
-        base: row.base_v !== null && row.base_h !== null ? { v: row.base_v, h: row.base_h, at: row.base_at ?? 0 } : null, local: row.local, stamp: row.stamp, sent: row.sent
+        base: row.base_v !== null && row.base_h !== null ? { v: row.base_v, h: row.base_h, at: row.base_at ?? 0, seen: JSON.parse(row.base_seen ?? '[]') as string[] } : null, local: row.local, stamp: row.stamp, sent: row.sent
       })
     }
     for (const row of this.stmt('SELECT id, ref, missing FROM pictures').all() as Array<{ id: string; ref: string; missing: number }>) {
@@ -177,16 +179,16 @@ export class Versions {
     if (changes.size === 0) return
     this.together(() => {
       const put = this.stmt(
-        `INSERT INTO items (${COLUMNS}, value, base) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO items (${COLUMNS}, value, base) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (key) DO UPDATE SET v = excluded.v, h = excluded.h, at = excluded.at, seen = excluded.seen, gone = excluded.gone, binned = excluded.binned,
-           base_v = excluded.base_v, base_h = excluded.base_h, base_at = excluded.base_at, local = excluded.local, stamp = excluded.stamp, sent = excluded.sent, value = excluded.value, base = excluded.base`
+           base_v = excluded.base_v, base_h = excluded.base_h, base_at = excluded.base_at, base_seen = excluded.base_seen, local = excluded.local, stamp = excluded.stamp, sent = excluded.sent, value = excluded.value, base = excluded.base`
       )
       for (const [key, change] of changes) {
         const value = change.gone ? null : change.value !== undefined ? change.value : this.value(key)
         // The base stays what it was when its item goes on without it.
         let base = change.baseValue !== undefined ? change.baseValue : this.baseValue(key)
         if (!change.base || change.base.h === change.h) base = null
-        put.run(key, change.v, change.h, change.at, JSON.stringify(change.seen), Number(change.gone), Number(change.binned), change.base?.v ?? null, change.base?.h ?? null, change.base?.at ?? null, change.local, change.stamp, change.sent, value, base)
+        put.run(key, change.v, change.h, change.at, JSON.stringify(change.seen), Number(change.gone), Number(change.binned), change.base?.v ?? null, change.base?.h ?? null, change.base?.at ?? null, change.base ? JSON.stringify(change.base.seen) : null, change.local, change.stamp, change.sent, value, base)
       }
     })
     for (const [key, { value: _value, baseValue: _baseValue, ...kept }] of changes) this.items.set(key, kept)
@@ -247,7 +249,7 @@ function prepared(file: string): DatabaseSync {
       CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS items (
         key TEXT PRIMARY KEY, v TEXT NOT NULL, h TEXT NOT NULL, at INTEGER NOT NULL, seen TEXT NOT NULL,
-        gone INTEGER NOT NULL, binned INTEGER NOT NULL, base_v TEXT, base_h TEXT, base_at INTEGER, local TEXT, stamp TEXT NOT NULL, sent TEXT,
+        gone INTEGER NOT NULL, binned INTEGER NOT NULL, base_v TEXT, base_h TEXT, base_at INTEGER, base_seen TEXT, local TEXT, stamp TEXT NOT NULL, sent TEXT,
         value TEXT, base TEXT
       );
       CREATE TABLE IF NOT EXISTS pictures (id TEXT PRIMARY KEY, ref TEXT NOT NULL, missing INTEGER NOT NULL DEFAULT 0);`)

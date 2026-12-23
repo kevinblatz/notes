@@ -314,14 +314,14 @@ const SHA = /^[a-f0-9]{64}$/
  * not the chart frame, which stays on its computer.
  */
 function ofAll(id: string, stored: string): string {
-  if (isDays(id)) return canon(dayRows(stored).map(({ image: _image, imageAt: _imageAt, ...row }: DayRow & { image?: unknown; imageAt?: unknown }) => row))
+  if (isDays(id)) return JSON.stringify(dayRows(stored).map(({ image: _image, imageAt: _imageAt, ...row }: DayRow & { image?: unknown; imageAt?: unknown }) => row))
   try {
     const said: unknown = JSON.parse(stored)
-    if (id !== 'tn.q.coach.1' || typeof said !== 'object' || said === null) return canon(said)
+    if (id !== 'tn.q.coach.1' || typeof said !== 'object' || said === null) return JSON.stringify(said)
     const { thread: _thread, reminders: _reminders, told: _told, lines: _lines, prefs, ...memory } = said as Record<string, unknown>
-    if (typeof prefs !== 'object' || prefs === null) return canon(memory)
+    if (typeof prefs !== 'object' || prefs === null) return JSON.stringify(memory)
     const { activatedAt: _activatedAt, ...choices } = prefs as Record<string, unknown>
-    return canon({ ...memory, prefs: choices })
+    return JSON.stringify({ ...memory, prefs: choices })
   } catch {
     return stored
   }
@@ -343,7 +343,7 @@ function mergeDays({ base, here, theirs }: Sides<string>): string {
       if (!old || canon(only) !== old) rows.push(only)
     }
   }
-  return canon(rows.sort((x, y) => x.at - y.at || (x.id < y.id ? -1 : 1)))
+  return JSON.stringify(rows.sort((x, y) => x.at - y.at || (x.id < y.id ? -1 : 1)))
 }
 
 // ------------------------------------------------------------------ the same thing made twice

@@ -39,9 +39,17 @@ const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(
 let running = 0
 let hanging = 0
 const queue: Array<() => void> = []
+/** Whoever waits for the hanging one. */
+const back: Array<() => void> = []
 
 /** `work` with a time limit. What comes back after it is dropped. */
 export async function limited<T>(work: () => Promise<T>, ms = SHORT_MS): Promise<T> {
+  // It may be coming back at this very moment: it is given a little time.
+  if (hanging > 0) {
+    let timer: NodeJS.Timeout | undefined
+    await Promise.race([new Promise<void>((resolve) => back.push(resolve)), new Promise<void>((resolve) => (timer = setTimeout(resolve, 200)))])
+    clearTimeout(timer)
+  }
   if (hanging > 0) throw new TooSlow('The folder still has not answered.')
   while (running >= AT_ONCE) await new Promise<void>((resolve) => queue.push(resolve))
   if (hanging > 0) {
@@ -54,7 +62,7 @@ export async function limited<T>(work: () => Promise<T>, ms = SHORT_MS): Promise
   let timer: NodeJS.Timeout | undefined
   const over = (): void => {
     running--
-    if (late) hanging--
+    if (late && --hanging === 0) for (const resolve of back.splice(0)) resolve()
     queue.shift()?.()
   }
   call.then(over, over)
@@ -223,7 +231,7 @@ export interface StateItem {
   seen: string[]
   gone: boolean
   binned: boolean
-  base: { v: string; h: string; at: number } | null
+  base: { v: string; h: string; at: number; seen: string[] } | null
   value: string | null
   baseValue: string | null
 }
@@ -283,9 +291,10 @@ function readHead(line: string): StateHead | null {
 function readItem(mark: string, value: string, baseValue: string): StateItem | null {
   const item = JSON.parse(mark.slice(mark.startsWith(',') ? 2 : 1)) as StateItem
   if (value[0] !== ',' || baseValue[0] !== ',' || !baseValue.endsWith(']') || !isText(item.key) || !KEY.test(item.key) || !VERSION.test(item.v) || !isText(item.h) || !isTime(item.at) || !Array.isArray(item.seen)) return null
-  const base = item.base && VERSION.test(item.base.v) && isText(item.base.h) && isTime(item.base.at) ? item.base : null
+  const names = (list: unknown[]): string[] => list.filter((name): name is string => isText(name) && VERSION.test(name))
+  const base = item.base && VERSION.test(item.base.v) && isText(item.base.h) && isTime(item.base.at) && Array.isArray(item.base.seen) ? { ...item.base, seen: names(item.base.seen) } : null
   const said = (text: string): string | null => (text === 'null' ? null : text)
-  return { ...item, at: Math.trunc(item.at), seen: item.seen.filter((name) => isText(name) && VERSION.test(name)), gone: item.gone === true, binned: item.binned === true, base, value: said(value.slice(1)), baseValue: said(baseValue.slice(1, -1)) }
+  return { ...item, at: Math.trunc(item.at), seen: names(item.seen), gone: item.gone === true, binned: item.binned === true, base, value: said(value.slice(1)), baseValue: said(baseValue.slice(1, -1)) }
 }
 
 /** A state as it was written, or that it is not one: half arrived, damaged, or of a newer app. */
