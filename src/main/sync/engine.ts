@@ -888,7 +888,8 @@ class Engine implements Sync {
     let value = theirs
     let mine: { v: string; at: number } | null = null
     const ours = known && !known.gone ? this.versions.value(key) : null
-    if (is === 'clash' && ours !== null) {
+    // Of a day of the market the fuller one stays, whichever is the later: an older copy of the notes can have fewer minutes.
+    if ((is === 'clash' || kind === 'candles') && ours !== null) {
       // The setup every app starts with never stands against one he has made.
       if (kind !== 'board' && kind !== 'pins' && known!.at > 0 !== item.at > 0) {
         if (known!.at > 0) {
@@ -901,12 +902,13 @@ class Engine implements Sync {
         const at = Math.max(known!.at, item.at)
         if (merged.spare !== undefined) this.keepSpare(key, merged.spare, at, news)
         if (h === known!.h && !(kind === 'pins' && this.alive.size > 0)) {
-          changes.set(key, { ...known!, seen: short(seen, known!.v), bases: basesWith(known, theirBase(item)) })
+          const v = is === 'clash' ? known!.v : this.versions.nextName()
+          changes.set(key, { ...known!, v, seen: short(seen, v), bases: basesWith(known, theirBase(item)) })
           return true
         }
         // Also when it comes out as they have it: under their name nobody would know that ours is in it.
         value = h === item.h ? theirs : merged.value
-        mine = { v: this.versions.nextName(), at }
+        if (is === 'clash') mine = { v: this.versions.nextName(), at }
       }
     }
     if (kind === 'note') this.before?.put.add(idOf(key))
