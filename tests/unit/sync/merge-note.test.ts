@@ -335,3 +335,13 @@ describe.each([
     }
   }, 600_000)
 })
+
+test('long notes that have little in common are quick', () => {
+  const long = (name: string, count: number): NoteValue => note({ type: 'doc', content: Array.from({ length: count }, (_, index) => (index % 7 === 0 ? para(`both ${index}`) : para(`the market swept ${name} low number ${index} and went ${name}`, T + index * MINUTE))) })
+  for (const count of [600, 3000]) {
+    const start = performance.now()
+    const value = merge(long('old', count), long('here', count), long('there', count))
+    expect(performance.now() - start, `${count} lines, both ways round`).toBeLessThan(5000)
+    expect(allWords(value.content.content!).filter((word) => word === 'here').length).toBe(allWords(long('here', count).content.content!).filter((word) => word === 'here').length)
+  }
+})
