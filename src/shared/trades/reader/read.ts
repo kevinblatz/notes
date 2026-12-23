@@ -29,9 +29,11 @@ import { readPasses, type PassReading, type Span as PassSpan } from '../../readi
 import { readWhose, type Who } from '../../reading/whose'
 import { readCorrections, type CorrectionReading } from '../../reading/correction'
 import { noResultAt, stillOn } from '../../reading/noResult'
-import { partOfAPoint, tokenize as dayTokens, type Tok as DayTok } from '../dayreader/scan'
-import { HOW, namesTrade, notGot, outsOf, partOff } from '../dayreader/ways'
+import { partOfAPoint, takesOne, tokenize as dayTokens, type Tok as DayTok } from '../dayreader/scan'
+import { HOW, namesTrade, notGot, outsOf, partOff, setAndHit } from '../dayreader/ways'
+import { oneTold } from '../dayreader/read'
 import { besideOnly, otherScale } from '../../reading/beside'
+import type { InstrumentKey } from '../../risk'
 import type { Span } from '../types'
 
 export type { Span }
@@ -166,6 +168,8 @@ export interface ReaderContext {
   taken?: boolean
   /** Words are his whoever is named in them: which values an edit only holds back because someone was named (reader/apply.ts `withdrawn`). */
   everyone?: boolean
+  /** The words stand on a trade already (a file's, one of his hand, one the day box told): a time, a size or a stop in them is that trade's. */
+  trade?: boolean
 }
 
 export function defaultContext(now: number, speller: Speller | null): ReaderContext {
@@ -1064,7 +1068,7 @@ function matchPhrases(text: string, toks: Tok[], table: PhraseTable): Hit[] {
   return kept
     .filter((hit) => {
       if (hit.type === 'instClass') return !inside(hit, 'inst')
-      if (hit.type === 'outcome') return !inside(hit, 'runphrase') && !inside(hit, 'dayresult') && !inside(hit, 'mistake')
+      if (hit.type === 'outcome') return !inside(hit, 'runphrase') && !inside(hit, 'dayresult') && !inside(hit, 'mistake') && !ofAnotherThing(toks, hit)
       if (hit.type === 'session') return !inside(hit, 'conf')
       if (hit.type === 'akind') return !inside(hit, 'account')
       if (hit.type === 'firm') return !inside(hit, 'account')
@@ -1074,6 +1078,26 @@ function matchPhrases(text: string, toks: Tok[], table: PhraseTable): Hit[] {
 }
 
 // ---------------------------------------------------------------- 4. modality
+
+const RESULT_OF = set(LX.RESULT_OF)
+const PAYS = set('lost|won|paid|stopped|got stopped|was stopped')
+const BY_PRICE = /^(?:[a-z0-9]+ )?(?:ticks?|hair|points?|pts?|wick|candle|news|spike|sweep|move|dump|pump|pop|drop|retrace|bounce|low|lows|high|highs|market|fomc|cpi|few|couple|half|single|one)(?: |$)/
+/** "Lost my notes", "won the football pool", "paid 98 for the reset", "got stopped by a cop", "lost pa1 to the drawdown": no trade's result. */
+function ofAnotherThing(toks: readonly Tok[], hit: Hit): boolean {
+  if (!PAYS.has(toks.slice(hit.start, hit.end + 1).map((tok) => tok.norm).join(' '))) return false
+  const next = (step: number): string => (toks[hit.end + step]?.sentence === toks[hit.end]!.sentence && !/[,;:(–—]/.test(toks[hit.end + step]!.gap) ? toks[hit.end + step]!.norm : '')
+  const verb = toks[hit.end]!.norm
+  // ("Got stopped by 2 ticks", "by a hair", "by the news candle" is how his trade ended.)
+  if (next(1) === 'by') return verb === 'stopped' && ['a', 'the', 'my', 'some', 'an'].includes(next(2)) && !BY_PRICE.test(toks.slice(hit.end + 3, hit.end + 6).map((tok) => tok.norm).join(' '))
+  const he = ['', 'i', 'and', 'just', 'had', 'to', 'also', 'already'].includes(toks[hit.start - 1]?.sentence === toks[hit.start]!.sentence ? toks[hit.start - 1]!.norm : '')
+  if (verb === 'paid') return he && (next(1) === 'for' || (next(2) === 'for' && toks[hit.end + 1]!.kind === 'num'))
+  if (verb === 'stopped') return false
+  let step = 1
+  while (['my', 'the', 'a', 'an', 'our', 'his', 'her', 'their', 'another', 'some', 'all', 'that', 'this', 'whole', 'fucking', 'damn'].includes(next(step))) step++
+  const thing = toks[hit.end + step]
+  if (step === 1 || !thing || next(step) === '' || thing.kind !== 'word') return !!thing && step === 1 && /^(?:pa|eval|e|acct?|xfa)\d+$/.test(next(1))
+  return !RESULT_OF.has(thing.norm)
+}
 
 const NEG = 1
 const CF = 2
@@ -1187,6 +1211,11 @@ const NEG_LED = new Set(['skipped', 'never', "didn't", 'did', 'not'])
 const WISHES = [['wanted', 'to'], ['was', 'going', 'to'], ['was', 'gonna']]
 /** ... or up to one of these after a comma, an "and" or a full stop: "wanted to short MES at 6915.5, chickened out", "was gonna short mes at 6915.5. didnt". */
 const WISH_MANAGES = new Set(['add', 'cut', 'close', 'cover', 'hold', 'move', 'trail', 'trim', 'scale', 'exit', 'flatten'])
+/** After a side that stands behind a price: "7304 short of the high", "7331 long gone", "7319 short squeeze". */
+const SIDE_GOES_ON = new Set(['of', 'gone', 'ago', 'time', 'squeeze', 'covering', 'interest', 'sellers', 'buyers', 'traders', 'side', 'before', 'after', 'wick', 'wicks', 'term', 'bias', 'signal', 'signals', 'alert'])
+/** Closing what is said of a price, and before one: he got out there. */
+const CLOSED_THERE = new Set(['covered', 'cover', 'done', 'closed', 'exited', 'flat', 'flattened', 'cashed'])
+const GOT_OUT = new Set(['bailed', 'bail', 'puked', 'cashed', 'unloaded', 'cut', 'scratched', 'dumped', 'covering', 'rode', 'trailed'])
 const WISH_ENDS = new Set(['chickened', 'hesitated', 'froze', 'bailed', "didn't", 'did', 'never', 'passed', 'skipped', 'missed', 'scared', 'got', 'was'])
 const WISH_ENDS_AFTER = new Map([['got', 'scared'], ['was', 'scared'], ['did', 'not']])
 const IN_TRADE = {
@@ -1748,12 +1777,16 @@ class Read {
   notTaken: NotTaken | null = null
   /** The setups he let go, by the other ways he says it (reading/pass.ts): "froze on the 7319 short", "was a skip". */
   readonly passes: PassReading['passes']
+  /** A verb says that he got into a trade, or out of one. */
+  private readonly takesOne: boolean
   /** Setups let go are all he tells: nothing in his words is a trade he took. */
   private readonly onlyPassed: boolean
   /** The words of a setup let go that he only asks about ("so i never got in?"): no fact, so no setup is offered. */
   private readonly asked: PassSpan[]
   /** The words kept out of the trade by those alone. */
   private readonly byPass = new Set<number>()
+  /** Of those, the words that are no setup of his: a friend's, a practice one, the numbers of a day he took nothing. */
+  private readonly inHeld = new Set<number>()
 
   constructor(
     readonly text: string,
@@ -1763,6 +1796,7 @@ class Read {
     words: DayTok[],
     fixes: CorrectionReading
   ) {
+    this.takesOne = words.some((_, k) => takesOne(words, k))
     const whose = readWhose(text, { speller: ctx.speller, toks: words }).filter((span) => !(ctx.everyone && NAMED.has(span.who)))
     this.flags = modalityFlags(toks, hits, text, ctx.taken === true, whose.filter((span) => span.who === 'asked'))
     for (const span of whose) for (const i of this.within(span)) this.flags[i] = this.flags[i]! | WHO_FLAGS[span.who]
@@ -1783,10 +1817,17 @@ class Read {
     const wished = [...notGot(words, priced)].map((i) => words[i]!)
     this.outs = (stillOn(text) ? [] : outsOf(words, priced)).filter((list) => list.length > 1 || !partOff(words, list[0]!)).map((list) => list.flatMap((i) => this.within(words[i]!)))
     this.byIn = priced.filter((i) => namesTrade(words, i)).flatMap((i) => this.within(words[i]!))
+    this.reached = priced.filter((i) => setAndHit(words, i)).flatMap((i) => this.within(words[i]!))
     for (const span of [...(letGone?.first ?? []), ...wished]) for (const i of this.within(span)) this.flags[i] = this.flags[i]! | GENERAL | OTHER
-    for (const span of [...this.passes.flatMap((pass) => [...pass.spans, ...(pass.heading ? [pass.heading] : [])]), ...(letGone?.held.filter((span) => !span.known) ?? [])]) {
+    // "I missed this trade. MES long.": where the words that let it go name no setup, what stands beside them is that one's.
+    const unnamed = letGone?.passes.length === 0 && this.flags.some((flag) => (flag & MISSED) !== 0)
+    const held = unnamed ? [] : letGone?.held.filter((span) => !span.known) ?? []
+    for (const span of [...this.passes.flatMap((pass) => [...pass.spans, ...(pass.heading ? [pass.heading] : [])]), ...held]) {
       for (const i of this.within(span)) {
-        if ((this.flags[i]! & MISSED) === 0) this.byPass.add(i)
+        if ((this.flags[i]! & MISSED) === 0) {
+          this.byPass.add(i)
+          if (held.some((one) => one === span)) this.inHeld.add(i)
+        }
         this.flags[i] = this.flags[i]! | MISSED
       }
     }
@@ -2384,6 +2425,8 @@ class Read {
   private outs: number[][] = []
   /** The prices that name a trade by its In: "the 7304 long". */
   private byIn: number[] = []
+  /** The prices he had set and got out at: "tp 7311.75 hit". */
+  private reached: number[] = []
   /** Clock-shaped numbers that name a moment of the day ("the 930 opening range"): looked through by the cue search. */
   clockRefs = new Set<number>()
   clockTold: Array<{ tok: Tok; clock: Clock; overnight: boolean }> = []
@@ -2443,6 +2486,8 @@ class Read {
         // "out like 6105", "out around 6105": only a rough word between.
         const roughOnly = step === 2 && S.roughPrev.has(this.prev(i)?.norm ?? '')
         if (S.exitCues.has(word) && (sawAt || step === 1 + how || roughOnly || word !== 'out')) return { role: 'exit', cue: tok, near, sawAt }
+        // "Bailed 7331", "cut it at 7307": words that are as often about something else, right before their price.
+        if (GOT_OUT.has(word) && step <= 3 + how) return { role: 'exit', cue: tok, near, sawAt }
         if (S.entryCues.has(word) && !(['in', 'got', 'took', 'chased', 'jumped', 'hopped'].includes(word) && !sawAt && !(word === 'in' && step === 1))) return { role: 'entry', cue: tok, near, sawAt }
         if (word === 'pnl' || word === 'p&l' || word === 'p/l' || word === 'ended' || word === 'finished') return { role: 'money', cue: tok, near, sawAt }
       } else if (S.exitCues.has(word) || S.entryCues.has(word) || S.moveVerbs.has(word) || S.narrativeVerbs.has(word)) break
@@ -2635,8 +2680,8 @@ class Read {
         const thing = counted ?? unit
         if (S.tradeNouns.has(thing.norm) || (S.directionPlurals.has(thing.norm) && count >= 2 && count <= 30)) {
           this.placed.add(i)
-          // "my 2 trade max": a limit he set himself, not trades taken.
-          const limit = S.tradeLimitNext.has(this.next(thing.i)?.norm ?? '')
+          // "my 2 trade max": a limit he set himself, not trades taken. "4 setups today" may all have been watched.
+          const limit = S.tradeLimitNext.has(this.next(thing.i)?.norm ?? '') || (thing.norm === 'setups' && !this.clauseToks(i).some((other) => other.i < i && SETUPS_TAKEN.has(other.norm)))
           if (real && !limit) this.tradeCounts.push({ min: count, max: count, from: i, to: thing.i })
           continue
         }
@@ -2782,7 +2827,8 @@ class Read {
       if (full && num.sign === 0) {
         const role: PriceRole = cue.role === 'money+' || cue.role === 'money-' || cue.role === 'money' || cue.role === 'risk' || cue.role === 'size' ? 'none' : (cue.role as PriceRole)
         // "had 21480 as target", "6096 was my stop": the cue comes after the number.
-        const said = role === 'none' || role === 'level' ? this.cueAfter(i) : null
+        const labelled = this.labels.get(i)
+        const said = labelled ?? (role === 'none' || role === 'level' ? this.cueAfter(i, role === 'none' && !cue.sawAt) : null)
         if (cue.role === 'level' && !said) this.placed.add(i)
         if (real) this.prices.push(said ? { tok, value: value100, role: said.role, cue: said.cue, near: false, short: false } : { tok, value: value100, role, cue: cue.cue, near: cue.near, short: false })
         continue
@@ -2859,15 +2905,56 @@ class Read {
     return false
   }
 
-  /** The price cue said after the number at `i`: "<price> as my target", "<price> was the stop". */
-  cueAfter(i: number): { role: PriceRole; cue: Tok } | null {
+  /**
+   * "7311 long 7307 stop 7325 target", "7304 in, 7300 sl, 7312 tp": a row of prices, each with its word behind it. Told so by its
+   * two ends: it opens with a price and closes with a word.
+   */
+  readLabels(): void {
+    const roleOf = (tok: Tok): PriceRole | null => {
+      const dir = this.hitAt(tok.i, 'dir')
+      if (dir && !dir.weak) return 'entry'
+      if (S.stopCues.has(tok.norm)) return 'stop'
+      if (S.targetCues.has(tok.norm)) return 'target'
+      return ['in', 'entry'].includes(tok.norm) ? 'entry' : ['out', 'exit'].includes(tok.norm) ? 'exit' : null
+    }
+    let row: Array<{ price: Tok | null; role: PriceRole | null; tok: Tok }> = []
+    const close = (): void => {
+      const pairs = row.length / 2
+      if (pairs >= 2 && Number.isInteger(pairs) && row.every((one, k) => (k % 2 === 0) === (one.price !== null))) {
+        const roles = row.filter((_, k) => k % 2 === 1).map((one) => one.role)
+        if (new Set(roles).size === roles.length) for (let k = 0; k < row.length; k += 2) this.labels.set(row[k]!.tok.i, { role: row[k + 1]!.role!, cue: row[k + 1]!.tok })
+      }
+      row = []
+    }
+    this.toks.forEach((tok, i) => {
+      // (A comma may stand in the row, or behind it: "7311 long 7307 stop, 7325 filled".)
+      if (i > 0 && (this.toks[i - 1]!.sentence !== tok.sentence || (this.toks[i - 1]!.clause !== tok.clause && row.length >= 4 && row.length % 2 === 0 && !roleOf(this.toks[i + 1] ?? tok)))) close()
+      if (tok.kind === 'num' && tok.num!.kind === 'plain' && tok.num!.sign === 0 && this.plausiblePrice(tok.num!.value)) row.push({ price: tok, role: null, tok })
+      else if (roleOf(tok)) row.push({ price: null, role: roleOf(tok), tok })
+      else if (!(tok.kind === 'num' ? tok.num!.kind === 'time' || tok.num!.value <= 60 : ['and', 'a', 'the', 'my', 'full', ...S.contractNouns].includes(tok.norm) || !!this.hitAt(i, 'inst'))) close()
+    })
+    close()
+  }
+  labels = new Map<number, { role: PriceRole; cue: Tok }>()
+
+  /** The price cue said after the number at `i`: "<price> as my target", "<price> was the stop". `bare`: nothing before it says what it is. */
+  cueAfter(i: number, bare = false): { role: PriceRole; cue: Tok } | null {
     const link = this.next(i)
+    // "7304 long", "mes 7336 short 2 contracts": straight before the side it is his way in. Not "2 points short of it", nor where the side
+    // has a price with a word of its own behind it ("7304 long at 7306").
+    const side = link && link.gap.trim() === '' ? this.hitAt(link.i, 'dir') : null
+    if (bare && link && side && !side.weak && side.start === link.i) {
+      const then = this.next(side.end)
+      if (!then || !(SIDE_GOES_ON.has(then.norm) || (['at', '@', 'from', 'in'].includes(then.norm) && this.next(then.i)?.kind === 'num'))) return { role: 'entry', cue: link }
+    }
     // "During the 7319 short", "that 7304 long": the trade by its price.
     if (link && link.gap.trim() === '' && ['long', 'short'].includes(link.norm) && ['the', 'my', 'that', 'this', 'a', 'one'].includes(this.prev(i)?.norm ?? '')) return { role: 'entry', cue: link }
     // "21733 entry", "6110 exit": the word for it straight after the price.
     if (link && link.gap.trim() === '' && ['entry', 'fill', 'exit'].includes(link.norm)) return { role: link.norm === 'exit' ? 'exit' : 'entry', cue: link }
     // "6104.5 in, 6098.5 sl, 6116.5 tp": the same with the short words, when the word closes what it says.
     const closes = !!link && link.gap.trim() === '' && this.toks[link.i + 1]?.clause !== link.clause
+    // "7333 covered", "7310 done": the way out, by the word that closes it.
+    if (closes && CLOSED_THERE.has(link!.norm)) return { role: 'exit', cue: link! }
     if (closes && ['in', 'out', ...S.stopCues, ...S.targetCues].includes(link!.norm)) return { role: link!.norm === 'in' ? 'entry' : link!.norm === 'out' ? 'exit' : S.stopCues.has(link!.norm) ? 'stop' : 'target', cue: link! }
     if (!link || !['as', 'was', 'is', 'for'].includes(link.norm)) return null
     for (let step = 2; step <= 4; step++) {
@@ -2899,6 +2986,46 @@ class Read {
 
   pricesSay: 'win' | 'loss' | null = null
 
+  /**
+   * "Bought 2 mes 7302 sold 7312", "7316 long to 7322": where these rules leave his In or his Out without a part, or take one for the
+   * other, the day box's reading of the same words says which is which. After a bare "to" the Out stays offered: it may be a plan.
+   */
+  private asInTheDay(full: readonly PriceFact[]): void {
+    const real = full.filter((price) => this.real(price.tok.i))
+    const [ins, outs] = [real.filter((price) => price.role === 'entry'), real.filter((price) => price.role === 'exit')]
+    if (this.ctx.trade || this.ctx.taken || this.passes.length > 0 || this.onlyPassed || this.isRun || this.maybeRun || real.length < 2 || (ins.length === 1 && outs.length === 1)) return
+    const now = new Date(this.ctx.now)
+    const told = oneTold(this.text, { day: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`, instrument: (this.instrument?.key ?? this.ctx.lastInstrument) as InstrumentKey | null, speller: this.ctx.speller })
+    if (!told) return
+    // "Got 7311.5, sold 7319": the side of a "sold" he got out with is not his.
+    const sides = [...this.out.values()].filter((one) => one.field === 'direction')
+    const byVerb = told.cued && sides.every((one) => one.why === 'bought/sold')
+    if (!byVerb && this.direction !== null && this.direction !== told.trade.direction) return
+    const [entry, exit] = [real.find((price) => price.tok.from === told.entry), real.find((price) => price.tok.from === told.exit)]
+    if (!entry || !exit || [entry, exit].some((price) => ['stop', 'target'].includes(price.role)) || [...ins, ...outs].some((price) => price !== entry && price !== exit)) return
+    // A third price nobody has placed: which of them is his is for him to say.
+    if (real.some((price) => price !== entry && price !== exit && price.role === 'none')) return
+    // "7302 to 7312", "7302 > 7312" may be the plan as well: its own rule, below. Only an In read off the wrong end is put right:
+    // "7335 short to 7327".
+    if (/^\s*(?:to|-|–|—|>|→|->)\s*$/.test(this.text.slice(entry.tok.to, exit.tok.from).replace(/\b(?:long|short|es|mes|nq|mnq)\b/gi, ''))) {
+      if (exit.role === 'entry' && entry.role !== 'entry') {
+        Object.assign(entry, { role: 'entry', near: false })
+        Object.assign(exit, { role: 'exit', near: true })
+      }
+      return
+    }
+    if (!told.cued) return
+    Object.assign(entry, { role: 'entry', near: false })
+    Object.assign(exit, { role: 'exit', near: false })
+    // "Bought 2 mes 7302 sold 7312": the first of the two is the way in, so the side is told as surely as they are.
+    const side = told.trade.direction!
+    const word = this.hits.find((hit) => hit.type === 'dir' && (hit.id === side || (byVerb && hit.weak)) && this.real(hit.start) && !this.toks[hit.start]!.fuzzy && this.mod(hit.start) !== 'hedge')
+    if (!word) return
+    for (const one of sides) if (one.value !== side) this.out.delete(one.key)
+    this.direction = side
+    this.add('direction', side, side, side === 'long' ? 'Long' : 'Short', 'high', [this.span(word.start, word.end)], 'day')
+  }
+
   resolvePrices(): void {
     const label = (value: number): string => (value % 100 === 0 ? String(value / 100) : (value / 100).toFixed(2))
     // "Out 7308, 7311 and the rest at 7316": out of one trade, and the last of them is its Out. "Closed the long at 7311" is no In.
@@ -2907,6 +3034,9 @@ class Read {
       if (told.some((price) => !price || !['exit', 'entry', 'none'].includes(price.role) || !this.real(price.tok.i))) continue
       told.forEach((price, k) => Object.assign(price!, k === told.length - 1 ? { role: 'exit' } : { role: 'level' }))
     }
+    // "Tp 7311.75 hit", "full stop 7336": out there, unless he says another way out. Of two targets hit, the last.
+    const hit = this.reached.flatMap((i) => this.prices.filter((price) => price.tok.i === i && !price.short && ['target', 'stop', 'none', 'level', 'exit'].includes(price.role) && this.real(i)))
+    if (hit.length > 0 && !this.prices.some((price) => price.role === 'exit' && !hit.includes(price))) hit.forEach((price, k) => Object.assign(price, { role: k === hit.length - 1 ? 'exit' : 'level' }))
     // "Closed the 7304 long at 7311": the trade by its In.
     for (const price of this.prices) if (this.byIn.includes(price.tok.i) && !price.short && price.role === 'exit' && this.real(price.tok.i)) price.role = 'entry'
     const full = this.prices.filter((price) => !price.short)
@@ -2932,6 +3062,16 @@ class Read {
       const before = points ? full.filter((price) => price.tok.i < points.i && price.tok.sentence === points.sentence && this.real(price.tok.i)) : []
       if (points && before.length === 1 && (before[0]!.role === 'none' || ['hit', 'tapped', 'tagged', 'triggered'].includes(before[0]!.cue?.norm ?? ''))) Object.assign(before[0]!, { role: 'entry', cue: points })
     }
+    // "7304 long 7311": one side between two prices. The first is his way in; the second most likely his way out, and may be the plan.
+    for (const price of full) {
+      const own = price.role === 'entry' && price.cue && price.cue.i > price.tok.i ? full.find((other) => other !== price && other.role === 'entry' && other.cue === price.cue && other.tok.i > price.tok.i) : undefined
+      if (own) Object.assign(own, { role: 'exit', near: this.cueAfter(own.tok.i)?.role !== 'exit' })
+    }
+    // "So theres the short. 7336.": a price by itself, right after the side.
+    if (!hasEntry() && this.direction !== null) {
+      const alone = full.filter((price) => price.role === 'none' && this.real(price.tok.i) && this.sentenceToks(price.tok.i).length === 1 && !!this.hitAt(price.tok.i - 1, 'dir'))
+      if (alone.length === 1) alone[0]!.role = 'entry'
+    }
     const traded = full.filter((price) => price.role === 'entry' && price.cue && ['bought', 'sold'].includes(price.cue.norm))
     if (traded.length === 2 && traded[0]!.cue!.norm !== traded[1]!.cue!.norm) traded[1]!.role = 'exit'
     // "one short on nq off the 4h fvg, 21810 to 21770": two bare prices joined by "to" in the sentence that
@@ -2950,6 +3090,7 @@ class Read {
         break
       }
     }
+    this.asInTheDay(full)
     const entries = full.filter((price) => price.role === 'entry')
     const reference = this.instrument?.key ?? this.ctx.lastInstrument
     const anchor = entries[0]?.value ?? full[0]?.value ?? (reference ? this.ctx.refPrice100?.[reference] : undefined) ?? null
@@ -3127,7 +3268,7 @@ class Read {
         const at = this.prev(i)
         if (soon) entry.push({ ...item, confidence: 'medium' })
         // "shorted the sweep of the lunch high around 145": a time said in the clause that tells the trade.
-        else if (at && S.timeAt.has(at.norm) && this.clauseToks(i).some((tok) => tok.i < i && this.real(tok.i) && (['entered', 'reentered', 're-entered'].includes(tok.norm) || (!!this.hitAt(tok.i, 'dir') && !this.taken.has(tok.i))))) told.push({ ...item, confidence: 'medium' })
+        else if (at && S.timeAt.has(at.norm) && this.clauseToks(i).some((tok) => tok.i < i && this.real(tok.i) && (['entered', 'reentered', 're-entered', 'chased', 'took', 'scalped'].includes(tok.norm) || (!!this.hitAt(tok.i, 'dir') && !this.taken.has(tok.i))))) told.push({ ...item, confidence: 'medium' })
       }
       void cueAt
     }
@@ -3804,6 +3945,8 @@ class Read {
       if (hit.id === 'breakeven' && this.stopSitsThere(hit)) continue
       if (hit.start === hit.end && this.figurative(hit.start)) continue
       if (before && hit.start === hit.end && ['loss', 'win', 'green', 'red'].includes(first.norm) && ['daily', 'max', 'weekly', 'trailing'].includes(before.norm)) continue
+      // "stop loss at 7311", "my stop loss needs to be 6 pts": where the stop sits.
+      if (before && hit.start === hit.end && first.norm === 'loss' && before.norm === 'stop' && after?.norm !== 'hit') continue
       // "lost 300" / "lost 2 trades" are read as numbers; "worked on my patience" is not a result.
       if (['worked', 'paid'].includes(first.norm) && after && ['on', 'for'].includes(after.norm) && this.next(hit.end, 2)?.kind !== 'num') continue
       if (['lost', 'won', 'loss', 'win'].includes(first.norm) && hit.start === hit.end && after && after.kind === 'num') continue
@@ -4281,7 +4424,7 @@ class Read {
     const { sentence, line } = this.toks[hit.start]!
     const near = (i: number): boolean => this.toks[i]!.line === line && Math.abs(this.toks[i]!.sentence - sentence) <= 1
     if (this.hits.some((other) => ((other.type === 'outcome' && other.id === 'loss') || other.type === 'mistake') && near(other.start) && this.real(other.start) && !this.noResult.has(other.start))) return true
-    if (this.toks.some((tok, i) => near(i) && (this.flags[i]! & MISSED) !== 0 && !(this.flags[i]! & GENERAL))) return true
+    if (this.toks.some((tok, i) => near(i) && (this.flags[i]! & MISSED) !== 0 && !(this.flags[i]! & GENERAL) && !this.inHeld.has(i))) return true
     if (this.sentenceToks(hit.start).some((tok) => PRAISE.jokes.some((phrase) => phrase.every((part, offset) => this.toks[tok.i + offset]?.norm === part && this.toks[tok.i + offset]!.sentence === sentence)))) return true
     // His numbers say it lost: "10/10 patience. long 7319 out 7312".
     return this.out.get('outcome:loss')?.confidence === 'high' && this.toks[hit.start]!.sentence !== this.toks[this.toks.length - 1]!.sentence
@@ -4405,6 +4548,25 @@ class Read {
     return false
   }
 
+  /**
+   * "Moved my stop higher" on a long, "lower" on a short, "in", "up to lock 5", "to 7309" past his entry: closer to the price, to
+   * protect the trade. `at` is the token after the stop.
+   */
+  private stopCloser(at: number): boolean {
+    const own = this.toks[at - 1]!
+    const first = this.toks[at]
+    if (!first || first.sentence !== own.sentence) return false
+    const ways = new Set(this.hits.filter((other) => other.type === 'dir' && this.real(other.start)).map((other) => other.id))
+    const way = ways.size === 1 ? [...ways][0] : null
+    if (way !== null && ['up', 'higher', 'down', 'lower'].includes(first.norm)) return way === (['up', 'higher'].includes(first.norm) ? 'long' : 'short')
+    if (['closer', 'tighter', 'in'].includes(first.norm)) return first.norm !== 'in' || !this.toks[at + 1] || this.toks[at + 1]!.clause !== first.clause || ['profit', 'the', 'green', 'too', 'and', 'closer'].includes(this.toks[at + 1]!.norm)
+    if (this.toks.slice(at, at + 5).some((tok) => tok.sentence === own.sentence && ['lock', 'locked', 'protect', 'secure', 'locking', 'protecting'].includes(tok.norm))) return true
+    // "To 7309" on a long from 7304: past the entry it can only be to keep some of it.
+    const to = ['to', 'at'].includes(first.norm) ? this.toks[at + 1] : null
+    const entry = [...this.out.values()].find((suggestion) => suggestion.field === 'entryPrice')?.value
+    return !!to && to.kind === 'num' && way !== null && typeof entry === 'number' && Math.abs(to.num!.value * 100 - entry) < 10_000 && (way === 'long' ? to.num!.value * 100 > entry : to.num!.value * 100 < entry)
+  }
+
   resolveMistakes(): void {
     const stopToBe = LX.STOP_TO_BE.split('|').map((phrase) => phrase.split(' '))
     for (const hit of this.hits.filter((candidate) => candidate.type === 'mistake')) {
@@ -4414,10 +4576,7 @@ class Read {
       const after = this.next(hit.end)
       if (hit.id === 'moved-stop' && stopToBe.some((phrase) => phrase.every((part, offset) => this.toks[hit.end + 1 + offset]?.norm === part))) continue
       // "moved my stop higher" on a long, "lower" on a short: closer to the price, to protect it.
-      if (hit.id === 'moved-stop' && after && ['up', 'higher', 'down', 'lower'].includes(after.norm)) {
-        const ways = new Set(this.hits.filter((other) => other.type === 'dir' && this.real(other.start)).map((other) => other.id))
-        if (ways.size === 1 && ways.has(['up', 'higher'].includes(after.norm) ? 'long' : 'short')) continue
-      }
+      if (hit.id === 'moved-stop' && this.stopCloser(hit.end + 1)) continue
       if ((hit.id === 'early-entry' || hit.id === 'late-entry') && after && ['to', 'for'].includes(after.norm)) continue
       const bare = this.toks.slice(hit.start, hit.end + 1).map((tok) => tok.norm).join(' ')
       if ((bare === 'too early' || bare === 'too late') && !this.clauseToks(hit.start).some((tok) => ['entered', 'enter', 'entry', 'in', 'got', 'jumped', 'hopped', 'took', 're', 'reentered', 're-entered', 'long', 'short', 'longed', 'shorted', 'bought', 'sold', 'chased', 'was', 'trade'].includes(tok.norm))) continue
@@ -4537,6 +4696,7 @@ class Read {
         // "moved my stop to be", "sl moved to be": managing the trade, not moving the stop away.
         const toBeAt = stopAt && S.stopMoveVerbs.has(this.toks[stopAt.i + 1]?.norm ?? '') ? stopAt.i + 2 : (stopAt?.i ?? 0) + 1
         if (stopAt && need.includes('move') && LX.STOP_TO_BE.split('|').some((phrase) => phrase.split(' ').every((part, offset) => this.toks[toBeAt + offset]?.norm === part))) continue
+        if (stopAt && need.includes('move') && this.stopCloser(toBeAt)) continue
         const mods = matched.map((tok) => ((this.flags[tok.i] ?? 0) & GENERAL ? 'general' : this.mod(tok.i)))
         const order: Modality[] = ['general', 'cfneg', 'cf', 'neg', 'missed', 'almost', 'hyp', 'hedge', 'fact']
         const mod = order.find((candidate) => mods.includes(candidate))!
@@ -4698,6 +4858,23 @@ class Read {
     const IDEA = new Set<Field>(['instrument', 'bias', 'session', 'timeframe', 'setup', 'confluence'])
     for (const suggestion of this.out.values()) if (IDEA.has(suggestion.field)) suggestion.confidence = 'medium'
     this.itsTags()
+  }
+
+  /**
+   * A size, a stop, a target, an account or the time something was over says how a trade was; it tells none. "1 con only this week",
+   * "targets 7345 then 7352", "power went out at 10:12": with nothing else of a trade in his words (a side, where or when he got in, how
+   * it went, a verb of taking one) such a value is offered and never filled, so it makes none.
+   */
+  resolveNoTrade(): void {
+    if (this.ctx.taken || this.ctx.trade) return
+    const all = [...this.out.values()]
+    // "Sat out the 7336 short. down 2 trades already, max is 2": the numbers beside a setup he let go are of other trades.
+    if (this.onlyPassed && !all.some((suggestion) => PRICED.has(suggestion.field))) for (const suggestion of all) if (COUNTS.has(suggestion.field) || SAYS_HOW.has(suggestion.field)) suggestion.confidence = 'medium'
+    if (this.passes.length > 0) return
+    if (all.some((suggestion) => TELLS_ONE.has(suggestion.field)) || this.takesOne) return
+    // "2022 model on the 5, 22 ticks, 2 cons": his setup and his size are one trade told short.
+    if (all.some((suggestion) => suggestion.field === 'setup' && suggestion.confidence === 'high') && all.some((suggestion) => suggestion.field === 'contracts')) return
+    for (const suggestion of all) if (SAYS_HOW.has(suggestion.field)) suggestion.confidence = 'medium'
   }
 
   /** The tags in the words of a setup he let go (reading/pass.ts) are its own: "froze on that short off the 15m ob". Read last, so they reach no trade. */
@@ -4987,6 +5164,7 @@ function readOnce(text: string, ctx: ReaderContext): Reading {
   read.resolveInstrument()
   read.resolveBias()
   read.collectDirection()
+  read.readLabels()
   read.resolveNumbers(timeframes)
   read.leaveOtherTimes()
   read.resolveBareRisk()
@@ -5011,6 +5189,7 @@ function readOnce(text: string, ctx: ReaderContext): Reading {
   read.resolveForced()
   read.resolveRules()
   read.resolveMissed()
+  read.resolveNoTrade()
   // A number taken back and the one that replaced it: the words of both stand behind what was read.
   for (const [first, second] of corrections) {
     const was = read.span(first)
@@ -5062,6 +5241,13 @@ export interface Reconciled {
   /** Already in the fields from an earlier reading, with fresh spans for the highlight. */
   kept: Suggestion[]
 }
+
+/** What tells a trade by itself, and what only says how one was (`resolveNoTrade`). */
+const TELLS_ONE: ReadonlySet<Field> = new Set<Field>(['kind', 'missed', 'direction', 'entryPrice', 'exitPrice', 'resultPoints', 'entryTime', 'window', 'pnl', 'leg', 'r', 'outcome', 'tradeCount', 'winners', 'losers', 'breakevens'])
+const SETUPS_TAKEN = set('took|taken|traded|played|hit|caught|executed|take|trading|done')
+const PRICED: ReadonlySet<Field> = new Set<Field>(['entryPrice', 'exitPrice', 'pnl', 'leg', 'resultPoints', 'r', 'window'])
+const COUNTS: ReadonlySet<Field> = new Set<Field>(['kind', 'outcome', 'tradeCount', 'winners', 'losers', 'breakevens'])
+const SAYS_HOW: ReadonlySet<Field> = new Set<Field>(['stopPrice', 'targetPrice', 'stopDistance', 'exitTime', 'contracts', 'accounts', 'risk'])
 
 const MULTI: ReadonlySet<Field> = new Set(['timeframe', 'confluence', 'mindset', 'mistake', 'rule', 'leg'])
 const FIELDS: ReadonlySet<string> = new Set<Field>([

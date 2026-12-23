@@ -369,7 +369,8 @@ describe('the scope fix reviewed: "didnt take it" in the next sentence, after a 
     expect(box('Long MES 6902, price tagged 6910. Didnt take it, greedy.').data).toMatchObject({ missed: false, instrument: 'MES', direction: 'long', entryPrice: 690200 })
     for (const text of ['short 6915.5, tp at 6905, missed', 'short 6915.5, tp 6905 missed it']) expect(box(text).data, text).toMatchObject({ missed: false, direction: 'short', entryPrice: 691550, targetPrice: 690500 })
     expect(day('MES short 6915.5, out 6913 +$10. Didn\'t take it again.')).toEqual([['short', 691550, 691300]])
-    expect(day('Long MES 6902, price tagged 6910. Didnt take it, greedy.')).toEqual([['long', 690200, 691000]])
+    // Where price went and he took nothing off: his trade, and no way out of it.
+    expect(day('Long MES 6902, price tagged 6910. Didnt take it, greedy.')).toEqual([['long', 690200, null]])
     expect(pieces('8:44 short 6915.5 hit tp 6913. Didnt take it tho, held.')).toEqual([SHORT_ID])
     // Not said so: the setup told with its stop or its target is the one he let go.
     for (const text of ["MES short 6915.5, stop 6920. Didn't take it.", 'MES short 6915.5 sl 6920 tp 6905. Didnt take it.', 'saw a short at 6915.5 with tp at 6905, didnt take it']) letGo(text)

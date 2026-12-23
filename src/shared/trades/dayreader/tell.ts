@@ -268,6 +268,15 @@ function pointersOf(clauses: readonly Clause[]): Set<number> {
   return new Set(clauses.filter((clause) => clause.pointsAt !== null || (clause.points !== null && !goesOn(clause)) || (clause.last && !tells(clause) && !goesOn(clause))).map((clause) => clause.i))
 }
 
+const TRADE_NOUN = /\b(?:trades?|scalps?|entry|entries|position|runners?|tp|mine|paid|profits?)\b/
+/**
+ * A price by itself is the market's: "es at 7331 right now", "7345 is the draw". It is a trade's where his side stands by it, or
+ * what he did, how it ended, how many he had, that it was another one, or a second price it went to.
+ */
+const ofATrade = (clause: Clause): boolean =>
+  clause.side !== null || clause.verb !== null || clause.entryWord || clause.took || clause.closing || clause.row || clause.ordinal !== null || clause.size !== null || clause.cue !== null ||
+  TRADE_NOUN.test(clause.words) || clause.prices.some((price) => !price.level && price.way !== undefined)
+
 /**
  * `pins`: clauses whose place is known before anything is told (together.ts: a tally, a list, words said for all of them): they
  * hold no evidence for a trade told by itself, and nothing before them runs on past them.
@@ -372,6 +381,8 @@ export function tell(given: Clause[], known: readonly Known[], hasClock: boolean
     })
     const keep = groups.map((group) => {
       const inside = group.map((i) => clauses[i]!)
+      // "7343, 1h ob, sweep of the highs before it. ... 7320 at noon": prices, and no word of his that a trade is told by.
+      if (!inside.some((clause) => anew.has(clause.i) || ofATrade(clause))) return false
       if (m === 0) {
         // "Long 7304 out 7311. long again, out for a win": told with nothing but its side, and another one all the same.
         if (onceMore(clauses, inside[0]!)) return true

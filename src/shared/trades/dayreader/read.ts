@@ -29,6 +29,7 @@ import { clausesOf, factsOf, levelOf, tokenize, type Clause, type Tok } from './
 import { onceMore, sameTarget, tell, type Known, type Target } from './tell'
 import { togetherIn, type ListTrade, type Tally, type Together } from './together'
 import type { DayContext, DayPiece, DayReading, DayTrade, PieceWhy, WordPass, WordTrade } from './types'
+import { bothTold } from './ways'
 
 const WHY_ORDER: readonly PieceWhy[] = ['ordinal', 'time', 'price', 'side', 'size', 'cue', 'order', 'carry']
 /** What places words on a trade by itself; a side does when no other trade of the day has it. */
@@ -237,6 +238,16 @@ export function readDay(text: string, given: readonly DayTrade[], context: DayCo
       for (const item of own(target)) targets[item.i] = { type: 'new', n: first }
       continue
     }
+    // Told in passing first, and then in full: "a short 7326 that i got out of.. wait, that one came first. short 7326 stopped 7329".
+    const begun = clause.cue !== null ? -1 : raws.findIndex((trade) => trade.group === null && trade.direction !== null && trade.direction === raw.direction && trade.entry !== null && trade.entry === raw.entry && raw.exit !== null
+      && trade.exit === null && trade.outcome === null && trade.r === null && (raw.entryMin === null || trade.entryMin === null || trade.entryMin === raw.entryMin))
+    if (begun >= 0) {
+      const had = raws[begun]!
+      raws[begun] = { ...raw, contracts: had.contracts ?? raw.contracts, entryMin: had.entryMin ?? raw.entryMin }
+      const first = [...madeOf].find(([, index]) => index === begun)![0]
+      for (const item of own(target)) targets[item.i] = { type: 'new', n: first }
+      continue
+    }
     make(target.n, raw)
   }
   for (const [n, index] of madeOf) raws[index]!.direction ??= sideOfSeveral(own({ type: 'new', n }), toks)
@@ -244,7 +255,9 @@ export function readDay(text: string, given: readonly DayTrade[], context: DayCo
   for (const [n, index] of madeOf) {
     const [first] = own({ type: 'new', n })
     const last = first && clauses.findLast((clause) => clause.i < first.i && targets[clause.i]!.type !== 'day')
-    if (raws[index]!.direction !== null || !last || last.sentence !== first.sentence || !/^(?:(?:and|then|so|i|went|got|back|in|did|it|same) )*again\b/.test(first.words) || first.verb !== null) continue
+    // "Same thing again, higher", "one more at 7341": as the one before it, a sentence on too.
+    const alike = /^(?:(?:and|then|so|but|i|did|took|the|had) )*(?:same (?:idea|thing|trade|setup|spot|play|level|side|entry|one|again)|one more)\b/.test(first?.words ?? '')
+    if (raws[index]!.direction !== null || !last || (last.sentence !== first.sentence && !alike) || !(alike || /^(?:(?:and|then|so|i|went|got|back|in|did|it|same) )*again\b/.test(first.words)) || first.verb !== null) continue
     const target = targets[last.i]!
     raws[index]!.direction = target.type === 'trade' ? known[target.j]!.direction : target.type === 'new' ? raws[madeOf.get(target.n) ?? -1]?.direction ?? null : null
   }
@@ -377,6 +390,21 @@ export function readDay(text: string, given: readonly DayTrade[], context: DayCo
   pieces.sort((a, b) => a.spans[0]!.start - b.spans[0]!.start)
   const spoken = new Set(pieces.map((piece) => (piece.to.type === 'trade' ? piece.to.id : '')))
   return { pieces, made, passed, clock, silent: sorted.filter((trade) => !spoken.has(trade.id) && !lift.includes(trade.id)).map((trade) => trade.id), ...(lift.length > 0 ? { lift } : {}) }
+}
+
+/**
+ * The one trade his words tell, when they tell one and nothing else, and where its In and its Out stand. The quick box asks here where its
+ * own rules leave one of the two without a part, so that a line reads the same in both boxes: "bought 2 mes 7302 sold 7312".
+ */
+export function oneTold(text: string, context: Pick<DayContext, 'day' | 'instrument' | 'speller'>): { trade: WordTrade; entry: number; exit: number; cued: boolean } | null {
+  const { made, passed } = readDay(text, [], { ...context, zone: 'UTC', offsets: [0], config: { states: [] } })
+  const trade = made[0]
+  if (made.length !== 1 || passed.length > 0 || !trade || trade.group !== null || trade.entry === null || trade.exit === null || trade.direction === null) return null
+  const toks = tokenize(text, context.speller ?? null)
+  const prices = toks.filter((tok) => tok.kind === 'num')
+  const entry = prices.find((tok) => Math.round(tok.value * 100) === trade.entry)
+  const exit = prices.findLast((tok) => Math.round(tok.value * 100) === trade.exit)
+  return entry && exit && entry !== exit ? { trade, entry: entry.from, exit: exit.from, cued: bothTold(toks, entry.i, exit.i) } : null
 }
 
 /** The one trade told by his words that he takes back ("i didnt take the 902 short", "delete that, didnt happen"), and what of it stays. Never one the file has; with none that fits, or two, null. */
@@ -553,7 +581,7 @@ const tallied = (tally: Tally): RawTrade => ({
 function filled(raw: RawTrade, said: ListTrade | undefined): RawTrade {
   if (!said) return raw
   const numbers = raw.direction !== null && raw.entry !== null && raw.exit !== null
-  return { ...raw, direction: raw.direction ?? said.direction, entryMin: raw.entryMin ?? (said.min && asWritten(said.min)), outcome: raw.outcome ?? (numbers ? null : said.outcome), r: raw.r ?? said.r, entry: raw.entry ?? said.entry ?? null }
+  return { ...raw, direction: raw.direction ?? said.direction, entryMin: raw.entryMin ?? (said.min && asWritten(said.min)), outcome: raw.outcome ?? (numbers ? null : said.outcome), r: raw.r ?? said.r, entry: raw.entry ?? said.entry ?? null, exit: raw.exit ?? said.exit ?? null }
 }
 
 /** "Two shorts, 6940 to 6933 and 6938 to 6941": the side its sentence says of several, last before it. Not "after the longs" or "no shorts". */

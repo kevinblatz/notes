@@ -18,7 +18,7 @@ const VERDICT = /\b(?:so far|best|worst|too close to call|better than|(?:works?|
 const RANKS = /\b(?:highest|lowest|strongest|weakest|biggest|largest)\b/i
 
 /** Words of his that Q looks for in what he writes: none of them is ever shown. */
-const READS = ['src/shared/reading/whose.ts', 'src/shared/trades/reader/lexicon.ts', 'src/shared/wordFixes.ts']
+const READS = ['src/shared/reading/pass.ts', 'src/shared/reading/signs.ts', 'src/shared/reading/whose.ts', 'src/shared/trades/dayreader/ways.ts', 'src/shared/trades/reader/lexicon.ts', 'src/shared/wordFixes.ts']
 /** Lessons on the market and on how to study it: the same for everyone. */
 const LESSONS = ['fieldwork.ts', 'linksAuction.ts', 'linksFlow.ts', 'simply.ts'].map((file) => Q + 'learn/' + file)
 /** Everything else that holds such a word: how the string starts, and why it is no verdict. */

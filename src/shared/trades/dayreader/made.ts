@@ -6,7 +6,7 @@
 import { stillOn, withoutNoResult } from '../../reading/noResult'
 import type { Direction, Hundredths, Outcome } from '../types'
 import type { Clause, Fact, Tok } from './scan'
-import { entryCued, exitCued } from './ways'
+import { entryCued, exitCued, partOff, verbAt } from './ways'
 import { set } from './words'
 
 export interface RawTrade {
@@ -118,8 +118,15 @@ export function wordTrade(clauses: readonly Clause[], toks: Tok[], before: numbe
     inPrice = prices.find((price) => entryCued(toks, price.tok) || SIDED.has(toks[price.tok - 1]?.w ?? '')) ?? (inPrice && !cameOff(toks, inPrice.tok) ? inPrice : null)
     outPrice = null
   }
+  // "Long 7308, half off at 7312", and nothing of the rest: a part came off there, and where it ended is not said.
+  if (inPrice && outPrice && partOff(toks, outPrice.tok) && !prices.some((price) => price !== outPrice && price !== inPrice && price.way === 'out')) outPrice = null
   trade.entry = inPrice?.value ?? null
   trade.exit = outPrice?.value ?? null
+  // "Got 7311.5 on the retest, sold it 7319": the one verb is of the way out, so he was in the other way.
+  if (inPrice && outPrice && !clauses.some((clause) => clause.side !== null) && verbAt(toks, inPrice.tok) === null) {
+    const by = verbAt(toks, outPrice.tok)
+    if (by !== null) trade.direction = by === 'short' ? 'long' : 'short'
+  }
   // A time belongs to the fill it stands nearest to; a fill takes the nearest of its times.
   if (prices.length > 0) {
     const nearest = new Map<number, { gap: number; min: number }>()
@@ -165,6 +172,8 @@ export function wordTrade(clauses: readonly Clause[], toks: Tok[], before: numbe
   if (FLAT.test(words)) said.push('breakeven')
   if (said.length === 1) {
     trade.outcome = said[0]!
+    // "7544.25 to 7550 for the win, 7553.5 to 7556 for the loss": a pair and how it went say which way he was.
+    if (trade.direction === null && trade.entry !== null && trade.exit !== null && trade.entry !== trade.exit && trade.outcome !== 'breakeven' && !clauses.some((clause) => clause.verb !== null)) trade.direction = trade.exit > trade.entry === (trade.outcome === 'win') ? 'long' : 'short'
     // Said one way and told another in numbers: the numbers tell.
     if (trade.direction !== null && trade.entry !== null && trade.exit !== null) {
       const points = (trade.exit - trade.entry) * (trade.direction === 'long' ? 1 : -1)

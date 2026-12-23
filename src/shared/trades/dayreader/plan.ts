@@ -30,7 +30,8 @@ export function planDay(reading: DayReading, text: string, input: DayPlanInput, 
   if (text.trim() === '' || (existing.dayNotes?.writeUps ?? []).some((writeUp) => writeUp.text === text)) {
     return { already: text.trim() !== '', create: [], update: [], dayRecord: { id: record?.id ?? null, data: existing }, counts }
   }
-  const reader = readerContext(config, input.entries.filter(live), options.now, options.speller ?? null)
+  // Every entry these words go to is a trade already: a size or a stop in them is that one's.
+  const reader = { ...readerContext(config, input.entries.filter(live), options.now, options.speller ?? null), trade: true }
   const read = (data: EntryData): EntryData => readInto(data, reader, config, apply).data
   const gone: string[] = []
   const plan: DayPlan = { already: false, create: [], update: [], lift: gone, dayRecord: { id: record?.id ?? null, data: existing }, counts }

@@ -25,8 +25,9 @@ export interface ListTrade {
   outcome: Outcome | null
   /** In hundredths of R. */
   r: number | null
-  /** Where he got in, when the list is of prices. */
+  /** Where he got in, when the list is of prices, and where out when it says so. */
   entry?: Hundredths
+  exit?: Hundredths
 }
 export interface List {
   trades: ListTrade[]
@@ -299,29 +300,143 @@ function resultsAsLetters(toks: readonly Tok[], t0: number, t1: number): Told[] 
 }
 
 const RUN = set('row|straight|times|trades|scalps|shorts|longs|losers|winners|losses|wins')
-/** "Lost three straight on shorts, 7326 7328 7331": as many prices as trades he counts, each the way into one. */
-function pricesIn(toks: readonly Tok[], facts: readonly Fact[], t0: number, t1: number): { toks: number[]; trades: ListTrade[] } | null {
+const TRADED = set('shorted|longed|short|long|shorts|longs|entries|trades|scalps|times|x')
+const LEFT_AT = set('out|sold|covered|closed|exited|stopped')
+/** `lead`: the words that count them, which are of none of them. */
+type Priced = { toks: number[]; trades: ListTrade[]; lead?: number[] }
+const outcomeOf = (value: number): Outcome => (value > 0 ? 'win' : value < 0 ? 'loss' : 'breakeven')
+
+/** As many results as trades, in their order, right behind them: "7506 7507.5 7508.25. -4 -4 +12". */
+function withResults(toks: readonly Tok[], list: Priced, from: number, t1: number): Priced {
+  const signed = signedIn(toks, from, Math.min(t1, from + 3 * list.trades.length + 6))
+  if (!signed || signed.length !== list.trades.length) return list
+  list.trades.forEach((trade, k) => {
+    trade.toks.push(...signed[k]!.toks)
+    trade.outcome = outcomeOf(signed[k]!.value)
+    trade.r = signed[k]!.unit === 'r' ? Math.round(signed[k]!.value * 100) : null
+  })
+  return { ...list, toks: [...new Set([...list.toks, ...signed.flatMap((one) => one.toks)])].sort((a, b) => a - b) }
+}
+
+/**
+ * "Lost three straight on shorts, 7326 7328 7331", "shorted it 3x. 7319, 7322, 7325", "both longs, 7301 and 7304, both out at 7312":
+ * as many prices as trades he counts, each the way into one; and where they ended, said of each or once for all.
+ */
+function pricesIn(toks: readonly Tok[], facts: readonly Fact[], t0: number, t1: number, next: readonly [number, number] | null): Priced | null {
   const priceAt = (i: number): Hundredths | null => {
     const fact = facts.find((one) => one.tok === i && one.kind === 'price' && !one.level)
     return fact?.kind === 'price' ? fact.value : null
   }
+  /** The prices from `at` on that stand side by side, and whether a mark or "and" keeps the last two apart. */
+  const listAt = (at: number, end: number): { prices: number[]; apart: boolean } => {
+    const prices: number[] = []
+    let apart = false
+    for (let k = at; k < end; k++) {
+      if (priceAt(k) !== null) {
+        if (prices.length > 0) apart = k - prices.at(-1)! > 1
+        prices.push(k)
+      } else if (prices.length === 0 || !(/^[,/&]$/.test(toks[k]!.raw) || toks[k]!.w === 'and')) break
+    }
+    return { prices, apart }
+  }
   for (let i = t0; i < t1; i++) {
-    const many = countAt(toks, i)
+    const tok = toks[i]!
+    const both = tok.w === 'both'
+    const many = countAt(toks, i) ?? (tok.kind === 'num' && tok.whole && tok.suffix === 'x' && !tok.mark && tok.value <= 20 ? tok.value : both ? 2 : null)
     if (many === null || many < 2) continue
-    const [before, next] = [wordAt(toks, i - 1, t1), wordAt(toks, i + 1, t1)]
-    const outcome: Outcome | null = before === 'lost' || ['losers', 'losses'].includes(next) ? 'loss' : before === 'won' || ['winners', 'wins'].includes(next) ? 'win' : null
+    const [before, after] = [wordAt(toks, i - 1, t1), wordAt(toks, i + 1, t1)]
+    const outcome: Outcome | null = before === 'lost' || ['losers', 'losses'].includes(after) ? 'loss' : before === 'won' || ['winners', 'wins'].includes(after) ? 'win' : null
     let at = i + 1
     while (at < t1 && at < i + 9 && toks[at]!.kind !== 'num') at++
-    const between = toks.slice(i + 1, at).map((tok) => tok.w)
-    if (!outcome || !between.some((word) => RUN.has(word))) continue
-    const prices: number[] = []
-    for (let k = at; k < t1 && (priceAt(k) !== null || (prices.length > 0 && (/^[,/&]$/.test(toks[k]!.raw) || toks[k]!.w === 'and'))); k++) if (priceAt(k) !== null) prices.push(k)
-    if (prices.length !== many) continue
-    const direction = between.map((word) => SIDES[word]).find((side) => side !== undefined) ?? null
+    const between = toks.slice(i + 1, at).map((one) => one.w)
+    const lead = toks.slice(Math.max(t0, i - 7), i).filter((one) => one.kind === 'word').map((one) => one.w)
+    const direction = [...between, ...lead.reverse()].map((word) => SIDES[word.replace(/(?:ed|ing)$/, '')]).find((side) => side !== undefined) ?? null
+    const told = outcome ? between.some((word) => RUN.has(word)) : direction !== null && (tok.suffix === 'x' || between.some((word) => TRADED.has(word)))
+    if (!told) continue
+    // The list may be the whole of the next sentence: "shorted that range 3x. 7506, 7507.5, 7508.25."
+    const over = at >= t1 && next !== null && priceAt(next[0]) !== null
+    const end = over ? next[1] : t1
+    const { prices, apart } = listAt(over ? next[0] : at, end)
+    if (prices.length !== many || (many === 2 && !apart && !outcome)) continue
+    const last = prices[many - 1]!
+    if (over && toks.slice(last + 1, end).some((one) => one.kind !== 'punct')) continue
+    if (toks[last + 1]?.sentence === toks[last]!.sentence && (toks[last + 1]!.w === 'to' || /^[>\-–—]$/.test(toks[last + 1]!.raw))) continue
     const first = before === 'lost' || before === 'won' ? i - 1 : i
-    return { toks: Array.from({ length: prices[many - 1]! + 1 - first }, (_, step) => first + step), trades: prices.map((tok) => ({ toks: [tok], direction, min: null, outcome, r: null, entry: priceAt(tok)! })) }
+    const trades: ListTrade[] = prices.map((price) => ({ toks: [price], direction, min: null, outcome, r: null, entry: priceAt(price)! }))
+    let stop = last + 1
+    // ", both out at 7312", "out 7309 and 7312".
+    let k = last + 1
+    while (k < end && k < last + 5 && (toks[k]!.kind === 'punct' || ['both', 'all', 'and', 'each', 'got', 'then', 'them'].includes(toks[k]!.w))) k++
+    if (LEFT_AT.has(wordAt(toks, k, end))) {
+      let to = k + 1
+      while (to < end && to < k + 5 && ['at', '@', 'of', 'both', 'all', 'them', 'around'].includes(toks[to]!.raw.toLowerCase())) to++
+      const outs = listAt(to, end).prices
+      if (outs.length === 1 || outs.length === many) {
+        trades.forEach((trade, n) => {
+          trade.exit = priceAt(outs[outs.length === 1 ? 0 : n]!)!
+          if (outs.length === many) trade.toks.push(outs[n]!)
+        })
+        stop = outs.at(-1)! + 1
+      }
+    }
+    const span = (from: number, to: number): number[] => Array.from({ length: Math.max(0, to - from) }, (_, step) => from + step)
+    if (outcome) return withResults(toks, { toks: span(first, stop), trades }, stop, toks.length)
+    let from = i
+    while (from > t0 && toks[from - 1]!.kind === 'word' && !facts.some((fact) => fact.tok === from - 1 && fact.kind !== 'side')) from--
+    return { ...withResults(toks, { toks: span(prices[0]!, stop), trades }, stop, toks.length), lead: span(from, over ? t1 : prices[0]!) }
   }
   return null
+}
+
+const DID_IT = set('it|that|them|spot|there|same|again|short|long|shorts|longs|them')
+/** "Long 7311 twice, -3 both times", "two losers at one price, long 7311 each time, -3 -4": one way in, taken as often as he says. */
+function timesOver(toks: readonly Tok[], facts: readonly Fact[], t0: number, t1: number): Priced | null {
+  const prices = facts.filter((fact) => fact.tok >= t0 && fact.tok < t1 && fact.kind === 'price')
+  const price = prices[0]
+  if (prices.length !== 1 || price?.kind !== 'price' || price.level) return null
+  for (let i = t0; i < t1; i++) {
+    const word = wordAt(toks, i, t1)
+    const next = wordAt(toks, i + 1, t1)
+    const many = word === 'twice' ? 2 : word === 'both' && next === 'times' ? 2 : next === 'times' ? countAt(toks, i) : null
+    if (many === null || many < 2 || many > 5) continue
+    // Right behind his price or his side: "the level held twice" is the market's.
+    const lead = toks[i - 1]
+    if (!lead || i === t0 || !(i - 1 === price.tok || (lead.kind === 'punct' && i - 2 === price.tok) || DID_IT.has(lead.w))) continue
+    const sides = [...new Set(toks.slice(t0, i).map((tok) => SIDES[tok.w]).filter((side) => side !== undefined))]
+    if (sides.length !== 1 || toks.slice(t0, i).some((tok) => ['tapped', 'tagged', 'touched', 'tested', 'swept', 'hit', 'held', 'rejected'].includes(tok.w))) return null
+    const span = word === 'twice' ? 1 : 2
+    // Each of them needs a word of its own.
+    const own = [price.tok, ...Array.from({ length: span }, (_, step) => i + step), ...(i > price.tok + 1 ? [price.tok + 1] : [])]
+    const spare = toks.slice(i + span, t1).map((tok) => tok.i)
+    const each = [...own, ...spare].slice(0, many)
+    if (each.length < many) return null
+    const result = toks.slice(i, Math.min(toks.length, t1)).find((tok) => tok.kind === 'num' && /^[+\-−]$/.test(tok.mark) && tok.value < 1000)
+    const outcome = /\b(?:losers|losses|lost|stopped)\b/.test(toks.slice(t0, t1).map((tok) => tok.w).join(' ')) ? 'loss' : result ? (result.mark === '+' ? 'win' : 'loss') : null
+    const trades: ListTrade[] = each.map((tok) => ({ toks: [tok], direction: sides[0]!, min: null, outcome, r: null, entry: price.value }))
+    return withResults(toks, { toks: Array.from({ length: t1 - t0 }, (_, step) => t0 + step), trades }, i + span, t1)
+  }
+  return null
+}
+
+/** A sentence that is nothing but prices: "7512 7516.25 7519". */
+function barePrices(toks: readonly Tok[], facts: readonly Fact[], t0: number, t1: number): Array<{ tok: number; entry: Hundredths }> | null {
+  const out: Array<{ tok: number; entry: Hundredths }> = []
+  for (let i = t0; i < t1; i++) {
+    const fact = facts.find((one) => one.tok === i && one.kind === 'price')
+    if (fact?.kind === 'price') out.push({ tok: i, entry: fact.value })
+    else if (!(/^[,&.]$/.test(toks[i]!.raw) || SEPARATES.has(wordAt(toks, i, t1)))) return null
+  }
+  return out.length >= 2 ? out : null
+}
+
+/** "One trade, and it cost me 3 and a quarter": one, by itself, and how it went. */
+function oneIn(toks: readonly Tok[], t0: number, t1: number): ListTrade | null {
+  const line = toks.slice(t0, t1).map((tok) => (tok.kind === 'word' ? tok.w : tok.kind === 'num' ? (/^[+\-−]$/.test(tok.mark) ? tok.mark.replace('−', '-') : '') + (tok.value === 1 && !tok.mark ? 'one' : '#') : tok.raw)).join(' ')
+  const said = /(?:^| )(?:took|had|made|got|did|only) (?:just |only |literally )?(?:one|a single) (?:trade|scalp|(?:long|short)(?! (?:setup|idea)))(?: (?:today|all day|total|this morning|the whole day|all morning))?(?: ,| and| but|,)?(?: (?:it|i|got|was|and|then|just|a|for))* (won|lost|made|stopped|winner|loser|win|loss|\+#|-#)(?: |$)/.exec(line)
+  if (!said || /(?:^| )(?:if|would|wouldve|yesterday|week|he|she|they|max)(?: |$)/.test(line)) return null
+  const at = toks.slice(t0, t1).findIndex((tok) => tok.w === 'one' || tok.w === 'single' || (tok.kind === 'num' && tok.value === 1 && !tok.mark)) + t0
+  const direction = toks.slice(at, Math.min(t1, at + 4)).map((tok) => SIDES[tok.w]).find((side) => side !== undefined) ?? null
+  return { toks: [at], direction, min: null, outcome: /^(?:won|made|winner|win|\+#)$/.test(said[1]!) ? 'win' : 'loss', r: null }
 }
 
 /** What a sentence counts up: how many trades, and what it says of them. */
@@ -515,7 +630,9 @@ function allIn(toks: readonly Tok[], facts: readonly Fact[], t0: number, t1: num
   if (sides.length === 1 && at > 0) {
     const lead = words.slice(Math.max(0, at - 3), at)
     const quantified = lead.some((word) => ONLY.has(word) || word === 'both')
-    if (quantified && !lead.some((word) => ['not', 'the'].includes(word))) {
+    // "All of them were shorts".
+    const lot = /(?:^| )(?:every (?:single )?one|all of (?:them|em)|each(?: one)?|all (?:three|four|five|3|4|5))(?: of (?:them|em))?(?: \S+){0,3}$/.test(words.slice(0, at).filter(Boolean).join(' '))
+    if ((quantified || lot) && !lead.some((word) => ['not', 'the'].includes(word))) {
       all.direction = all.direction === null || all.direction === sides[0] ? sides[0]! : null
       all.both = lead.includes('both')
       found = true
@@ -542,6 +659,7 @@ export function togetherIn(toks: readonly Tok[], facts: readonly Fact[], skip: (
 
   const times = sentences.flatMap(([t0, t1]) => (priced(t0, t1) ? [] : [timesIn(toks, t0, t1)])).filter((one) => one !== null)
   const sides = sentences.flatMap(([t0, t1]) => (priced(t0, t1) ? [] : [sidesIn(toks, t0, t1)])).filter((one) => one !== null)
+  const levels = sentences.map(([t0, t1]) => barePrices(toks, facts, t0, t1)).filter((one) => one !== null)
   const tallies = sentences.map(([t0, t1], k) => {
     // Up to a trade told by itself in the same sentence.
     const own = facts.find((fact) => fact.tok > t0 && fact.tok < t1 && fact.kind === 'price' && !fact.level)
@@ -561,10 +679,12 @@ export function togetherIn(toks: readonly Tok[], facts: readonly Fact[], skip: (
       if (tallies[k] && !priced(t0, t1)) for (const tok of range(t0, t1)) out.all.toks.add(tok)
       tallies[k] = null
     }
-    const prices = elsewhen(t0, t1) ? null : pricesIn(toks, facts, t0, t1)
+    const after = sentences[k + 1] && sentences[k + 1]![0] === t1 ? sentences[k + 1]! : null
+    const prices = elsewhen(t0, t1) || out.lists.some((list) => list.toks.includes(t0)) ? null : pricesIn(toks, facts, t0, t1, after) ?? timesOver(toks, facts, t0, t1)
     if (prices) {
       tallies[k] = null
-      out.lists.push({ t0: prices.toks[0]!, ...prices, alone: false })
+      out.lists.push({ t0: prices.toks[0]!, toks: prices.toks, trades: prices.trades, alone: false })
+      for (const tok of prices.lead ?? []) out.all.toks.add(tok)
     }
     if (priced(t0, t1) || elsewhen(t0, t1)) return
     const tally = tallies[k]
@@ -585,25 +705,38 @@ export function togetherIn(toks: readonly Tok[], facts: readonly Fact[], skip: (
     } else if (order && order.length >= 2 && (said === null || said === order.length)) trades = order.map((one) => ({ ...blank(), toks: [one.tok], outcome: one.outcome }))
     else if (letters && (said === null || said === letters.length)) trades = letters.map((one, at) => ({ ...blank(), toks: letters.every((other, i) => i === at || other.tok !== one.tok) ? [one.tok] : [], outcome: one.outcome }))
     if (signed && (trades === null || trades.length === signed.length)) {
-      const beside = trades !== null || said === signed.length || times.some((one) => one.length === signed.length) || sides.some((one) => one.length === signed.length)
+      const beside = trades !== null || said === signed.length || times.some((one) => one.length === signed.length) || sides.some((one) => one.length === signed.length) || levels.some((one) => one.length === signed.length)
       // Days, weeks or accounts told in a row are no trades.
       const others = toks.slice(t0, t1).some((tok) => tok.kind === 'word' && /^(?:days?|weeks?|months?|evals?|accounts?|accts?)$/.test(tok.w))
-      const won = (value: number): Outcome => (value > 0 ? 'win' : value < 0 ? 'loss' : 'breakeven')
       if (beside && !others && (tally?.winners == null || !tally.of || signed.filter((one) => one.value > 0).length === tally.winners)) {
         trades = signed.map((one, at) => ({
-          ...(trades?.[at] ?? blank()), toks: [...(trades?.[at]?.toks ?? []), ...one.toks], outcome: won(one.value),
+          ...(trades?.[at] ?? blank()), toks: [...(trades?.[at]?.toks ?? []), ...one.toks], outcome: outcomeOf(one.value),
           r: one.unit === 'r' ? Math.round(one.value * 100) : null
         }))
       } else if (!others) {
         // Of as many trades told one by one, perhaps: read.ts knows.
-        out.lists.push({ t0, toks: own, alone: true, trades: signed.map((one) => ({ ...blank(), toks: one.toks, outcome: won(one.value), r: one.unit === 'r' ? Math.round(one.value * 100) : null })) })
+        out.lists.push({ t0, toks: own, alone: true, trades: signed.map((one) => ({ ...blank(), toks: one.toks, outcome: outcomeOf(one.value), r: one.unit === 'r' ? Math.round(one.value * 100) : null })) })
         return
       }
+    }
+    const single = trades === null && !tally ? oneIn(toks, t0, t1) : null
+    if (single) {
+      out.lists.push({ t0, toks: own, trades: [single], alone: false })
+      return
     }
     if (!trades || trades.length < 2) return
     const n = trades.length
     const when = times.find((one) => one.length === n && !used.has(one[0]!.tok))
     const ways = sides.find((one) => one.length === n && !used.has(one[0]!.tok))
+    const where = levels.find((one) => one.length === n && !used.has(one[0]!.tok))
+    if (where) {
+      where.forEach((one, at) => {
+        trades![at]!.toks.push(one.tok)
+        trades![at]!.entry = one.entry
+        used.add(one.tok)
+      })
+      own.push(...range(...sentences.find(([a, b]) => a <= where[0]!.tok && where[0]!.tok < b)!))
+    }
     if (when) {
       when.forEach((one, at) => {
         trades![at]!.toks.push(one.tok)

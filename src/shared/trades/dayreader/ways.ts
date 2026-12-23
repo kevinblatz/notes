@@ -10,6 +10,7 @@
  *
  * What none of them says stays what its place in the story makes it (made.ts).
  */
+import type { Direction } from '../types'
 import type { Fact, Tok } from './scan'
 import { set } from './words'
 
@@ -21,7 +22,9 @@ const SKIP = set('at|was|is|of|the|my|a|around|about|like|right|just|price|for|o
 const HELD = set('both|all|half|rest|them|em|it|everything|runner|cons|con|contracts|contract|lots|lot|micros|minis|mes|mnq|es|nq')
 /** How he did it, between the verb and the price: "closed manually 7309", "out by hand 7309", "got in late 7316". */
 export const HOW = set('manually|manual|early|late|by|hand|market|finally|quick|quickly|fast|way|too|again|there|here|slightly|bit|perfectly|exactly|instead|only')
-const ENTRY_ONLY = set('shorting|shorted|longing|longed|entered|entering|entry|from|in')
+const ENTRY_ONLY = set('shorting|shorted|longing|longed|entered|entering|entry|from|in|filled')
+/** "Got 7311.5", "second tap gave me 7311.5", "got in it at 7304": what he got is his way in, straight before the price. */
+const GOT_IN = set('got|gave|grabbed|caught|snagged')
 const SIDED = set('long|short|longs|shorts|longed|shorted|l|s')
 const MARKETS = set('mes|mnq|es|nq')
 const REST = set('rest|runner|runners')
@@ -50,9 +53,39 @@ const inWord = (toks: readonly Tok[], i: number): boolean => {
   return ['in', 'from', 'entered', 'entry'].includes(word(toks, j, i))
 }
 
+const SET = set('stop|stoploss|sl|target|tgt|tp')
+const GOT_THERE = set('hit|filled|tagged|reached|taken|smacked|smashed|printed|triggered')
+const BEFORE_IT = set('got|was|gets|were|just|finally|then|clean|easily|both|all|perfectly|too')
+/** After "hit": what came later, or was not his ("tp 7311 hit after i closed", "stop 7336 hit twice lately"), or what else was hit ("stop 7298 hit tp"). */
+const NOT_HIS_HIT = set('after|later|without|once|eventually|soon|next|if|when|twice|every|often|minutes|mins|min|by|before|it|my|the|a|both|them|stop|stoploss|sl|target|tgt|tp')
+const LEFT = set('rest|runner|runners|remainder')
+/**
+ * "Tp 7311.75 hit", "7336 stop hit", "sl 7336 got hit", "full stop 7336": the price he had set, and it was reached with him in it. That is
+ * where he got out.
+ */
+export function setAndHit(toks: readonly Tok[], i: number): boolean {
+  if (!big(toks[i])) return false
+  let j = i - 1
+  while (j >= i - 4 && toks[j]?.sentence === toks[i]!.sentence && ((toks[j]!.kind === 'punct' && /^[:=@-]$/.test(toks[j]!.raw)) || (toks[j]!.kind === 'word' && SKIP.has(toks[j]!.w)))) j--
+  // "Tp1 7307 hit", and with something said of the rest only a part of it.
+  if (toks[j]?.kind === 'num' && toks[j]!.value <= 3 && SET.has(word(toks, j - 1, i))) {
+    if (toks.some((tok, k) => k > i && LEFT.has(tok.w))) return false
+    j--
+  }
+  const named = SET.has(word(toks, j, i))
+  if (named && word(toks, j - 1, i) === 'full' && !['a', 'my'].includes(word(toks, j - 2, i))) return true
+  // "Long 7302, 7311 tp hit": with his way in told before it.
+  const after = named ? i + 1 : SET.has(word(toks, i + 1, i)) && !big(toks[i + 2]) && toks.some((tok, k) => k < i && big(tok)) ? i + 2 : -1
+  if (after < 0 || (named && ['almost', 'nearly', 'never', 'no', 'if'].includes(word(toks, j - 1, i)))) return false
+  let k = after
+  while (k <= after + 2 && BEFORE_IT.has(word(toks, k, i))) k++
+  return GOT_THERE.has(word(toks, k, i)) && !NOT_HIS_HIT.has(word(toks, k + 1, i)) && toks[k + 1]?.raw !== '?'
+}
+
 /** The price at `i` is told as his way out. */
 export function exitCued(toks: readonly Tok[], i: number): boolean {
   if (namesTrade(toks, i)) return false
+  if (setAndHit(toks, i)) return true
   // "Long there, 7316 out": the word after it, where none before it says how he got in.
   if (word(toks, i + 1, i) === 'out' && (!toks[i + 2] || toks[i + 2]!.sentence !== toks[i]!.sentence || toks[i + 2]!.kind === 'punct') && !entryCued(toks, i) && !sideBefore(toks, i)) return true
   // "Half 7308, rest 7315".
@@ -86,10 +119,26 @@ export function entryCued(toks: readonly Tok[], i: number): boolean {
     const tok = toks[j]!
     if (tok.sentence !== toks[i]!.sentence) return false
     if (tok.kind === 'punct' || (tok.kind === 'word' && (SKIP.has(tok.w) || HOW.has(tok.w)))) continue
-    return tok.kind === 'word' && ENTRY_ONLY.has(tok.w)
+    return tok.kind === 'word' && (ENTRY_ONLY.has(tok.w) || (GOT_IN.has(tok.w) && !['never', 'didnt', 'it', 'price', 'they', 'what'].includes(word(toks, j - 1, i))))
   }
   return false
 }
+
+/** "Sold 7319", "bought it back at 7304": the side of the verb he did the price at `i` with. */
+export function verbAt(toks: readonly Tok[], i: number): Direction | null {
+  for (let j = i - 1; j >= 0 && j >= i - 5; j--) {
+    const tok = toks[j]!
+    if (tok.sentence !== toks[i]!.sentence) return null
+    if (tok.kind === 'word' && (tok.w === 'sold' || tok.w === 'bought')) return tok.w === 'sold' ? 'short' : 'long'
+    if (!(tok.raw === '@' || small(tok) || (tok.kind === 'word' && (SKIP.has(tok.w) || HELD.has(tok.w) || tok.w === 'back')))) return null
+  }
+  return null
+}
+
+const OUT_AFTER = set('out|cover|covered|exit|exited|closed|flat|sold|bought|stopped')
+/** Both prices of a trade with words of their own: what each is needs no guess. */
+export const bothTold = (toks: readonly Tok[], into: number, out: number): boolean =>
+  (entryCued(toks, into) || sideBefore(toks, into) || SIDED.has(word(toks, into + 1, into)) || verbAt(toks, into) !== null || (into < out && out - into <= 3 && verbAt(toks, out) !== null)) && (exitCued(toks, out) || verbAt(toks, out) !== null || OUT_AFTER.has(word(toks, out + 1, out)))
 
 /** "Short mes 7319", "long 2 at 7304": a side right before it. */
 export function sideBefore(toks: readonly Tok[], i: number): boolean {
@@ -97,7 +146,7 @@ export function sideBefore(toks: readonly Tok[], i: number): boolean {
     const tok = toks[j]!
     if (tok.sentence !== toks[i]!.sentence || (tok.kind === 'punct' && tok.raw !== '@')) return false
     if (tok.kind === 'word' && SIDED.has(tok.w)) return true
-    if (!(tok.raw === '@' || small(tok) || MARKETS.has(tok.w) || ['at', 'from', 'around', 'cons', 'con', 'contracts', 'micros'].includes(tok.w) || HOW.has(tok.w))) return false
+    if (!(tok.raw === '@' || small(tok) || MARKETS.has(tok.w) || ['at', 'from', 'around', 'the', 'cons', 'con', 'contracts', 'micros'].includes(tok.w) || HOW.has(tok.w))) return false
   }
   return false
 }
@@ -125,6 +174,8 @@ const GOT = set('got|filled|took|instead|entered|settled|paid|chased|shorted|lon
 const NOT_TAKEN = set('entry|reentry|trade|fill|add|position|short|long|scalp|entries|chase')
 const BETTER = set('better|smarter|obvious|easier|cleaner')
 const PLANNED = set('stop|stoploss|sl|target|tp')
+const HINDSIGHT = set('better|best|real|good|ideal|cleaner|right|correct|actual|smarter|dream|optimal|perfect|proper')
+const NOT_TAKEN_AT = set('entry|entries|fill|price|spot|level|one|short|long|buy|sell|trade')
 const EXTREME = set('low|lows|high|highs|top|bottom|lod|hod|peak')
 const COME = set('tagged|came|come|hit|got|printed|filled|traded|reached|touched|tagged|saw|happened|triggered|gave')
 const MY = set('i|my|me|out|in|long|short|entry|exit|exited|closed|covered|stopped|longed|shorted|entered')
@@ -182,6 +233,15 @@ function asides(toks: readonly Tok[], prices: ReadonlyArray<{ tok: number }>): S
     // "Was in at 7304 before that", beside the In he tells: of an earlier trade.
     const earlier = plain(i + 1) === 'beforehand' ? ends(i + 2) : plain(i + 1) === 'before' && ['that', 'this', 'then'].includes(plain(i + 2)) && ends(i + 3)
     if (earlier && [exitCued, (of: readonly Tok[], j: number) => entryCued(of, j) || sideBefore(of, j)].some((way) => way(toks, i) && prices.some((price) => price.tok !== i && way(toks, price.tok)))) out.add(i)
+    // "The better entry was 7309", "real short would have been 7346": where he should have been, and was not.
+    const hind = own(a, i).findLastIndex((tok) => HINDSIGHT.has(tok.w))
+    const copula = hind >= 0 ? own(a, i).slice(hind + 1) : []
+    if (hind >= 0 && NOT_TAKEN_AT.has(copula[0]?.w ?? '') && copula.some((tok) => ['was', 'is', 'been', 'be'].includes(tok.w)) && !copula.some((tok) => tok.kind === 'num' || ['my', 'i', 'out', 'in', 'took'].includes(tok.w)) && !['my', 'a', 'took'].includes(own(a, i)[hind - 1]?.w ?? '')) for (let j = a + hind; j <= i; j++) out.add(j)
+    // "7322 high of day", "7298 low of the move".
+    if (EXTREME.has(plain(i + 1)) && (plain(i + 2) === 'of' || (ends(i + 2) && ends(i - 1))) && !says(a, i, MY)) out.add(i)
+    // "Out just before the 7322": how near it came to a level.
+    const from = ['the', 'my', 'that'].includes(plain(i - 1)) ? i - 2 : i - 1
+    if (['before', 'shy'].includes(plain(from)) && (from === i - 2 || ['just', 'right', 'ticks', 'pts', 'points'].includes(plain(from - 1)))) out.add(i)
     // "Low of the move was 7298".
     const head = own(a, i).find((tok) => tok.kind === 'word' && !['the', 'and', 'my'].includes(tok.w))
     if (head && EXTREME.has(head.w) && toks[head.i + 1]?.w === 'of' && !says(a, b, MY)) out.add(i)

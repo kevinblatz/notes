@@ -1077,8 +1077,11 @@ export function settleDefaults(data: EntryData, reading: Reading, lastInstrument
  * marked it "Did not take it" by hand since, which is then his last word. Every reading of an
  * entry's words goes through here (Enter again, the trade page, the day, an import).
  */
-export function contextFor(data: Pick<EntryData, 'reader' | 'missed'>, context: ReaderContext): ReaderContext {
-  return data.reader.dismissed.includes(MISSED_KEY) && !data.missed && !context.taken ? { ...context, taken: true } : context
+export function contextFor(data: EntryData, context: ReaderContext): ReaderContext {
+  const taken = data.reader.dismissed.includes(MISSED_KEY) && !data.missed && !context.taken
+  // A file's trade, one Q was told of, one made from a note, or one with a value of his hand on it: his words are about that one.
+  const trade = !context.trade && (!!data.imported || !!data.said || data.noteIds.length > 0 || FACT_SCALARS.some((field) => !isEmptyScalar(data, field) && data.origins[field] === undefined))
+  return taken || trade ? { ...context, ...(taken ? { taken: true } : {}), ...(trade ? { trade: true } : {}) } : context
 }
 
 export interface ReadResult {

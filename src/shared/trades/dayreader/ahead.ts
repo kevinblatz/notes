@@ -19,7 +19,7 @@ import { set } from './words'
 const TO_COME = set('tomorrow|tomorrows|tmrw|tmr|tmw|tommorow|tomorow')
 /** Beside a day to come, before the first price: he looks ahead. "Off tomorrow, short 6952 to 6943" does not. */
 const LOOKS = set('level|levels|plan|plans|planning|gameplan|idea|ideas|setups|watch|watching|watchlist|looking|look|want|wanting|wanna|waiting|eyeing|eyes|stalking|hoping|focus|focusing|bias|gonna|going|if|scenario|scenarios|targets')
-const HEADS = set('level|levels|plan|plans|gameplan|watchlist|homework|scenario|scenarios|ideas')
+const HEADS = set('level|levels|plan|plans|gameplan|watchlist|homework|scenario|scenarios|ideas|idea|hypothetical|hypothetically|example')
 const DONE = set(
   'took|taken|entered|got|filled|shorted|longed|bought|sold|scalped|covered|exited|closed|stopped|out|won|lost|made|paid|hit|worked|was|were|did|caught|added|trimmed|cashed|ended|finished|w|win|winner|l|loss|loser'
 )
@@ -27,7 +27,7 @@ const EDGE = set('above|below|over|under')
 /** "If im right this runs to 7320, long 7304": what he thinks of the trade he is in, no condition (reading/whose.ts). */
 const JUDGED = set(LX.SUPPOSED.judges)
 /** His levels of a day are named with these before the word: "key levels", "my homework", "premarket plan", "levels for today". */
-const NAMES_HEAD = set('key|my|the|main|big|game|premarket|pre|market|trade|trading|morning|days|todays|today|for|on|the|i|had|have|marked|of|day|session|ny|am|pm|open|nq|es|mnq|mes|and|to|watch|week')
+const NAMES_HEAD = set('just|an|a|only|possible|potential|another|new|rough|quick|random|for|key|my|the|main|big|game|premarket|pre|market|trade|trading|morning|days|todays|today|for|on|the|i|had|have|marked|of|day|session|ny|am|pm|open|nq|es|mnq|mes|and|to|watch|week')
 
 const isMark = (tok: Tok | undefined): boolean => tok?.kind === 'punct' && /^[:\-–—]$/.test(tok.raw)
 
@@ -35,6 +35,24 @@ const isMark = (tok: Tok | undefined): boolean => tok?.kind === 'punct' && /^[:\
 export function aheadIn(toks: readonly Tok[], facts: readonly Fact[], known: readonly number[]): boolean[] {
   const out = toks.map(() => false)
   if (!toks.some((tok) => tok.kind === 'word' && (TO_COME.has(tok.w) || HEADS.has(tok.w) || tok.w === 'if' || tok.w === 'next'))) return out
+  /**
+   * "Long 7305 if we get there", "had two ideas, long 7306 if it swept, short 7334 off the breaker": a side with its price, and then what has
+   * to happen first. Not once he says that he got it.
+   */
+  const onlyIf = (t0: number, t1: number): void => {
+    for (let a = t0; a < t1; ) {
+      let b = a
+      while (b < t1 && !/^[,;]$/.test(toks[b]!.raw)) b++
+      const cut = Math.min(b + 1, t1)
+      const at = toks.slice(a, b).findIndex((tok) => tok.kind === 'word' && ['if', 'unless'].includes(tok.w))
+      const own = facts.filter((fact) => fact.tok >= a && fact.tok < a + at)
+      const then = toks[a + at + 1]
+      const later = toks.slice(a, toks.length).findIndex((tok, k) => tok.line !== toks[t0]!.line || (k < 60 && ((tok.w === 'got' && ['it', 'filled', 'in', 'that', 'the'].includes(toks[a + k + 1]?.w ?? '')) || (tok.w === 'took' && ['it', 'that'].includes(toks[a + k + 1]?.w ?? '')) || ['filled', 'triggered'].includes(tok.w))))
+      const got = later >= 0 && toks[a + later]!.line === toks[t0]!.line
+      if (at > 0 && then && !got && !JUDGED.has(then.w === 'i' || then.w === 'im' ? toks[a + at + 2]?.w ?? '' : then.w) && !['only', 'you', 'anything', 'that', 'not', 'im', 'even'].includes(then.w) && own.some((fact) => fact.kind === 'side') && own.some((fact) => fact.kind === 'price' && !known.includes(fact.value)) && !toks.slice(a, a + at).some((tok) => tok.kind === 'word' && DONE.has(tok.w))) out.fill(true, a, cut)
+      a = cut
+    }
+  }
   /** What the sentences after it are still under: a heading's lines, a day to come, or the other half of a condition. */
   let under: 'lines' | 'day' | 'if' | null = null
   let line = -1
@@ -73,8 +91,13 @@ export function aheadIn(toks: readonly Tok[], facts: readonly Fact[], known: rea
       plan = goesOn && inside.some((fact) => fact.kind === 'price' || fact.kind === 'side')
       if (!goesOn) under = null
     }
+    // "Levels 7305 7311 7322": named, and nothing but prices behind it.
+    if (!plan && named && !done && !timed && inside.filter((fact) => fact.kind === 'price').length >= 2 && toks.slice(first, t1).every((tok) => tok.kind !== 'word' || ['and', 'then', 'maybe'].includes(tok.w))) plan = true
     line = toks[t1 - 1]!.line
-    if (!plan) continue
+    if (!plan) {
+      onlyIf(t0, t1)
+      continue
+    }
     // "Tmrw: long 7300 if it sweeps, tp 7311": from there to the end of its line it is that day's, whatever trade has its price.
     if (toCome && marked >= 0 && head.slice(0, marked).some((tok) => TO_COME.has(word(tok)))) {
       let end = t1

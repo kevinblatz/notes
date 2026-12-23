@@ -46,7 +46,7 @@ export interface DayContext {
   instrument: InstrumentKey | null
   /** The contract he usually trades of each family, from the trades he had by that day: whose a price is, when only the price says it. */
   usual?: Partial<Record<'ES' | 'NQ', InstrumentKey>>
-  config: JournalConfig
+  config: Pick<JournalConfig, 'states'>
   /** The app's corrector, when it has loaded: a word it knows is never read as a typo of another. */
   speller?: Speller | null
 }

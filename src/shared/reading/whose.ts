@@ -115,19 +115,31 @@ const SUPPOSED_NOT = LX.SUPPOSED.not.split('|').map((phrase) => phrase.split(' '
 const SUPPOSED_ENDS = set(...LX.SUPPOSED.ends.split('|').filter((word) => !word.includes(' ')))
 /** Nothing here without one of these: most lines are done at a glance. */
 const ANY = new RegExp(
-  `\\?|(?<![\\p{L}])(?:yesterday|yday|last night|day before|other day|he|she|he['’]?s|she['’]?s|he['’]d|him|her|them|his|their|they|model [a-z]|said|says|saying|screamed|screams|we|we['’]re|every|each|all|most|longs|shorts|trades|setups|entries|\\d+ +(?:for|out of) +\\d+|did|does|is|are|has|will|was|am|should|could|would|do|have|had|can|were|if|${[LX.WHOSE.people, LX.WHOSE.places, LX.WHOSE.tools, LX.WHOSE.crowd, 'price|market'].join('|')}|${LX.PRACTICE.words})['’]?s?(?![\\p{L}])`,
+  `\\?|(?<![\\p{L}])(?:yesterday|yday|last night|day before|other day|he|she|he['’]?s|she['’]?s|he['’]d|him|her|them|his|their|they|model [a-z]|said|says|saying|screamed|screams|we|we['’]re|every|each|all|most|longs|shorts|trades|setups|entries|\\d+ +(?:for|out of) +\\d+|did|does|is|are|has|will|was|am|should|could|would|do|dont|don['’]t|never|always|only|no|max|per|unless|until|imagine|picture|suppose|lets|everything|above|below|over|under|waiting|need|then|went|ran|tomorrow|tmrw|tmr|tmw|limits?|scenario|bias|dol|levels?|zones?|ladder|range|alert|signal|callout|=|model|rules?|checklist|criteria|playbook|recipe|strategy|mantra|reminder|lessons?|goals?|routine|have|had|can|were|if|${[LX.WHOSE.people, LX.WHOSE.places, LX.WHOSE.tools, LX.WHOSE.crowd, 'price|market'].join('|')}|${LX.PRACTICE.words})['’]?s?(?![\\p{L}])`,
   'iu'
 )
 
 const DATED = /\d\/\d|(?<!\p{L})(?:mon|tue|tues|wed|weds|thu|thur|thurs|fri|sun|sat|jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)(?:\p{L}*day|\p{L}*ary|ch|il|e|y|ust|\p{L}*ber)?(?!\p{L})/iu
 
 /** Every stretch that is not his trade as he tells it, in text order. */
+const NAMES = set(LX.WHOSE.names)
+const NAMED = new RegExp(`(?<![\\p{L}])(?:${LX.WHOSE.names})(?![\\p{L}])`, 'iu')
+
 export function readWhose(text: string, context: WhoseContext = {}): WhoseSpan[] {
-  const any = ANY.test(text) || (context.day !== undefined && DATED.test(text))
+  const any = ANY.test(text) || NAMED.test(text) || (context.day !== undefined && DATED.test(text))
   if (!any && !context.speller) return []
   const toks = context.toks ?? tokenize(text, context.speller ?? null)
   const n = toks.map((tok) => (tok.kind === 'word' ? slipped(tok.w.replace(/['’]/g, ''), context.speller ?? null) : tok.kind === 'punct' ? tok.raw : '#'))
   if (!any && !ANY.test(n.join(' '))) return []
+  // "Mike got long 7311": a first name that opens its clause, before what someone does or is, is a person as "my buddy" is.
+  n.forEach((word, k) => {
+    if (!NAMES.has(word) || toks[k]!.kind !== 'word' || (k > 0 && toks[k - 1]!.sentence === toks[k]!.sentence && !isBreak(toks[k - 1]!, n[k - 1]!))) return
+    let j = k + 1
+    while (ADVERBS.has(n[j] ?? '')) j++
+    // ... or before a side with its price: "mike short 7331 to 7318, everybody eating".
+    const sided = SIDE.has(n[j] ?? '') && [1, 2, 3].some((step) => toks[j + step]?.kind === 'num' && toks[j + step]!.value >= 1000 && toks[j + step]!.sentence === toks[k]!.sentence)
+    if (VERBS.has(n[j] ?? '') || HIS.has(n[j] ?? '') || sided) n[k] = 'buddy'
+  })
   const who: Array<Who | null> = toks.map(() => null)
   const sentences: Array<[number, number]> = []
   for (let i = 0; i < toks.length; ) {
@@ -139,6 +151,7 @@ export function readWhose(text: string, context: WhoseContext = {}): WhoseSpan[]
   crowds(toks, n, sentences, who)
   followed(toks, n, who)
   asked(toks, n, sentences, who)
+  rules(toks, n, sentences, who)
   tallied(toks, n, sentences, who)
   practice(toks, n, sentences, who)
   otherDay(toks, n, sentences, who, context.day ?? null)
@@ -370,10 +383,25 @@ function others(toks: Tok[], n: string[], sentences: ReadonlyArray<[number, numb
 }
 
 const CROWD = longest(LX.WHOSE.crowd)
+const CROWD_HURT = /^((?:(?:and|but|so|then|all|the|those|these|late|early|more|a lot of|lots of) )*)(?:longs|shorts)(?: (?:just|all|both|are|were|is|got|get|gets|getting|about to|gonna|be))* (?:trapped|squeezed|smoked|wrecked|liquidated|rekt|run over|steamrolled|caught|punished|cooked|destroyed|blown out|flushed|rinsed|nuked|toast|in trouble|in pain) /
+const CROWD_PAID = /^(?:(?:and|but|so|then|all|only|just|today|again|clean|easy|those|the|es|nq|mes|mnq|every|a lot of) )*(?:(?:longs|shorts|everything (?:long|short)|buyers|sellers)(?: (?:just|all|finally|only|both|really|actually|always))* (?:were|are|paid|pay|worked|work|working|printed|print|printing|ran|got paid|had)|(?:the|that|those) (?:[^ ,.;:!?]+ ){0,4}?(?:long|short) (?:[^ ,.;:!?]+ ){0,4}?(?:ran|went|moved|dropped|ripped|flew) (?:like |for |about |over )*#)(?: [^ ,.;:!?]+)* /
 const CROWD_DOES = set(LX.WHOSE.crowdDoes, LX.WHOSE.trades, LX.WHOSE.verbs)
 /** "Smart money sold 7336", "sellers stepped in at 7334, covered into 7325", "price went long from 7308 to 7323": the clause, and those after it that go on with what they did. */
 function crowds(toks: Tok[], n: string[], sentences: ReadonlyArray<[number, number]>, who: Array<Who | null>): void {
   for (const [t0, t1] of sentences) {
+    // "Longs got trapped at 7344", "shorts are getting squeezed": everyone's, not his.
+    const many = CROWD_HURT.exec(`${n.slice(t0, t1).join(' ')} `)
+    if (many) {
+      const from = t0 + (many[1] ? many[1].trim().split(' ').length : 0)
+      let end = from
+      while (end < t1 && !ME.has(n[end]!) && n[end] !== 'my' && (end === from || !['and', 'but', 'so'].includes(n[end]!) || !ME.has(n[end + 1] ?? ''))) end++
+      for (let k = from; k < end; k++) who[k] ??= 'crowd'
+    }
+    // "Shorts were the play today", "longs paid all morning", "the 940 short ran 30": what the day gave, with nothing of him in it.
+    const day = CROWD_PAID.exec(`${n.slice(t0, t1).join(' ')} `)
+    if (day && !n.slice(t0, t1).some((word) => ME.has(word) || ['me', 'my', 'we', 'our'].includes(word))) {
+      for (let k = t0; k < t0 + day[0].trim().split(' ').length; k++) who[k] ??= 'crowd'
+    }
     for (let k = t0; k < t1; k++) {
       if (who[k] !== null || toks[k]!.kind !== 'word') continue
       const market = ['price', 'market', 'es', 'mes', 'nq', 'mnq'].includes(n[k]!)
@@ -524,6 +552,56 @@ function asked(toks: Tok[], n: string[], sentences: ReadonlyArray<[number, numbe
 }
 
 // ---------------------------------------------------------------- counted up
+
+/** He tells what he did, whatever else the sentence says: "only took the short", "long above 7325, out 7331". */
+const DID = set(LX.WHOSE.his, 'got|filled|stopped|out|covered|closed|exited|held|cut|trimmed|made|lost|banked|won|hit|didnt|was|were|had')
+const SIDES = '(?:longs?|shorts?|buys?|sells?|longing|shorting|buying|selling|bullish|bearish)'
+const RULE_HEAD = /^(?:(?:my|the|todays|new|trading|entry|daily|weekly|golden) )*(?:model|rules?|checklist|criteria|recipe|strategy|playbook|mantra|reminders?|lessons?|note to self|goals?|affirmations?|mindset|process|routine|formula)(?: (?:of the (?:day|week)|for (?:today|tmrw|tomorrow|the week)|today|tmrw|#))* :/
+/** What he tells himself to do, or would do: no trade of his, whatever side or price it names. */
+const RULES: readonly RegExp[] = [
+  /^(?:(?:so|ok|now|just|and|but|like) )*(?:imagine|picture|suppose|supposing|pretend|hypothetically|lets say|let s say|say you) /,
+  // "Dont short into support", "never long above vwap", "no longs until we take out 7302", "no trades before 1:30".
+  new RegExp(`^(?:(?:and|but|so|ok|also|remember|please|just|seriously|dude|bro) )*(?:(?:dont|do not|never|always|stop|quit|avoid) (?:(?:ever|just|even|fucking) )*(?:${SIDES}|trade|trading|take|taking|chase|chasing|fade|fading|enter|entering|add|adding|revenge|size|risk|hold|fight|fighting|force|forcing)|no (?:more |new |fucking )?(?:${SIDES}|trades?|trading|entries|positions?|fomo|revenge|chasing)(?= (?:until|till|til|unless|before|after|into|above|below|on|during|in|if|when|past|at)|$)) ?`),
+  // "Take the long only after the sweep, not before", "only short below vwap".
+  new RegExp(`^(?:take|only|trade) (?:.* )?only (?:after|if|when|on|above|below|once|in|with) `), new RegExp(`^only (?:trade|take|${SIDES})(?: .*)? (?:after|if|when|on|above|below|once|in|with) `),
+  // "Risk 1% per trade", "2 losses max then the laptop closes".
+  /(?:^| )(?:per|a|each|every) trade(?: |$)(?=.*)(?<=^(?:risk|max|only|#).*)/, /^(?:max |maximum )?# ?(?:% )?(?:losses|losers|loss|loser|trades|trade|wins|winners|setups|stops|attempts)(?: (?:a|per) (?:day|session|week))? (?:max|and im done|and done|and stop|then (?:im |i )?(?:done|out|stop|walk|the|close|shut))/, /^max # /,
+  // "Long above 7325 targeting 7344".
+  new RegExp(`^(?:(?:and|but|so|ok|then|now|im|still|only|leaning|looking) )*${SIDES} (?:only )?(?:above|over|under|below|if|once|when) (?:a |the |we |it |price )*(?:#|retest|reclaim|break|sweep|close|hold|vwap|open)`),
+  // "Waiting on cpi then short 7340".
+  new RegExp(`^(?:(?:just|still|now|im|and|so|ok) )*(?:waiting|wait|need|needs|watching|looking)(?: (?:on|for|a|the))*(?: [^ ]+){1,8}? (?:then|before i|to) (?:i |we |ill |maybe |go )*${SIDES}(?: |$)`)
+]
+/** What may come, in words that may name him: "if 7304 holds: entry 7304.5, stop 7299", "tmrw short from 7344", "limits in at 7304 and 7341". */
+const TO_COME: readonly RegExp[] = [
+  /^(?:(?:and|but|so|ok|then|now|only|a|b|c) (?:: )?)*if (?!(?:i|im|ive|id|only) )/,
+  new RegExp(`^(?:(?:for|plan for|on|and|so|ok) )*(?:tomorrow|tmrw|tmr|tmw|tom|2morrow|next week)(?: (?:am|morning|ny|london|open|plan|session))* ?(?::|,|-|${SIDES}|#) `),
+  new RegExp(`^(?:(?:my|got|have|the|two|both|putting|setting|leaving|a|resting|buy|sell|orders?) )*limits? (?:(?:orders?|in|at|set|resting|placed|sitting|out|ready|for|is|are|on|long|short|buy|sell) )+(?:the )?#`),
+  /^(?:scenario|plan|option|case|path|idea|game plan|playbook)(?: (?:#|[a-d]|one|two))? :/, /^[a-d] : /,
+]
+/** Told of the day, never of a trade: "bias: long. dol: 7340", "key levels 7298 / 7316", "1r = 4 pts". */
+const OF_THE_MAP: readonly RegExp[] = [
+  /^(?:(?:my|htf|daily|weekly|overall|todays|the|current|4h|1h) )*(?:bias|lean|dol|draw(?: on liquidity)?|invalidation|invalid|levels?|key levels?|zones?|pois?|areas?|range|ladder|map|targets? for today|watch ?list) (?::|=|is|are|below|above|#|under|over|long|short|bullish|bearish) ?/,
+  /^(?:# (?:(?:\/|,|and|-|to) )*){2,}(?:(?:thats|are|is|=|:|for|my|the|todays|key|main|only|-) )+(?:.* )?(?:levels?|ladder|map|zones?|range|grid|lines|list|areas?)(?: |$)/,
+  /^(?:(?:down|up|max|at) )?# ?(?:r|rr|pts?|points?|ticks?|bucks|dollars)? = /,
+]
+/** "Alert long mes 7304 sl 7299 tp 7316", "from the room: short 7341, stop 7345": pasted, or read out. */
+const PASTED = new RegExp(`^(?:(?:new|the|another|from|via) )*(?:alert|signal|callout|trade alert|bot|indicator|algo|${LX.WHOSE.places})(?: (?:alert|signal|call|callout|says?|said|bot|id|#))* ?:? (?:.* )?(?:${SIDES}|#)`)
+
+/** What he would do, his rules and his map of the day: words that name sides and prices, and none of them a trade he took. */
+function rules(toks: Tok[], n: string[], sentences: ReadonlyArray<[number, number]>, who: Array<Who | null>): void {
+  let headed = -1
+  const takes = n.some((word) => DID.has(word))
+  for (const [t0, t1] of sentences) {
+    const line = `${n.slice(t0, t1).join(' ')} `
+    const told = n.slice(t0, t1).some((word) => DID.has(word))
+    if (RULE_HEAD.test(line)) headed = toks[t0]!.line
+    const itself = n.slice(t0, t1).some((word) => ME.has(word) && word !== 'im')
+    const sized = /(?:stop|sl) (?:at )?# .*#|# (?:cons?|contracts?|mes|mnq) /.test(line)
+    const goes = !told && (headed === toks[t0]!.line || (!itself && !sized && RULES.some((rule) => rule.test(line))) || TO_COME.some((rule) => rule.test(line)) || (!takes && !itself && OF_THE_MAP.some((rule) => rule.test(line))))
+    const pasted = !told && !itself && PASTED.test(line)
+    if (goes || pasted) for (let k = t0; k < t1; k++) who[k] ??= pasted ? 'tool' : 'supposed'
+  }
+}
 
 const PERIOD = LX.PERIOD.split('|').map((phrase) => phrase.split(' '))
 const EVERY = set('every|each|all|most|both|none|half')
@@ -683,7 +761,7 @@ function practice(toks: Tok[], n: string[], sentences: ReadonlyArray<[number, nu
     const named = practiceAt(n, t0, t1)
     /** "Like in my backtest", "same setup as the replay last night", "the backtest says 10am", "backtested this 50 times and it paid". */
     const beside = (k: number): boolean =>
-      k >= 0 && ([1, 2, 3].some((back) => k - back >= t0 && BESIDE.has(n[k - back]!) && !toks.slice(k - back, k).some((tok) => tok.kind === 'num')) || [1, 2, 3, 4].some((step) => k + step < t1 && PRACTICE_SAYS.has(n[k + step]!) && !toks.slice(k, k + step).some((tok, j) => tok.kind === 'num' && n[k + j + 1] !== 'times')))
+      k >= 0 && ([1, 2, 3].some((back) => k - back >= t0 && BESIDE.has(n[k - back]!) && !toks.slice(k - back, k).some((tok) => tok.kind === 'num')) || [1, 2, 3, 4].some((step) => k + step < t1 && PRACTICE_SAYS.has(n[k + step]!) && (n[k + step] !== 'times' || /^back/.test(n[k]!)) && !toks.slice(k, k + step).some((tok, j) => tok.kind === 'num' && n[k + j + 1] !== 'times')))
     const isTrade = (from: number, to: number): boolean => Array.from({ length: Math.max(0, to - from) }, (_, step) => from + step).some((k) => SIDE.has(n[k]!) || (toks[k]!.kind === 'num' && toks[k]!.value >= 1000))
     // "Like in the replay yesterday, pdl swept and ripped": what he saw there. With a trade of his in it, that is his.
     const at = letGo(named) || (beside(named) && isTrade(t0, t1)) ? -1 : named

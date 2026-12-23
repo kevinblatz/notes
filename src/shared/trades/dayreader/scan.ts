@@ -9,7 +9,7 @@ import { plainMinus } from '../minus'
 import * as LX from '../reader/lexicon'
 import type { Direction, Hundredths } from '../types'
 import { movesIn } from './moves'
-import { levelList, settle, thereIn } from './ways'
+import { levelList, setAndHit, settle, thereIn } from './ways'
 import { isContractNoun, loosely, set } from './words'
 
 export interface Tok {
@@ -102,7 +102,7 @@ export interface Clause {
   mood: boolean
 }
 
-const TOKEN = /(\d{1,2}):(\d{2})(?::\d{2})?(?:\s?(am|pm)\b)?|([#$+\-−])?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)((?:am|pm|st|nd|rd|th|ish|secs?|mins?|hrs?|ticks?|pts?|rr|mes|mnq|es|nq|[smhkxrdw])\b|%)?|\p{L}[\p{L}'’]*|\S/giu
+const TOKEN = /(\d{1,2}):(\d{2})(?::\d{2})?(?:\s?(am|pm)\b)?|([#$+\-−])?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|(?<![\p{L}\d.])\.\d+)((?:am|pm|st|nd|rd|th|ish|secs?|mins?|hrs?|ticks?|pts?|rr|mes|mnq|es|nq|[smhkxrdw])\b|%)?|\p{L}[\p{L}'’]*|\S/giu
 
 const PART_OF_A_POINT = new RegExp(LX.PART_OF_A_POINT, 'iy')
 /** What is said of a point right after a price that ends at `at`: how much, and how long the words are. */
@@ -301,7 +301,9 @@ function wordBefore(toks: Tok[], i: number, skip: Set<string>): Tok | null {
   return null
 }
 
-const STRUCTURES = set('fvg|ifvg|fvgs|ob|obs|block|breaker|imbalance|void|poc|eqh|eql|bos|mss|choch|fib|ote|ce')
+const STRUCTURES = set('fvg|ifvg|fvgs|ob|obs|block|breaker|imbalance|void|poc|eqh|eql|bos|mss|choch|fib|ote|ce|resistance|support|supply|demand|draw|pivot|magnet|settlement')
+/** Words of a trade of his in the clause of two joined prices: they are its way in and out. */
+const OF_A_TRADE = set('bought|sold|entered|entry|filled|got|took|in|out|stopped|covered|closed|exit|exited|win|won|winner|loss|lost|loser|scratch|scalp|scalped|trade|green|red|made|banked|tp|runner|rode|caught')
 const GOT_IN = set('short|shorted|shorting|long|longed|longing|bought|sold|entered|entry|enter|filled|in|got|took')
 /** He gets in at it: a side or an entry stands before `i` in its clause. */
 function gotIn(toks: Tok[], i: number): boolean {
@@ -316,7 +318,50 @@ function betweenEdges(toks: Tok[], i: number): boolean {
   return [1, 2, 3].some((back) => toks[first - back]?.sentence === toks[i]!.sentence && ['between', 'within', 'range', 'inside'].includes(toks[first - back]!.w))
 }
 
+/** Where the market is, opened or closed: "es at 7331 right now", "we got 7336", "closed up at 7351". */
+const MARKET_AT = /(?:^| )(?:(?:es|nq|price|market|we|it|futures|globex|spoos)(?: (?:is|was|were|are|still|now|just|currently|back|up|down|right|sitting|sits|sat|hovering|trading|trades|opened|opens|open|closed|close|settled|stuck|chopping|pinned|near|around|about|got|hit|tagged|only|to|at))+|(?:opened|settled)(?: [a-z]+){0,2}|closed (?:up|down|green|red|back|the day|the session)(?: [a-z]+){0,2})$/
+/** Said of the price itself: "7345 is the draw", "7331 was the low", "7331 right now". */
+const IT_IS = /^(?:(?:is|was|still|as|being)(?: [a-z0-9]+){0,3} (?:draw|high|low|highs|lows|hod|lod|resistance|support|magnet|level|line|top|bottom|open|close|vwap|pdh|pdl|onh|onl|pivot|poc|liquidity|gap|fvg|ob)|right now|rn|currently)(?: |$)/
+/** The market's price, with nothing of a trade of his in its clause. */
+function marketsPrice(toks: Tok[], i: number): boolean {
+  const { sentence } = toks[i]!
+  const edge = (k: number): boolean => toks[k]?.sentence !== sentence || (toks[k]!.kind === 'punct' && /^[,;:]$/.test(toks[k]!.raw))
+  let from = i
+  while (!edge(from - 1)) from--
+  let to = i
+  while (!edge(to + 1)) to++
+  for (let k = from; k <= to; k++) if (toks[k]!.kind === 'word' && ((OF_A_TRADE.has(toks[k]!.w) && toks[k]!.w !== 'got' && !['closed', 'green', 'red'].includes(toks[k]!.w)) || Object.hasOwn(STRONG_SIDE, toks[k]!.w) || toks[k]!.w === 'i')) return false
+  const said = (a: number, b: number): string => toks.slice(a, b).filter((tok) => tok.kind !== 'punct').map((tok) => (tok.kind === 'word' ? tok.w : tok.raw)).join(' ')
+  return MARKET_AT.test(said(from, i)) || IT_IS.test(said(i + 1, to + 1))
+}
+/** What two prices are the edges of when no way in stands before them: "4h gap holding 7331-7336", "gap from 7331 to 7336 still open", "7331-7336 is the box". */
+const ZONES = set('gap|gaps|fvg|ifvg|fvgs|bisi|sibi|imbalance|inefficiency|void|ob|obs|block|breaker|bpr|zone|area|range|box|chop|consolidation|consolidating|support|resistance|supply|demand|value|wick|pocket|nwog|ndog|pool|cluster|shelf|holding|rejecting|respecting')
+/** One of the two edges of such a zone. Not a pair a trade of his is told by: a side, a fill, a result in its clause. */
+function zoneEdges(toks: Tok[], i: number): boolean {
+  const joins = (tok: Tok | undefined): boolean => !!tok && (/^[-–—/]$/.test(tok.raw) || (tok.kind === 'word' && ['and', 'to', 'thru', 'through'].includes(tok.w)))
+  const first = joins(toks[i - 1]) && toks[i - 2]?.kind === 'num' ? i - 2 : i
+  if (first === i && !(joins(toks[i + 1]) && toks[i + 2]?.kind === 'num' && toks[i + 2]!.value >= 1000)) return false
+  const { sentence } = toks[i]!
+  const ends = (k: number): boolean => toks[k]?.sentence !== sentence || (toks[k]!.kind === 'punct' && /^[,;:]$/.test(toks[k]!.raw))
+  let named = false
+  for (let k = first - 1; !ends(k); k--) {
+    if (toks[k]!.kind === 'word' && (OF_A_TRADE.has(toks[k]!.w) || toks[k]!.w in STRONG_SIDE)) return false
+    named ||= ZONES.has(toks[k]!.w)
+  }
+  for (let k = first + 3; !ends(k); k++) {
+    if (toks[k]!.kind === 'word' && (OF_A_TRADE.has(toks[k]!.w) || toks[k]!.w in STRONG_SIDE)) return false
+    named ||= ZONES.has(toks[k]!.w)
+  }
+  return named
+}
 /** A price said as a level and not as a fill: "stop at 6800", "target 6816", "above 6805", "9am highs at 6812", "ran to 6810". */
+/** A price with the next one right behind it: "7318 down to 7311", "7318 > 7311", "7318 out 7311". */
+function startsPair(toks: Tok[], i: number): boolean {
+  let j = i + 1
+  while (toks[j]?.sentence === toks[i]!.sentence && j <= i + 3 && (JOINS.test(toks[j]!.raw) || (toks[j]!.kind === 'word' && ['up', 'down', 'out', 'to', 'at', 'stopped', 'covered', 'sold', 'bought', 'back'].includes(toks[j]!.w)))) j++
+  return j > i + 1 && toks[j]?.sentence === toks[i]!.sentence && toks[j]!.kind === 'num' && toks[j]!.value >= 1000
+}
+
 function isLevel(toks: Tok[], i: number): boolean {
   const direct = toks[i - 1]
   if (direct && direct.kind === 'word' && direct.sentence === toks[i]!.sentence) {
@@ -324,13 +369,18 @@ function isLevel(toks: Tok[], i: number): boolean {
     if (LEVEL_PREPS.has(direct.w) || direct.w === 'no') return true
     if (direct.w === 'to' || direct.w === 'for') {
       const before = toks[i - 2]
-      if (before && before.kind === 'word' && (direct.w === 'to' ? MOVE_TO_PREV.has(before.w) : before.w === 'looking' || before.w === 'aiming' || before.w === 'waiting')) return true
+      // ("7318 down to 7311": a pair, from where he got in to where he got out.)
+      if (before && before.kind === 'word' && !(direct.w === 'to' && ['up', 'down'].includes(before.w) && toks[i - 3]?.kind === 'num' && toks[i - 3]!.value >= 1000) && (direct.w === 'to' ? MOVE_TO_PREV.has(before.w) : before.w === 'looking' || before.w === 'aiming' || before.w === 'waiting')) return true
     }
   }
+  // "Tp 7311.75 hit": a price he had set, and where he got out.
+  if (setAndHit(toks, i)) return false
   // "Between 6951 and 6957", "9 trades within 6902-6909": the edges of a range.
-  if (betweenEdges(toks, i)) return true
+  if (betweenEdges(toks, i) || zoneEdges(toks, i) || marketsPrice(toks, i)) return true
   const cue = wordBefore(toks, i, SKIP_TO_PRICE)
   if (!cue || cue.kind !== 'word') return false
+  // "A short off the pdh, 7318 down to 7311": a pair behind a comma is his way in and out.
+  if (toks.slice(cue.i + 1, i).some((tok) => tok.raw === ',') && startsPair(toks, i)) return false
   if (LEVEL_NOUNS.has(cue.w) || PASSED_THROUGH.has(cue.w)) return true
   // "The fvg at 6981.25 held": where it was, unless he got in there ("shorted the fvg at 6981").
   if (STRUCTURES.has(cue.w) && !gotIn(toks, cue.i)) return true
@@ -340,7 +390,8 @@ function isLevel(toks: Tok[], i: number): boolean {
   if (!LEVEL_CUES.has(cue.w)) return false
   // "bought at sl 6805", "hit my stop at 6801": the stop is where he got out.
   const verb = wordBefore(toks, cue.i, SKIP_TO_PRICE)
-  return !(verb && verb.kind === 'word' && FILL_VERBS.has(verb.w))
+  // ... in one breath: "sl 7336 hit, tp 7320" says nothing of the target.
+  return !(verb && verb.kind === 'word' && FILL_VERBS.has(verb.w) && !toks.slice(verb.i + 1, cue.i).some((tok) => tok.kind === 'punct' && /^[,;:.]$/.test(tok.raw)))
 }
 
 /** Words after which a trade is only thought of: "wanted to short 6890 but didnt", "should have held to 6920", "almost got stopped at 6901". */
@@ -465,6 +516,16 @@ function taking(toks: Tok[], k: number): boolean {
   const word = wordIn(toks, k, k)
   if (TAKEN_WORDS.has(word)) return !tookNoTrade(toks, k) && hisTaking(toks, k)
   return word === 'got' && ['in', 'filled'].includes(wordIn(toks, k + 1, k)) && hisTaking(toks, k, 2)
+}
+/** What he does to get into a trade or out of one, whatever stands beside it. "Went", "closed" and "stopped" need a trade beside them. */
+const TAKES_ONE = set('took|taken|entered|reentered|bought|sold|shorted|longed|covered|exited|filled|scalped|chased|scaled|trimmed|flattened|traded|revenged')
+export function takesOne(toks: Tok[], k: number): boolean {
+  const word = wordIn(toks, k, k)
+  if (TAKES_ONE.has(word)) return !tookNoTrade(toks, k) && hisTaking(toks, k) && !['didnt', 'never', 'not', 'havent', 'if', 'wont', 'dont', "didn't", "haven't", "won't", "don't"].includes(wordIn(toks, k - 1, k))
+  if (word === 'got') return ['in', 'filled', 'out', 'stopped', 'long', 'short'].includes(wordIn(toks, k + 1, k)) && hisTaking(toks, k, 2)
+  if (word === 'in') return wordIn(toks, k + 1, k) === 'and' && wordIn(toks, k + 2, k) === 'out'
+  // "2 mnq, stopped", "stopped out at 7322"; not "stopped trading at 11", "it stopped 2 ticks short".
+  return word === 'stopped' && ['', 'out', 'me'].includes(wordIn(toks, k + 1, k)) && hisTaking(toks, k)
 }
 /** A trade's end or its result is told at `k`: "out 6913", "hit 6913", "hit tp", "tp hit", "for a loss", "+10", "+2r" (LX.TOLD_OUT). */
 function toldOut(toks: Tok[], k: number): boolean {
@@ -900,7 +961,7 @@ export function allFacts(toks: Tok[], level: Level): Fact[] {
     const next = toks[i + 1]
     const prev = toks[i - 1]
     const nextIsNoun = !!next && next.kind === 'word' && TRADE_NOUNS.has(next.w) && next.sentence === tok.sentence
-    if (/^(st|nd|rd|th)$/.test(tok.suffix) && nextIsNoun) facts.push({ kind: 'ordinal', tok: i, value: tok.value })
+    if (/^(st|nd|rd|th)$/.test(tok.suffix) && (nextIsNoun || inSeries(toks, i, tok.value))) facts.push({ kind: 'ordinal', tok: i, value: tok.value })
     else if (tok.mark === '#' && !tok.suffix) facts.push({ kind: 'ordinal', tok: i, value: tok.value })
     else if (!tok.suffix && !tok.mark && prev && prev.kind === 'word' && (prev.w === 'trade' || prev.w === 'scalp') && prev.sentence === tok.sentence && !(next && next.kind === 'word' && UNIT_NEXT.has(next.w))) facts.push({ kind: 'ordinal', tok: prev.i, value: tok.value })
     // "t2 short 2 at ...", "T3:" at the head of a sentence or a line.
@@ -911,6 +972,21 @@ export function allFacts(toks: Tok[], level: Level): Fact[] {
     }
   })
   return facts.sort((a, b) => a.tok - b.tok)
+}
+
+const SERIES_NEXT = set('was|is|were|i|same|again|another|got|went|took|ended|just|also|long|short|longed|shorted|bought|sold|in|out|stopped|won|lost|worked')
+/** How a word or a number names a place: "second", "2nd". */
+const placeOf = (tok: Tok): number | null => (tok.kind === 'word' ? ORDINAL_WORDS[tok.w] ?? null : tok.kind === 'num' && tok.whole && /^(?:st|nd|rd|th)$/.test(tok.suffix) ? tok.value : null)
+/** "1st a short from the sweep. 2nd the same, higher. third i left alone": counted through, each at the head of its words. */
+function inSeries(toks: Tok[], i: number, value: number): boolean {
+  const heads = (k: number): boolean => {
+    const tok = toks[k]!
+    const lead = toks[k - 1]
+    const next = toks[k + 1]
+    const opens = tok.sentenceFirst || tok.lineFirst || lead?.kind === 'punct' || (!!lead && ['the', 'my', 'and', 'then'].includes(lead.w) && (lead.sentenceFirst || lead.lineFirst || toks[k - 2]?.kind === 'punct'))
+    return opens && !!next && next.sentence === tok.sentence && (next.kind === 'punct' ? /^[:,\-–]$/.test(next.raw) : next.kind === 'num' ? next.value >= 1000 : next.kind === 'word' && SERIES_NEXT.has(next.w))
+  }
+  return heads(i) && toks.some((tok, k) => k !== i && placeOf(tok) === (value === 1 ? 2 : value - 1) && (value === 1 ? k > i : k < i) && (heads(k) || TRADE_NOUNS.has(toks[k + 1]?.w ?? '')))
 }
 
 const OF_THE_LEVEL = set('tap|touch|test|sweep|push|attempt|try|visit|rejection|wick|leg')
@@ -937,6 +1013,7 @@ function ordinalAt(toks: Tok[], i: number): number | null {
     if (ends && prev && prev.kind === 'word' && prev.w === 'the' && prev.sentence === tok.sentence && lead?.kind === 'word' && ['on', 'after', 'before', 'took', 'loved', 'hated'].includes(lead.w)) return value
     // "Second, i waited": only at the head of a sentence, before "was", "i" or a mark.
     const opens = tok.sentenceFirst || tok.lineFirst || (!!prev && prev.kind === 'word' && (prev.w === 'the' || prev.w === 'my' || prev.w === 'that') && (prev.sentenceFirst || prev.lineFirst))
+    if (inSeries(toks, i, value)) return value
     if (opens && (nextWord === 'was' || nextWord === 'is' || nextWord === 'i' || (next && next.kind === 'punct' && /^[:,\-–]$/.test(next.raw)))) return value
     return null
   }
@@ -965,6 +1042,26 @@ const ON_THAT_NEXT = set('i|my|note|same')
 function lastTold(toks: Tok[], i: number): boolean {
   for (let k = i - 1; k >= 0 && toks[k]!.sentence === toks[i]!.sentence; k--) if (toks[k]!.kind !== 'punct' && !CONNECTIVES.has(toks[k]!.w) && !['the', 'that', 'my'].includes(toks[k]!.w)) return false
   return toks.some((tok) => tok.sentence === toks[i]!.sentence && tok.i > i && (Object.hasOwn(STRONG_SIDE, tok.w) || (tok.kind === 'num' && tok.value >= 1000 && !STRUCTURES.has(toks[tok.i - (/^(?:at|@)$/.test(toks[tok.i - 1]!.raw.toLowerCase()) ? 2 : 1)]?.w ?? ''))))
+}
+
+const SAME_NEXT = set('idea|thing|trade|setup|spot|play|level|side|entry|one')
+const NAMES_ONE = set('a|an|the|another|one|my|that|this')
+/** After "and" or "then": a word for one, up to three words on it, its side, and right behind it where or when it was. */
+function andAnother(toks: Tok[], i: number): boolean {
+  const tok = toks[i]!
+  const same = (k: number): boolean => toks[k]?.sentence === tok.sentence
+  let j = i + 1
+  while (same(j) && toks[j]!.kind === 'word' && ['then', 'also', 'i', 'and', 'had', 'took', 'got', 'did', 'was'].includes(toks[j]!.w)) j++
+  if (!same(j) || toks[j]!.kind !== 'word' || !NAMES_ONE.has(toks[j]!.w)) return false
+  let timed = false
+  for (let k = j + 1; k <= j + 6 && same(k); k++) {
+    const one = toks[k]!
+    if (one.kind === 'time' || (one.kind === 'num' && one.whole && one.value >= 700 && one.value <= 1600 && !one.mark)) timed = true
+    else if (one.kind === 'punct' ? one.raw !== ',' : one.kind !== 'word') return false
+    else if (/^(?:long|short)$/.test(one.w)) return timed || [1, 2, 3].some((step) => same(k + step) && toks[k + step]!.kind === 'num' && toks[k + step]!.value >= 1000 && toks.slice(k + 1, k + step).every((between) => between.kind === 'word' && TO_PRICE.has(between.w)))
+    else if (one.kind === 'word' && (MARKET.test(one.w) || CONNECTIVES.has(one.w))) return false
+  }
+  return false
 }
 
 /** Words of a new start beginning at token `i`: how strong, or null. */
@@ -996,6 +1093,11 @@ function cueAt(toks: Tok[], i: number): Cue {
   if ((tok.w === 'next' || tok.w === 'last' || tok.w === 'final') && NEXT_NOUNS.has(next) && (tok.w !== 'last' || (next === 'trade' && (word(-1) !== 'that' || lastTold(toks, i))))) return 'strong'
   // "Next long, out for a win": told, and not the one he will take next.
   if (tok.w === 'next' && STRONG_SIDE[next] && (tok.sentenceFirst || tok.lineFirst)) return 'strong'
+  // "Short 7334 for 2 and a dumb short 7331", "... and at last a good one, 10:10 long from 7317": named like one more.
+  if ((tok.w === 'and' || tok.w === 'then' || tok.w === 'plus') && andAnother(toks, i)) return 'weak'
+  // "Same again 7341 to 7336", "same thing again, higher": as the one before it.
+  if (tok.w === 'same' && (next === 'again' || (SAME_NEXT.has(next) && word(2) === 'again')) && !['the', 'at', 'of', 'on'].includes(word(-1)) && toks.slice(i + 1, i + 9).some((other) => other.sentence === tok.sentence && (other.kind === 'time' || other.kind === 'num'))) return 'strong'
+  if (tok.w === 'one' && next === 'more' && (numberAt(2) || (['at', '@', 'from', 'on', 'in'].includes(word(2)) && numberAt(3)))) return 'strong'
   if (tok.w === 'then') {
     const before = word(-1)
     // "sweep then mss", "then it dumped": the market's order of things, not his.
@@ -1093,6 +1195,19 @@ export function clausesOf(text: string, toks: Tok[], facts: Fact[], edges: Reado
     }
     named = i
   })
+  // "6951 6944 / 6938 6941", "7336 7331 short | 7320 7326 long": a mark between pairs.
+  toks.forEach((tok, i) => {
+    if (tok.kind !== 'punct' || !/^[/|]$/.test(tok.raw) || toks[i + 1]?.sentence !== tok.sentence || cut.has(i + 1)) return
+    const pairs = [[-1, i - 1], [1, i + 1]].map(([step, from]) => {
+      let seen = 0
+      for (let k = from!; k >= 0 && k < toks.length && toks[k]!.sentence === tok.sentence && !(toks[k]!.kind === 'punct' && /^[/|;]$/.test(toks[k]!.raw)); k += step!) {
+        const fact = factAt.get(k)
+        if (fact?.kind === 'price' && !fact.level) seen++
+      }
+      return seen
+    })
+    if (pairs[0] === 2 && pairs[1] === 2) cut.set(i + 1, null)
+  })
   // A stretch with three prices and no cut: the third opens a new trade where an entry word leads up to it.
   const points = [...cut.keys()].sort((a, b) => a - b)
   points.forEach((start, index) => {
@@ -1115,6 +1230,9 @@ export function clausesOf(text: string, toks: Tok[], facts: Fact[], edges: Reado
         // No word says so: the cut goes after the second price and the time said with it.
         at = from
         while (at < prices[k]!.tok && (toks[at]!.kind === 'time' || factAt.get(at)?.kind === 'time' || toks[at]!.kind === 'punct' || toks[at]!.w === 'am' || toks[at]!.w === 'pm')) at++
+        // "7302 to 7307 for the win and 7316 to 7319 for the loss": what stands before the "and" is of the first.
+        const joins = [1, 2].map((back) => prices[k]!.tok - back).find((j) => j > at && toks[j]!.kind === 'word' && ['and', 'then', 'plus'].includes(toks[j]!.w))
+        if (joins !== undefined && k + 1 < prices.length) at = joins
       } else {
         while (at > from && toks[at - 1]!.kind === 'word' && CONNECTIVES.has(toks[at - 1]!.w)) at--
         // "... out 6405 9:53 9:55 long 6405": of two times side by side the second leads the new trade.
@@ -1203,6 +1321,8 @@ function opensAt(toks: Tok[], t0: number, t1: number, facts: readonly Fact[]): H
 }
 
 const JOINS = /^(?:>|→|-|–|—|\/)$/
+/** "7341 bought back 7337", "7316 long out at 7319": the way out, right after where he got in. */
+const JOINED_BY = set('bought|covered|sold|closed|exited|out|stopped')
 /** `[1)] [time] side price (> to - out) price [result]`, with at least two of a time, a side, two prices and a signed result; or two prices joined, told by themselves. */
 function rowIn(toks: Tok[], t0: number, t1: number, facts: readonly Fact[]): boolean {
   const prices = facts.filter((fact): fact is Extract<Fact, { kind: 'price' }> => fact.kind === 'price' && !fact.level)
@@ -1213,7 +1333,7 @@ function rowIn(toks: Tok[], t0: number, t1: number, facts: readonly Fact[]): boo
   const second = prices[1]
   const between = second ? toks.slice(first.tok + 1, second.tok) : []
   // "7001.25 to 7009", "6951.25 > 6944", "6930 6921.75".
-  const joined = !!second && between.every((tok) => (tok.kind === 'punct' && JOINS.test(tok.raw)) || (tok.kind === 'word' && ['to', 'out', 'x'].includes(tok.w))) && between.length <= 2
+  const joined = !!second && ((between.length <= 2 && between.every((tok) => (tok.kind === 'punct' && JOINS.test(tok.raw)) || (tok.kind === 'word' && ['to', 'out', 'x'].includes(tok.w)))) || (between.length <= 4 && between.some((tok) => JOINED_BY.has(tok.w)) && between.every((tok) => JOINED_BY.has(tok.w) || (tok.kind === 'word' && ['at', '@', 'it', 'back', 'up', 'down', 'to', 'and', 'at'].includes(tok.w)))))
   const lead = toks.slice(t0, first.tok).filter((tok) => tok.kind === 'word' && !TO_PRICE.has(tok.w) && !Object.hasOwn(STRONG_SIDE, tok.w) && !CONNECTIVES.has(tok.w) && tok.w !== 's' && tok.w !== 'l').length
   const side = facts.some((fact) => fact.kind === 'side' && fact.strong && fact.tok < first.tok)
   const time = facts.some((fact) => fact.kind === 'time' && fact.tok < first.tok)

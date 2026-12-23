@@ -85,6 +85,9 @@ const COUNTED = set('trade|trades|longs|shorts|wins|winners|losses|losers|setups
 const BETWEEN_NO = set('to|at|sorry|wait|uh|um')
 const ANY = new Set(['not', 'no', 'actually', ...OPENERS.map((phrase) => phrase[0]!), ...NOT_TODAY.map((phrase) => phrase[0]!)])
 
+/** After a side: where the trade stood among the others, not what it was. */
+const ORDER = /^(?:one |trade )?(?:was |came |is |went |were )(?:actually |really |the )?(?:first|second|third|last|before|after|earlier|later|1st|2nd|3rd)\b/
+
 interface Value {
   kind: FixKind | 'points'
   value: number | string
@@ -266,6 +269,13 @@ export function readCorrections(text: string, context: { speller?: Speller | nul
       if (notCount > 0 && sameLine(k, notCount + 1)) {
         dieFix(k, notCount + 1)
         k = notCount + 1
+        continue
+      }
+      // "Wait no the long was first": which came before which, no value.
+      const aside = [opens, opens + 1, opens + 2].find((at) => Object.hasOwn(SIDES, n[at] ?? '') || ['one', 'trade'].includes(n[at] ?? ''))
+      if (aside !== undefined && sameLine(k, aside) && ORDER.test(n.slice(aside + 1, aside + 6).join(' '))) {
+        dieFix(k, aside)
+        k = aside
         continue
       }
       // The new value, past the words that lead to it.
