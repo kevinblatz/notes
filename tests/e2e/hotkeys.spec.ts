@@ -690,9 +690,10 @@ test('risk calculator: contracts from a dollar risk and a stop, in points, ticks
   }
 
   await page.keyboard.press('Enter')
+  // Before the clipboard is read: that can take longer than the message stays up.
+  await expect(page.locator('.toast').filter({ hasText: '14 contracts copied' })).toBeVisible()
   await expect(panel).toBeHidden()
   expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe('14')
-  await expect(page.locator('.toast').filter({ hasText: '14 contracts copied' })).toBeVisible()
   expect(await handBack(app)).toBe('none')
 
   // Remembered: the instrument, the dollar risk and the unit; the stop starts empty.
@@ -762,9 +763,10 @@ test('risk calculator: Tab stays in the panel, edge amounts, and Settings never 
   await stopField.fill('0.25')
   await expect(contracts).toHaveText('4,000,000 contracts')
   await stopField.press('Enter')
+  // Before the clipboard is read: that can take longer than the message stays up.
+  await expect(page.locator('.toast').filter({ hasText: '4,000,000 contracts copied' })).toBeVisible()
   await expect(panel).toBeHidden()
   expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe('4000000')
-  await expect(page.locator('.toast').filter({ hasText: '4,000,000 contracts copied' })).toBeVisible()
   await expect(editorBody(page)).toBeFocused()
   await page.keyboard.press('Control+Enter')
   await expect(focusView(page)).toBeHidden()
