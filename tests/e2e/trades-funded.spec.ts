@@ -486,11 +486,11 @@ for (const also of ['nothing', 'parts', 'copies'] as const) {
     }
     // 16, not 32: under the minimum of 30, so no rate.
     const rate = await ask('What is my win rate?')
-    await expect(rate).toContainText('12 W 4 L')
-    await expect(rate).not.toContainText('24 W')
+    await expect(rate).toContainText(also === 'nothing' ? '12 of 16 won, +$840.' : '12 of 16 won, +$840 in Eval.')
+    await expect(rate).not.toContainText('32')
     await expect(rate).not.toContainText('%')
     // The dollars are the calendar showing's, named only when there is another.
-    await expect(await ask('How much did I make this month?')).toContainText(also === 'nothing' ? /^This month · 16 trades · 12 W 4 L · \+\$840 net\./ : /^This month · 16 trades · 12 W 4 L · \+\$840 net in Eval\./)
+    await expect(await ask('How much did I make this month?')).toContainText(also === 'nothing' ? /^This month: \+\$840, 12 of 16 won\./ : /^This month: \+\$840 in Eval, 12 of 16 won\./)
 
     // Its pages with dollars follow the calendar showing and say which. (What if learns from the first 70% of the days.)
     const lab = page.getByTestId('q-lab')
