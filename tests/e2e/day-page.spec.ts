@@ -138,7 +138,12 @@ test('half past eight comes while the page is open: an empty plan line goes, one
 
 test('"Nothing on this day yet." is there only when that is so', async () => {
   const { page } = await start(
-    [traded('2026-12-08', 9 * 60 + 41, 5000), dayRecord('2026-12-04', { rawText: 'sat this one out' }), dayRecord('2026-12-03', { dayNotes: { morning: 'only the first setup', writeUps: [] } })],
+    [
+      traded('2026-12-08', 9 * 60 + 41, 5000),
+      dayRecord('2026-12-04', { rawText: 'sat this one out' }),
+      dayRecord('2026-12-03', { dayNotes: { morning: 'only the first setup', writeUps: [] } }),
+      { ...traded('2026-12-01', 9 * 60 + 41, 5000), book: 'funded' }
+    ],
     at(15, 10)
   )
   const empty = dayPage(page).getByTestId('day-empty')
@@ -148,4 +153,15 @@ test('"Nothing on this day yet." is there only when that is so', async () => {
     await page.keyboard.press('Escape')
     await expect(dayPage(page)).toHaveCount(0)
   }
+  // A day he traded in Funded alone: its page in Eval says where the trade is, and opens it there.
+  await openDay(page, '2026-12-01')
+  await expect(dayPage(page).getByTestId('day-book')).toHaveText('Eval')
+  await expect(empty).toHaveCount(0)
+  const there = dayPage(page).getByTestId('day-trades-elsewhere')
+  await expect(there).toHaveText('Your trade is in Funded')
+  await expect(dayPage(page).getByTestId('day-import')).toHaveClass(/ghost-button/)
+  await there.click()
+  await expect(dayPage(page).getByTestId('day-book')).toHaveText('Funded')
+  await expect(dayPage(page).getByTestId('day-card')).toHaveCount(1)
+  await expect(there).toHaveCount(0)
 })

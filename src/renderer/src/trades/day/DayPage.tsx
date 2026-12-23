@@ -22,8 +22,8 @@
  * Eval | Funded (DAY.md 5.1): the page is the date's page in one calendar (`book`, the one showing
  * when it opened; the shell draws a new page when the switch flips). Its bar says which, and
  * everything on it (the trades, the plan, the box, the pictures) is that calendar's. Nothing is asked
- * for twice: where the other calendar's page of the date holds the plan, his words about the day or
- * the day's chart and this one has none, one dim line opens that page (Elsewhere.tsx).
+ * for twice: where the other calendar's page of the date holds the trades, the plan, his words about the
+ * day or the day's chart and this one has none, one dim line opens that page (Elsewhere.tsx).
  */
 import '../../styles/trades-day.css'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
@@ -46,7 +46,7 @@ import { PageBar } from '../ui/PageBar'
 import { AboutDay } from './AboutDay'
 import { DayBox } from './DayBox'
 import { DayLine } from './DayLine'
-import { holdsNothing, neighbourDays, planOn, toldOn, wordsOnDay } from './model'
+import { holdsNothing, neighbourDays, planOn, takenOn, toldOn, wordsOnDay } from './model'
 import { Plan } from './Plan'
 import { TradeCards } from './TradeCards'
 import { useDayNotes, YourNotes } from './YourNotes'
@@ -93,7 +93,10 @@ export function DayPage({ day, book }: DayPageProps) {
   const trades = useDayTrades(day, book)
   const record = useDayRecord(day, book)
   // This date's page in the other calendar: what is on it is not asked for here.
-  const theirs = useDayRecord(day, otherBook(book))
+  const other = otherBook(book)
+  const theirs = useDayRecord(day, other)
+  const theirTrades = useDayTrades(day, other)
+  const taken = takenOn(theirTrades)
   const toldElsewhere = toldOn(theirs)
   const notes = useDayNotes(day, trades, planOn(record) || planOn(theirs))
   // ‹ › and Alt+← Alt+→ walk the days of this calendar, and the days he only wrote on.
@@ -178,7 +181,12 @@ export function DayPage({ day, book }: DayPageProps) {
             {name !== '' ? <p className="day-kicker dp-kicker">{name}’s day</p> : null}
             <h1 className="dp-date">{dayLong(day, today)}</h1>
           </div>
-          <DayLine day={day} trades={trades} nothing={holdsNothing(trades, record) && holdsNothing([], theirs) && notes.known && notes.early.length + notes.rest.length === 0} />
+          <DayLine
+            day={day}
+            trades={trades}
+            nothing={holdsNothing(trades, record) && holdsNothing(theirTrades, theirs) && notes.known && notes.early.length + notes.rest.length === 0}
+            elsewhere={taken ? { what: taken, book: other } : null}
+          />
         </header>
 
         <TradeCards day={day} trades={trades} record={record} />

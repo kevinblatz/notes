@@ -12,8 +12,8 @@
  *   answerLine        the one line under the box, in his words
  *   wordsOnDay        whether any trade of the day has words (where the keyboard starts)
  *   holdsNothing      whether the day has nothing at all: no trade, no word of his, no picture
- *   planOn, toldOn, picturesOn, chartOn   what a page of the date holds already, so the other calendar's
- *                     page of it does not ask for it again (Elsewhere.tsx)
+ *   takenOn, planOn, toldOn, picturesOn, chartOn   what a page of the date holds already, so the other
+ *                     calendar's page of it does not ask for it again (Elsewhere.tsx)
  *
  * Money is never added up here: every figure is math.ts / query.ts on the entry itself.
  */
@@ -204,6 +204,12 @@ export function holdsNothing(trades: readonly Entry[], record: PageRecord): bool
 }
 
 type PageRecord = Pick<Entry, 'data'> | null
+
+/** The trades he took on the page, as the start of "Your trades are in Funded"; null when it has none. */
+export function takenOn(trades: readonly Entry[]): string | null {
+  const count = trades.filter((entry) => !entry.data.missed).length
+  return count === 0 ? null : count === 1 ? 'Your trade is' : 'Your trades are'
+}
 
 /** True when the page has his plan for the day. */
 export function planOn(record: PageRecord): boolean {

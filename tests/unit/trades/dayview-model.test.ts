@@ -9,7 +9,7 @@ import { summarize } from '@shared/trades/query'
 import { sanitizeEntryData } from '@shared/trades/sanitize'
 import type { Lens } from '@shared/trades/types'
 import { dayOf, dayToOpen, entriesByCell, hasStar, hiddenBy, monthOf, monthSummary, winShare } from '../../../src/renderer/src/trades/calendar/month'
-import { accountFigures, accountsOfDay, answerLine, cardOf, chartOn, madeFromWords, neighbourDays, picturesOn, planOn, runToSplit, splitLine, toldOn, withoutWords, wordsOnDay } from '../../../src/renderer/src/trades/day/model'
+import { accountFigures, accountsOfDay, answerLine, cardOf, chartOn, madeFromWords, neighbourDays, picturesOn, planOn, runToSplit, splitLine, takenOn, toldOn, withoutWords, wordsOnDay } from '../../../src/renderer/src/trades/day/model'
 import { account, contextFor, entry, filed as onFile, journal, money, trade } from './fixtures'
 
 const DAY = '2026-11-25'
@@ -174,6 +174,8 @@ describe('the day page’s other answers', () => {
     // The words that belong to no trade, or a write-up that went onto the trades whole.
     expect([page({ rawText: 'tired' }), page(notes('', [{ id: 'w1', at: 5, text: 'took the first one' }])), page(notes('a plan'))].map(toldOn)).toEqual([true, true, false])
     expect([page({ shots: [shot('a', 'chart')] }), page({ shots: [shot('a', 'morning')] })].map(chartOn)).toEqual([true, false])
+    // The trades he took: one he let go is none.
+    expect([[], [entry('m', { missed: true })], [entry('a'), entry('m', { missed: true })], [entry('a'), entry('b')]].map(takenOn)).toEqual([null, null, 'Your trade is', 'Your trades are'])
   })
   it('the days before and after that have anything: a live entry, or a day record that is not empty', () => {
     const entries = [entry('a', { day: '2026-11-20' }), entry('b', { day: '2026-11-24' }), entry('gone', { day: '2026-11-25' }, { deletedAt: 5 }), entry('draft', { day: '2026-11-26', draft: true }), entry('c', { day: '2026-12-02' })]

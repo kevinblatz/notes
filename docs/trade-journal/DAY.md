@@ -453,9 +453,10 @@ Each calendar has its own page of a date: the plan, About the day, the pictures,
 write-ups of a date in Eval and in Funded are two pages that never merge (stored as two day
 records; only the Funded one carries `book: 'funded'`). Everything typed on a page lands in that
 page's calendar, also when it is saved as the page closes on a flip. Nothing is asked for twice:
-where the other calendar's page of the date holds the plan, his words about the day or the day's
-chart, and this one has none, the empty prompt is one dim line that opens that page ("Your plan is in
-Eval", "Your words about the day are in Eval", "The day's chart is in Eval"), and Back returns; the box
+where the other calendar's page of the date holds the trades, the plan, his words about the day or the
+day's chart, and this one has none, the empty prompt is one dim line that opens that page ("Your trades
+are in Eval", "Your plan is in Eval", "Your words about the day are in Eval", "The day's chart is in
+Eval"), and Back returns; the box
 asks for more instead of the whole story, and does not take the keyboard by itself. What he adds here
 all the same (a picture pasted or dropped, words in the box) is this page's. The box keeps what he typed
 and has not placed per page, in the notes file as he types (settings rows `draft.day.eval.<day>` and
@@ -509,7 +510,8 @@ The page is in the order he looks at it: the money (1), the trades (5), what he 
    The day of a line is the day he wrote it: Monday to Friday the date itself, evening included; a
    Saturday's, and a Sunday's before 5 PM, is Friday's; a Sunday evening's is Monday's (shared/
    sessionLog.ts `dayOfWriting`; the quick note's session log goes by the same).
-   "Nothing on this day yet." shows only when none of this is there.
+   "Nothing on this day yet." shows only when none of this is there and the other calendar has no
+   trade of the day either; when it has, "Your trades are in Funded" stands in its place and opens them.
 
 ### 5.4 The trade page
 
