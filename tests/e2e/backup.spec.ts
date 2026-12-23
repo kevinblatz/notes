@@ -230,6 +230,17 @@ async function closePanel(page: Page): Promise<void> {
   await expect(page.locator('.sheet, .palette')).toHaveCount(0)
 }
 
+/** From now on: whether the result stood there while the import still went on, when Esc closes nothing yet. */
+async function saidEarly(page: Page): Promise<() => Promise<boolean>> {
+  const early = await page.evaluateHandle(() => {
+    const seen = { early: false }
+    const look = (): void => void (seen.early ||= ['import-result', 'backup-busy'].every((id) => document.querySelector(`[data-testid=${id}]`)))
+    new MutationObserver(look).observe(document.body, { childList: true, subtree: true })
+    return seen
+  })
+  return async () => (await early.jsonValue()).early
+}
+
 /** Click "Choose backup file…" with the native dialog answering `file`. */
 async function chooseBackupFile(ctx: Launched, file: string | null): Promise<void> {
   await answerOpenDialog(ctx.app, file)
@@ -1019,9 +1030,11 @@ test('Add to my notes keeps what is here, appends the backup in its own order, a
   // The default choice needs no confirmation.
   await expect(addChoice(page)).toBeChecked()
   await expect(runImport(page)).toHaveText('Add to my notes')
+  const early = await saidEarly(page)
   await runImport(page).click()
   // Six notes come in: five on the board and the one that was in the backup's Trash.
   await expect(importResult(page)).toContainText('Added 6 notes, with 3 new images.', { timeout: RESTORE_WAIT })
+  expect(await early()).toBe(false)
   await expect(importResult(page)).not.toContainText('safety backup')
   await expect(importResult(page)).not.toContainText('could not be found')
   expect(safetyBackups(dataDir)).toEqual([])
