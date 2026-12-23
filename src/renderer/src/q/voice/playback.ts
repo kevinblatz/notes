@@ -101,19 +101,30 @@ async function sayLocally(uri: string, text: string, rate: number, token: number
   })
 }
 
-function play(src: string, rate: number): Promise<void> {
+/** On a busy PC a sound now and then does not load at the first go: it is asked for again before he hears of it. */
+function play(src: string, rate: number, tries = 3): Promise<void> {
   return new Promise((resolve, reject) => {
     const audio = new Audio(src)
     audio.playbackRate = rate
+    let stopped = false
     const failed = () => reject(new Error('Unable to play this recording. Check your audio device.'))
     audio.onended = () => resolve()
-    audio.onerror = failed
     cancel = () => {
+      stopped = true
       audio.onended = audio.onerror = null
       audio.pause()
       resolve()
     }
-    void audio.play().catch(failed)
+    audio.play().then(
+      () => {
+        if (!stopped) audio.onerror = failed
+      },
+      () => {
+        if (stopped) return
+        if (tries > 1) resolve(play(src, rate, tries - 1))
+        else failed()
+      }
+    )
   })
 }
 

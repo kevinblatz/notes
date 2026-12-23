@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { playbackChoice, type PlaybackChoice } from '@shared/qSpeak'
-import { audioState, installed, saveChoice, speak, stopSpeaking } from '../../src/renderer/src/q/voice/playback'
+import { audioState, installed, preview, saveChoice, speak, stopSpeaking } from '../../src/renderer/src/q/voice/playback'
 
 /** The voices of a made-up PC, and what each was given to say. */
 interface Voice {
@@ -114,5 +114,49 @@ describe('reading answers aloud', () => {
     await vi.advanceTimersByTimeAsync(1_600)
     await nothing
     expect(audioState().problem).toBe('This PC has no voice to read with.')
+  })
+
+  it('a sound that does not load at the first go is asked for again; he hears of it only when it never does', async () => {
+    let refusals = 2
+    const made: Sound[] = []
+    class Sound {
+      playbackRate = 1
+      onended: (() => void) | null = null
+      onerror: (() => void) | null = null
+      paused = false
+      constructor(readonly src: string) {
+        made.push(this)
+      }
+      play(): Promise<void> {
+        return refusals-- > 0 ? Promise.reject(new Error('Failed to load because no supported source was found.')) : Promise.resolve()
+      }
+      pause(): void {
+        this.paused = true
+      }
+    }
+    vi.stubGlobal('Audio', Sound)
+    const settled = (): Promise<void> => new Promise((done) => setTimeout(done))
+    choose({ voice: 'bm_george', rate: 1.2 })
+    preview('bm_george', 'george.wav')
+    await settled()
+    expect(made.map(({ src, playbackRate }) => src + ' ' + playbackRate)).toEqual(Array(3).fill('george.wav 1.2'))
+    expect(audioState()).toEqual({ playing: 'bm_george', problem: '' })
+    made[2]!.onended!()
+    await settled()
+    expect(audioState()).toEqual({ playing: '', problem: '' })
+    // It never loads: he is told, once it is sure.
+    refusals = 3
+    preview('bm_george', 'george.wav')
+    await settled()
+    expect(audioState()).toEqual({ playing: '', problem: 'Unable to play this recording. Check your audio device.' })
+    expect(made).toHaveLength(6)
+    // Stopped while it still tries: that was the last try, and nothing is wrong.
+    refusals = 3
+    preview('bm_george', 'george.wav')
+    stopSpeaking()
+    await settled()
+    expect(made).toHaveLength(7)
+    expect(made[6]!.paused).toBe(true)
+    expect(audioState()).toEqual({ playing: '', problem: '' })
   })
 })
