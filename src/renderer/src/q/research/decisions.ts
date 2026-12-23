@@ -142,9 +142,9 @@ export function readDecision(text: string): Moment['kind'] | undefined {
   )
     return 'entry'
   if (
-    /^(?:(?:i(?:'m| am| just)? )?(?:pass(?:ing|ed)? on|skipped) (?:this|that|the|a|my|mes|mnq|es|nq)|(?:log|mark|save) (?:a |this )?pass\b|i(?:'m| am) passing[.! ]*$|pass[.! ]*$)/i.test(
-      words
-    )
+    /^(?:(?:i(?:'m| am| just)? )?(?:pass(?:ing|ed)? on|skipped) (?:it|this|that|the|a|my|mes|mnq|es|nq)|(?:log|mark|save) (?:a |this )?pass\b)/i.test(words) ||
+    // With or without his reason: "I'm passing, no shift yet". An eval he is passing is no setup.
+    (/^(?:i(?:'m| am) passing|pass)(?=[.! ]*$|[.,;:!]\s|\s+(?:because|bc|cause|cuz|no|not|too)\b)/i.test(words) && !/\b(?:evals?|evaluations?|accounts?|combines?|challenges?|tests?)\b/i.test(words))
   )
     return 'pass'
   if (

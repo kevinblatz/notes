@@ -475,28 +475,29 @@ function sample(input: Inputs, horizon: Horizon) {
     const d = entry.data
     if (!d.missed) continue
     const stamp = entryClock(entry, config.profile.timeZone)
-    const p = linked
-      .get(entry.id)
-      ?.filter((m) => m.kind === 'pass' && tradingDayAt(m.at, CT) === stamp.day)
-      .sort((a, b) => a.at - b.at)[0]
-    // A missed setup is a pass made at the time only with proof: a live pass bookmark linked to it,
-    // or its own written time (when it was logged) within the clock minute it names, as a bookmark's
-    // receipt reads (research/decisions.ts). "passed on the MES long at 9:35", logged at 9:35:40, was
-    // said at the time; logged at 4:12 PM after the move, it is hindsight; with no time named nothing
-    // shows when the pass was. Only the first counts.
+    // A missed setup is a pass made at the time only with proof: a live pass he told Q, linked to it,
+    // or its own written time (when it was logged), within the clock minute it names, as a bookmark's
+    // receipt reads (research/decisions.ts). "passed on the MES long at 9:35", said at 9:35:40, was
+    // said at the time; said at 4:12 PM after the move, it is hindsight; with no time named only what
+    // he told Q shows when the pass was. Only the first counts.
     const written = Number.isFinite(d.loggedAt) ? d.loggedAt : entry.createdAt
     const span = d.imported ? 0 : MINUTE_MS
-    if (!p && (stamp.at === null || receiptOf({ at: stamp.at, writtenAt: written }, span) !== 'live')) {
+    const saidThen = (when: number): boolean => stamp.at !== null && receiptOf({ at: stamp.at, writtenAt: when }, span) === 'live'
+    const p = linked
+      .get(entry.id)
+      ?.filter((m) => m.kind === 'pass' && tradingDayAt(m.at, CT) === stamp.day && (stamp.at === null || saidThen(m.at)))
+      .sort((a, b) => a.at - b.at)[0]
+    if (!p && !saidThen(written)) {
       const symbol = d.origins.instrument?.from !== 'default' && d.instrument ? d.instrument : undefined
       if (stamp.day <= j.today) unproven.push({ day: stamp.day, symbol, entry })
       continue
     }
     const symbol = d.origins.instrument?.from !== 'default' && d.instrument ? d.instrument : p?.symbol
     const direction = d.origins.direction?.from !== 'default' && d.direction ? d.direction : p?.direction
-    // Proved by its own written time, the move after the pass starts at the first full bar after he
-    // wrote it: what he could already see inside the minute he names is never counted as following it.
+    // The move after the pass starts at the first full bar after he said it, to Q or in the entry's own
+    // words: what he could already see inside the minute it names is never counted as following it.
     const at = stamp.at ?? p?.at ?? null
-    addPass(entry.id, stamp.day, at, d.rawText || p?.text || '', symbol, direction, entry, p || at === null ? at : Math.max(at, written))
+    addPass(entry.id, stamp.day, at, d.rawText || p?.text || '', symbol, direction, entry, at === null ? at : Math.max(at, p?.at ?? written))
   }
   const taken: Decision[] = []
   for (const row of j.rows) {

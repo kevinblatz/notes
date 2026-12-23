@@ -1,6 +1,6 @@
 import { CT } from '@shared/bias/clock'
 import { parseTimeWindow } from '@shared/timeWindow'
-import { readDecision, names, type Moment } from './research/decisions'
+import { readDecision, type Moment } from './research/decisions'
 import { appNow } from '../state/store'
 import { storedSymbol } from '../news/useBias'
 import { ensureJournalLoaded } from '../trades/actions'
@@ -193,31 +193,12 @@ async function handle(sent: Sent, mode: Lane, decision: { kind: Moment['kind']; 
   const candle = flow.startsWith('Candle review')
   try {
     if (decision) {
-      const { kind, at } = decision
-      const { logDecision } = await import('./research/moments')
-      // His notes quoted in his message stay in his notes: the bookmark keeps his own words.
-      const bookmark = await logDecision(kind, withoutQuotedNotes(body).slice(0, 12000), at)
+      const { tell } = await import('./capture/told')
+      // His notes quoted in his message stay in his notes: what is kept is his own words.
+      const told = await tell(decision.kind, withoutQuotedNotes(body).slice(0, 12000), decision.at)
       addLine('You', body, { thread, source: heard ? 'Voice' : 'Decision', heard })
       if (!hasDraft()) patch({ link: '' })
-      const ref = [bookmark.symbol, bookmark.direction].filter(Boolean).join(' ')
-      const next =
-        kind === 'idea'
-          ? 'Say “I’m in” or “I’m passing” when you decide.'
-          : kind === 'pass'
-            ? 'Kept out of your trading results.'
-            : kind === 'entry' || kind === 'exit'
-              ? 'I’ll check the time against your imported fills.'
-              : ''
-      reply(
-        [
-          names[kind] + (ref ? ' · ' + ref : '') + ' · ' + time(at),
-          bookmark.image ? 'Saved with a chart frame.' : 'Saved in Decisions.',
-          next
-        ]
-          .filter(Boolean)
-          .join(' '),
-        { thread, source: 'Lab', decision: bookmark.id, research: 'moments' }
-      )
+      reply(told.message, { thread, source: 'Journal', decision: told.decision, entry: told.entryId })
       return
     }
     if (mode === 'log' || mode === 'followup') {

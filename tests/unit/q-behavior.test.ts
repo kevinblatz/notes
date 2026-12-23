@@ -215,6 +215,15 @@ describe('direction checks use full candles and no inferred executions', () => {
     expect(started(at + 40_000)).toBe(at + step)
     expect(started(at)).toBe(at)
     expect(started(at - 60_000)).toBe(at)
+    // Told to Q ("I’m passing on it"), the same: from the first full bar after he said it; and said long
+    // after the time he names ("skipped the 9:35 long") it is hindsight, however live his telling was.
+    const told = (sayAt: number, patch: Partial<EntryData> = {}) => report(source([make('a', 570, 100), make('m', 575, null, { missed: true, loggedAt: sayAt, ...patch })], [live('p', sayAt, 'm')]))
+    const [soon] = told(at + 40_000).passes
+    expect(soon).toMatchObject({ id: 'm', at })
+    expect(soon!.path).toMatchObject({ at: at + step })
+    expect(told(late)).toMatchObject({ passes: [], unproven: 1 })
+    // With no time named, when he told Q is when it was.
+    expect(told(at + 3 * step, { entryMin: null }).passes).toMatchObject([{ id: 'm', at: at + 3 * step }])
   })
   it('counts linked skipped ideas once and never sends them into results', () => {
     const rows = [make('a', 570, 100), make('b', 580, -500, { missed: true }), make('c', 590, 10_000, { draft: true })]

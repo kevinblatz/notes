@@ -54,13 +54,22 @@ describe('Local decisions', () => {
       'I’m looking at an MNQ long, should I enter',
       'Hey Q, can you mark my entry?',
       "I'm in London",
-      'Never mind'
+      'Never mind',
+      "I'm passing my eval",
+      'I’m passing, funded account next week',
+      'Pass, eval is done',
+      'Passing score is 3000'
     ])
       expect(readDecision(words), words).toBeUndefined()
     for (const [words, kind] of [
       ['Hey Q, looking at an MNQ long', 'idea'],
       ['I’m in.', 'entry'],
       ['Cue, I’m passing.', 'pass'],
+      ['I’m passing, no shift yet', 'pass'],
+      ['Hey Q I’m passing no shift yet', 'pass'],
+      ['Passing on it, too late', 'pass'],
+      ['skipped it, chop', 'pass'],
+      ['Pass, no displacement', 'pass'],
       ['I am out at 15400', 'exit'],
       ['bookmark this', 'note']
     ])

@@ -3,12 +3,14 @@
  *
  * A trade Q keeps from his words is said only (types.ts `SaidMark`, math.ts `isSaidOnly`): it is
  * visible, editable and linkable in Trades, and in no figure until his Tradesyncer import confirms
- * a fill. The import then fills that same entry, so the trade is counted once. */
+ * a fill. The import then fills that same entry, so the trade is counted once. A setup he passes on
+ * is the "Didn't take it" entry the day box makes of one, in no figure and matched by no import. */
 import type { Speller } from '@shared/spelling'
 import { BOOK_NAME, bookOf, otherBook, shownIn, standsIn } from '@shared/trades/book'
 import { isSaidOnly } from '@shared/trades/math'
 import { isLive } from '@shared/trades/query'
 import { withoutQuotedNotes } from '@shared/trades/quotedNotes'
+import { newEntryData } from '@shared/trades/reader/apply'
 import { MAX_PARAGRAPH, MAX_SHOTS, sanitizeEntryData } from '@shared/trades/sanitize'
 import type { Book, Entry, EntryData, SaidMark, Shot } from '@shared/trades/types'
 import { api } from '../../lib/api'
@@ -23,6 +25,7 @@ import { onFileFor, linkedData } from '../../trades/said/model'
 import { entrySeen, showingBook } from '../../trades/select'
 import { entryById, getTrades, type JournalUndo } from '../../trades/store'
 import { calendarSaid } from '../namedCalendar'
+import { passedSetup, type PassContext } from './pass'
 import { alreadySaid, matchingEntries, onFileReceipt, prepareThought, receipt } from './thought'
 
 export interface CaptureReply {
@@ -133,6 +136,18 @@ export async function undoCapture(entryId: string): Promise<boolean> {
   return result
 }
 
+/** One new entry from his words, in one step Undo takes back. Null when it could not be kept. */
+async function create(data: EntryData, book: Book, undoLabel: string): Promise<string | null> {
+  const write = applyBatch({ create: [data], book }, undoLabel)
+  const stack = getTrades().undo
+  const step = stack.at(-1)
+  const saved = await write
+  const entryId = saved.made[0]
+  if (!saved.ok || !entryId) return null
+  if (step?.kind === 'batch' && step.made.length === 1 && step.made[0] === entryId && !step.changed.length && !step.trashed?.length && !step.clock) rememberCapture(entryId, stack, step, 1)
+  return entryId
+}
+
 async function save(id: string | undefined, text: string, images: string[], now: number, via: SaidMark['via']): Promise<CaptureReply> {
   latest = undefined
   if (!text.trim() && images.length === 0) return { message: 'What should I add to the journal?' }
@@ -167,8 +182,10 @@ async function save(id: string | undefined, text: string, images: string[], now:
   if (id === undefined) {
     const prepared = prepareThought(text, now, config, speller)
     if (prepared.warning) return { message: prepared.warning }
+    // A setup he says he did not take is read as the day box reads one: its side, level and time are in no trade.
+    const data = prepared.data.missed ? passedSetup(prepared.data, text, { at: now }, config, Object.values(entries), speller) : prepared.data
     // His words are not a fill: the entry is said only until an import confirms it.
-    const note = { ...prepared.data, shots, said: { at: now, via } }
+    const note = { ...data, shots, said: { at: now, via } }
     // Eval | Funded: the calendar his own words name is where the trade is, and where it goes when it is
     // new (his notes quoted in them name none). None named: the calendar showing first, and the other
     // one only when nothing there fits, so one real trade is still found wherever it is.
@@ -191,22 +208,8 @@ async function save(id: string | undefined, text: string, images: string[], now:
     const market = note.instrument !== null && note.origins.instrument?.from !== 'default'
     if (file && file.near.length === 1 && market) return addToTradeOnFile(file.near[0]!, note, text, now, speller)
     if (!matches.length) {
-      const write = applyBatch({ create: [note], book }, 'Log a trade with Q')
-      const stack = getTrades().undo
-      const step = stack.at(-1)
-      const saved = await write
-      const entryId = saved.made[0]
-      if (!saved.ok || !entryId) return failed
-      if (
-        step?.kind === 'batch' &&
-        step.made.length === 1 &&
-        step.made[0] === entryId &&
-        !step.changed.length &&
-        !step.trashed?.length &&
-        !step.clock
-      )
-        rememberCapture(entryId, stack, step, 1)
-      return { entryId, message: withCalendar(receipt(note, config, false, file), entryId) }
+      const entryId = await create(note, book, 'Log a trade with Q')
+      return entryId ? { entryId, message: withCalendar(receipt(note, config, false, file), entryId) } : failed
     }
     id = matches[0]!.id
   }
@@ -266,11 +269,11 @@ async function addToTradeOnFile(target: Entry, note: EntryData, text: string, no
 
 // A repeated shortcut while the first write is waiting must see its result, not an empty journal.
 let pending = Promise.resolve()
-function enqueue(id: string | undefined, text: string, images: string[], via: SaidMark['via']): Promise<CaptureReply> {
+function enqueue(work: (now: number) => Promise<CaptureReply>): Promise<CaptureReply> {
   const now = appNow()
   queued++
   const task = pending
-    .then(() => save(id, text, images, now, via))
+    .then(() => work(now))
     .catch(() => failed)
     .finally(() => {
       queued--
@@ -281,11 +284,32 @@ function enqueue(id: string | undefined, text: string, images: string[], via: Sa
 
 /** "Log a trade": kept in Trades as said only (or as a missed setup when his words say he did not take it). */
 export function captureTrade(text: string, images: string[] = [], via: SaidMark['via'] = 'typed'): Promise<CaptureReply> {
-  return enqueue(undefined, text, images, via)
+  return enqueue((now) => save(undefined, text, images, now, via))
 }
 
 export function followupTrade(entryId: string, text: string, images: string[] = []): Promise<CaptureReply> {
-  return enqueue(entryId, text, images, 'typed')
+  return enqueue((now) => save(entryId, text, images, now, 'typed'))
+}
+
+/**
+ * A setup he passes on at the chart, once: the same words within ten seconds are the entry already
+ * there. In the calendar his words name, else in the one showing. `frames`: the charts he had before
+ * him then, when the recorder was on.
+ */
+export function capturePass(words: string, told: PassContext, frames: string[] = []): Promise<CaptureReply> {
+  return enqueue(async () => {
+    latest = undefined
+    if (!(await ensureJournalLoaded())) return unavailable
+    const speller = await loadSpelling({ urgent: true }).catch(() => null)
+    // His words are kept also when a frame cannot be.
+    const shots = await pictures(frames).catch(() => [])
+    const { config, entries } = getTrades()
+    const all = Object.values(entries)
+    const data = { ...passedSetup(newEntryData(told.at, config), words, told, config, all, speller), shots }
+    const [again] = matchingEntries(data, all)
+    const entryId = again?.id ?? (await create(data, calendarSaid(words) ?? showingBook(), 'Log a setup with Q'))
+    return entryId ? { entryId, message: withCalendar(receipt(data, config, false), entryId) } : failed
+  })
 }
 
 /** User-initiated only. The normal review sheet handles partial exports, copy accounts, fees,

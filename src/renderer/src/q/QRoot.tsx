@@ -175,7 +175,7 @@ async function undoNote(line: Line) {
     if (line.decision)
       await import('./research/moments')
         .then((m) => m.removeMoment(line.decision!))
-        .catch(() => patch({ warning: 'Trade change undone. Check the separate bookmark in Decisions.' }))
+        .catch(() => patch({ warning: 'Removed from Trades. Your words to Q could not be taken back: they still stand on that day.' }))
     const state = q()
     patch({
       lines: state.lines.map((item) =>

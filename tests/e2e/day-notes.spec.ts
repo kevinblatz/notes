@@ -263,3 +263,49 @@ test('what he told Q at the chart stands on that day among his notes, and can be
   await expect(told).toHaveCount(2)
   await expect(told.first()).toContainText('Looking at an MES long')
 })
+
+test('a setup he tells Q he passes on is on his calendar at once, once: Undo takes it back whole, and his words in the evening go onto the one that is there', async () => {
+  const { app, page } = await start([], [], at(9, 36))
+  const setNow = (ms: number): Promise<void> => app.evaluate((_electron, to) => (globalThis as unknown as { __tnTest: Handle }).__tnTest.setNow(to), ms)
+  await page.getByTestId('tab-q').click()
+  const input = page.getByLabel('Message Q')
+  const reply = page.locator('.q-line:not(.you)').last()
+  const say = async (words: string, answer: string): Promise<void> => {
+    await input.fill(words)
+    await input.press('Enter')
+    await expect(reply).toContainText(answer)
+  }
+  await say('Looking at an MNQ short off the London high', 'Idea · MNQ short')
+  const pass = 'I’m passing on it, no shift yet'
+  await say(pass, 'Saved as “Didn’t take it” in Trades.')
+  await expect(reply).toContainText('MNQ short at 9:36')
+  expect(await storedLog(app)).toHaveLength(1)
+  await reply.getByRole('button', { name: 'Undo' }).click()
+  await expect(reply).toContainText('Removed this change from Trades.')
+  expect(await storedLog(app)).toHaveLength(0)
+
+  // The idea is open again; this time it stays.
+  await say(pass, 'Saved as “Didn’t take it” in Trades.')
+  await reply.getByRole('button', { name: 'View trade' }).click()
+  const trade = page.getByTestId('entry-page')
+  await expect(trade).toBeVisible()
+  // His words are the setup's own: not a second time as notes around it.
+  await expect(trade.getByTestId('said-to-q')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await tabTrades(page).click()
+  await openCalendar(page)
+  const day = (await dayPage(page).isVisible()) ? dayPage(page) : await openDay(page)
+  const cards = day.getByTestId('day-card')
+  await expect(cards).toHaveCount(1)
+  await expect(cards).toContainText('MNQ')
+  await expect(cards.getByTestId('day-card-mark')).toHaveText('missed')
+  await expect(day.getByTestId('said-to-q')).toHaveCount(0)
+
+  await setNow(at(15, 40))
+  await day.getByTestId('day-box').click()
+  await page.keyboard.type('skipped the short off the london high, scared')
+  await page.keyboard.press('Enter')
+  await expect.poll(async () => (await storedLog(app)).map(({ data }) => data.rawText)).toEqual([`Looking at an MNQ short off the London high\n${pass}\n\nskipped the short off the london high, scared`])
+  await expect(cards).toHaveCount(1)
+  expect((await storedLog(app))[0]!.data).toMatchObject({ missed: true, instrument: 'MNQ', direction: 'short', entryMin: 9 * 60 + 36, outcome: null, contracts: null })
+})
