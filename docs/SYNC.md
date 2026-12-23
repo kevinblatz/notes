@@ -1,0 +1,43 @@
+# Sync: two computers that always hold the same notes
+
+Losing or garbling a word is the worst thing that can happen here; being a minute late is nothing. When in doubt both versions are kept.
+
+## How it works
+
+No server, no account of ours, nothing paid: a **cloud folder both computers already have** (OneDrive, iCloud Drive, Google Drive, Dropbox, or any folder he picks). The app only reads and writes files there; the cloud's own program carries them. notes.db itself never goes into that folder.
+
+In the folder: `Trading Notes Sync/`
+- `Read me.txt` (one paragraph: what this is, leave it alone)
+- `computers/<device id>/state-<counter, 10 digits>.tnsync`: everything that computer has, whole: gzip JSON with a format number, a checksum of the content and the list of pictures it needs. **Written once, never changed.** A computer writes only in its own folder, so the cloud never sees two writers of one file. It keeps its newest 3 and removes its older ones.
+- `pictures/<sha256>`: a picture (or its small preview), written once, named by its content.
+
+**Items.** What is kept the same, each on its own (key = `kind/id`): `note/<id>`, `entry/<id>` (trades, missed setups, day pages, the box's draft excluded), `config/all` (journal setup: accounts, both calendars), `board/all` (arrangement: rows of note ids), `pins/all`, `page/<key>` (Q's memory, check-ins, lessons, and the day rows of its chat and of what he told it), `candles/<day>|<symbol>` (finished trading days only).
+**Not synced** (each computer's own, and the panel says so): window size, colours, hotkeys and all other preferences, unsent drafts, earlier versions of notes, videos, Lab files, whatever a page key keeps only for this window.
+
+**Versions.** For each item a computer keeps, in a file of its own beside notes.db (`library/sync.db`, NOT in notes.db and NOT in the daily copies): `v` (unique name of this version), `h` (hash of what it says, canonical JSON without revision / updatedAt / collapsed), `at`, `seen` (names of the versions it was made from, newest last, at most 200), and `base` (value of the newest version it knows the other computer has had too).
+Before every round the computer compares its library with that record: an item whose hash is new gets a new version, `seen` gains the old name. An item that vanished becomes "deleted for good" (`value: null`, `binned: true` if it was in Trash at the time).
+Against the other computer's newest whole state, item by item:
+- same `h` → the same; both settle on the greater `v` and the union of `seen`.
+- ours is in their `seen`, theirs not in ours → take theirs. The other way round → keep ours. Each in the other's → the greater `v`.
+- neither → **clash**: both changed it. Merge (below); the result is a new version whose `seen` has both. Merges are symmetrical: both computers, each on its own, must come to the same words.
+- unknown here → it comes in. We have it and they never heard of it → they get it from our next state.
+- `value: null`: unchanged here since → in Trash here, or `binned` → deleted for good here too; live here and not `binned` → **moved to Trash, never deleted**. Changed here since → ours stays and lives on.
+
+**Clashes**
+- Note: three-way by blocks (`base`, here, theirs): what only one side changed is taken, and where both changed the same place both stand, the older first. No base known → what both have once, what one has besides stays in its place (two histories of one restored backup must give the longer one, not doubles). Title: the changed one, else the later. Tags: union. No second "copy" notes.
+- Trade / day page: three-way by field; where both changed one field the later wins and the other version goes to Trash as it was (a deterministic id), as "Add to my notes" does.
+- Setup: three-way, lists by id. Board: the later arrangement, rows it lacks after the neighbour they had. Pins: three-way set. Candles: the fuller day.
+- Q's memory, check-ins, lessons: only one side changed → that one, whole (a rule he removed stays removed). Both changed → the computer with the smaller device id merges with the app's own additive merge (`takePageStore`), the other waits for the result. Look at which page keys change by themselves (stamps, "seen" marks) and leave those out: two idle computers must not talk to each other for ever.
+
+**The same thing made twice**: today's session log is made by each computer on its own. From now on its id comes from its day (`session-log:<day>`, next free number when that one is in Trash), so both make the same note. Logs of one day that already have different ids, day pages of one day, and one trade imported from the same file on both: the smaller id stays, the writing of both goes into it, the other goes to Trash (an empty one just goes). Use what the app has (`shared/trades/together.ts`, `insertImportedEntry`, `settleDoubled`).
+
+**A round** (`tick`): look → take → send. Every 10 s while linked, when the window is shown, and at quit (at most 1.5 s: quitting must never hang; what was not sent goes at the next start). Sends wait for 8 s of quiet, 45 s at most. Idle computers send nothing.
+- Take: first the window stores what he is typing (`requestFlush`). He is typing, dragging, in a dialog or in the very note that would change → that item waits for the next round. All database changes in ONE transaction, then notes.db is committed, and only then sync.db: after a crash in between, the comparison above sees "same h" and nothing is wrong.
+- An item whose pictures are not all here yet waits, at most 2 minutes; then it comes in with the picture marked missing and it is mended when it arrives. Board and pins only when no note is waiting.
+- Before the first merge into a computer that is not empty, and before anything that would move more than 20 live notes or trades to Trash: a whole safety backup in `library/backups/before-sync-<time>` with the app's own `exportBackup`.
+- A note that is overwritten leaves its earlier version in the history, as a save does.
+
+**The cloud folder is somebody else's.** Only async calls, each with a time limit (opening an "online-only" file downloads it): the app never freezes. Half-arrived, damaged, foreign, renamed ("state-… (1)", "conflicted copy") and newer-format files are left alone and looked at again; `.name.icloud` placeholders: ask macOS for them (`brctl download`). Files arrive late and in any order. Folder gone, disk full, cloud off, file held (EBUSY/EPERM on Windows): say it in the panel, keep working, try again. Write to a temporary name in the same folder, then rename.
+- Our own device folder holding a state we did not write (a copied or restored profile): take a new device id.
+- He puts an older backup or daily copy back: that is a change like any other. It goes over, and what it lacks lands in Trash on the other computer.
+- A state in a newer format → "Update Trading Notes on this computer."

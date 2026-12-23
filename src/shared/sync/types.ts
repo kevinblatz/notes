@@ -1,0 +1,106 @@
+/**
+ * Keeping his computers the same, through a cloud folder both can see (OneDrive, iCloud Drive…).
+ * What the parts of it say to each other. How it works: docs/SYNC.md.
+ */
+import type { PageStore } from '../pageStore'
+
+/** One thing that is kept the same on its own. */
+export type ItemKind = 'note' | 'entry' | 'config' | 'board' | 'pins' | 'page' | 'candles'
+/** `kind/id`; the setup, the arrangement and the pins have the id `all`. */
+export type ItemKey = `${ItemKind}/${string}`
+
+/** What tells one version of an item from another. */
+export interface VersionMark {
+  /** Its own name: two different moments never share one. */
+  v: string
+  /** Of what it says: two computers that say the same have the same. */
+  h: string
+  /** When it was changed, by the clock of the computer it was changed on. */
+  at: number
+  /** The versions it was made from, the newest last: a computer that still has one of these takes this one. */
+  seen: string[]
+}
+
+export interface ItemVersion extends VersionMark {
+  /** Null: deleted for good. */
+  value: unknown
+  /** Deleted for good while it was in Trash, so it is meant. */
+  binned?: true
+}
+
+/** What to do with an item that both computers have (sync/decide.ts). */
+export type Verdict = 'same' | 'take' | 'keep' | 'clash'
+
+/** Both changed it. `base`: the newest version both have had, when it is known. */
+export interface Sides<T> {
+  base: T | null
+  here: T
+  hereAt: number
+  theirs: T
+  theirsAt: number
+}
+
+/** `spare`: a version that says something `value` does not. It is kept in Trash, so nothing he wrote is lost. */
+export interface Merged<T> {
+  value: T
+  spare?: T
+}
+
+/** A cloud folder found on this computer. */
+export interface SyncPlace {
+  id: string
+  /** "OneDrive", "iCloud Drive"… as he knows it. */
+  name: string
+  path: string
+  /** The other computer whose notes are in it already: "PC", "Mac". */
+  holds: string | null
+}
+
+/** Another of his computers. */
+export interface SyncPeer {
+  id: string
+  /** "PC" or "Mac"; "other PC" when this is one too. */
+  name: string
+  /** When something of it was last taken in here. */
+  lastTakenAt: number | null
+}
+
+export type SyncTrouble =
+  /** The folder is not there or cannot be read or written just now. */
+  | 'unreachable'
+  /** No room left where the folder is. */
+  | 'full'
+  /** The other computer has a newer version of the app. */
+  | 'older-app'
+
+export interface SyncState {
+  on: boolean
+  /** The place it goes through, and its folder. Null when off. */
+  place: { name: string; path: string } | null
+  /** Off: the cloud folders found here. */
+  places: SyncPlace[]
+  peers: SyncPeer[]
+  /** Something is being brought in or sent; `pictures`: how many are still to go. */
+  working: { way: 'in' | 'out'; from: string | null; pictures: number } | null
+  trouble: SyncTrouble | null
+}
+
+/** What came in, for the open window: it shows these again and leaves everything else as it is. */
+export interface SyncApplied {
+  notes: string[]
+  /** Notes that are no longer on the board: in Trash, or gone. */
+  notesGone: string[]
+  board: boolean
+  pins: boolean
+  /** Trades, day pages or the journal's setup. */
+  journal: boolean
+}
+
+/** Q's memory goes in through the window, which holds it: `replace` takes it whole, `merge` adds what is not here. */
+export interface SyncPage {
+  token: string
+  mode: 'replace' | 'merge'
+  page: PageStore
+  /** Keys the other computer no longer has (only with `replace`). */
+  gone: string[]
+}
