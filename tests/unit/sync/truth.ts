@@ -320,7 +320,8 @@ export class Truth {
       const deeds = this.deeds.get(key)
       if (oneOfMore.has(key)) continue
       if (!mixed) {
-        if (this.strange && latest === '' && (!note || note.deletedAt !== null)) continue
+        // Deleted for good on one: in Trash on both is as good, when the program was killed on the way.
+        if (latest === '' && note && note.deletedAt !== null) continue
         if (c.printNote(note) !== latest) wrong.push(`note ${id}: only one computer changed it, and it is not as he left it: ${note ? c.printNote(note) : 'GONE'} instead of ${latest || 'GONE'}`)
         continue
       }

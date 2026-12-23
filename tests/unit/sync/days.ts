@@ -473,8 +473,9 @@ export class World {
       c.cloud.fault = null
       this.cloud.away(c.cloudDir, false)
       if (!c.linked) {
+        const empty = c.library.db.listAll().length === 0 && c.library.db.listAllEntries().length === 0
         await c.link()
-        if (c.library.listLive().length > 0 && this.computers.indexOf(c) > 0) this.truth.stranger(c, this.computers)
+        if (!empty && this.computers.indexOf(c) > 0) this.truth.stranger(c, this.computers)
       }
     }
     const shows = (): string => JSON.stringify(this.computers.map((c) => [c.print(), this.cloud.files(c.cloudDir)]))
@@ -602,10 +603,9 @@ export async function live(plan: Plan, openSync: OpenSync, seed: number, seen?: 
         if (c.linked || plan.start !== 'empty' || c === pc) world.act(c, roll)
       } else if (what === 'link') {
         if (!c.linked) {
-          const full = c.library.listLive().length > 0 || c.library.loadJournal().entries.length > 0
           await c.link()
           world.story.push(`${world.story.length + 1}. ${c.name} is linked`)
-          if (full && c !== pc) world.truth.stranger(c, world.computers)
+          if (c !== pc && plan.start !== 'empty') world.truth.stranger(c, world.computers)
         }
       } else if (what === 'round') await world.round(c, roll)
       else if (what === 'busy round') await world.round(c, roll, true)
