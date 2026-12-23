@@ -43,7 +43,7 @@ const contentSecurityPolicy = (): Plugin => ({
  * whole trade reader along (225 KB), and nothing said so. What he does not see at the start is
  * loaded with `import()` when it is first used.
  */
-const START_LIMIT = 1_280_000
+const START_LIMIT = 1_220_000
 
 const startSize = (): Plugin => ({
   name: 'trading-notes-start-size',

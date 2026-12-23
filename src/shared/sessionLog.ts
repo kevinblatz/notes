@@ -4,8 +4,7 @@
  * (extra.sessionLog = "2026-11-25"); everything else about it is a normal note.
  */
 import { IMAGE_NODE, WRITTEN_AT } from './content'
-import { DEFAULT_TIME_ZONE } from './trades/defaults'
-import { addDays, computerZone, dayRollMinutes, isDayKey, journalClock, tradingDayAt, weekdayOf } from './trades/time'
+import { addDays, computerZone, dayRollMinutes, DEFAULT_TIME_ZONE, isDayKey, journalClock, tradingDayAt, weekdayOf } from './trades/time'
 import type { RichDoc, RichNode } from './types'
 
 /** The key in Note.extra that marks a session log, holding its day. */
