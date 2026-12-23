@@ -14,6 +14,7 @@ import { isContentEmpty } from '@shared/content'
 import type { QMark } from '@shared/qSwitch'
 import type { BoardLayout, Note, Placement, RichDoc } from '@shared/types'
 import { api } from '../lib/api'
+import { mergingReady } from './merging'
 
 export const DEBOUNCE_MS = 450
 /** Longest that typed text waits for its first save attempt, however fast the typing. */
@@ -182,6 +183,7 @@ export class NoteSaver {
           let result = await api.saveNote({ id: this.options.id, expectedRevision: this.revision, ...snapshot })
           if (!result.ok && result.reason === 'stale' && this.base && !sameWords(this.base, result.current)) {
             // His other computer's words came in while he typed: both stand, in the editor and in the note.
+            await mergingReady()
             this.together(result.current, true)
             this.dirty = true
             continue

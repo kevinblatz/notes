@@ -23,7 +23,6 @@ import { FindPalette } from './components/FindPalette'
 import { HotkeyPanels, preloadTradeBox } from './components/HotkeyPanels'
 import { ImagePreview } from './components/ImagePreview'
 import { SettingsPanel } from './components/SettingsPanel'
-import { SyncPanel } from './components/SyncPanel'
 import { TitleBar } from './components/TitleBar'
 import { Toasts } from './components/Toasts'
 import { TrashPanel } from './components/TrashPanel'
@@ -83,6 +82,7 @@ function onBoard(): boolean {
   return tab === 'notes' && view.mode === 'board' && overlayDepth() === 0
 }
 
+const SyncPanel = lazy(async () => ({ default: (await import('./components/SyncPanel')).SyncPanel }))
 // Mounted alongside QRoot inside the same Suspense boundary. This waits for
 // the home/focus listener even on a cold --q launch with a restored note.
 function QActivation() {
@@ -386,7 +386,11 @@ export function App() {
         {panel === 'settings' ? <SettingsPanel /> : null}
         {panel === 'backup' ? <BackupPanel /> : null}
         {panel === 'trash' ? <TrashPanel /> : null}
-        {panel === 'sync' ? <SyncPanel /> : null}
+        {panel === 'sync' ? (
+          <Suspense fallback={null}>
+            <SyncPanel />
+          </Suspense>
+        ) : null}
       </ErrorBoundary>
       {/* What watches in the background fails in silence; the error log has it. */}
       {ready && !loadError ? (

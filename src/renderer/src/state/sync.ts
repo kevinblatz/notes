@@ -11,6 +11,7 @@ import { picturesCame } from '../lib/latePictures'
 import { hold } from '../lib/reveal'
 import { useDrawingSession } from '../components/editor/drawingSession'
 import { flushAll, isRestoring, journalIfLoaded, layoutStored, openNoteGone, openNoteWaits, openPanel, takeIntoEditor } from './actions'
+import { mergingReady } from './merging'
 import { pageSettled, replacePageStore, takePageStore } from './pageStore'
 import { cleanMessage } from './saver'
 import { getState, setState } from './store'
@@ -90,7 +91,7 @@ function cardInSight(): { scroller: HTMLElement; id: string; top: number } | nul
 
 async function takeIn(what: SyncApplied): Promise<void> {
   if (what.notes.length > 0 || what.notesGone.length > 0 || what.board || what.pins || what.journal) {
-    await layoutStored()
+    await Promise.all([layoutStored(), mergingReady()])
     const read = await api.syncRead(what.notes)
     const came = new Map(read.notes.map((note) => [note.id, note]))
     const gone = [...what.notesGone, ...what.notes].filter((id) => !came.has(id))

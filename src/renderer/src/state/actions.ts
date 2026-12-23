@@ -14,7 +14,7 @@ import { newId } from '../lib/ids'
 import { picturesArrived } from '../lib/images'
 import { finishOpenFields } from '../lib/leaving'
 import { cleanMessage, sameWords, type NoteSaver, type SaveState } from './saver'
-import { wordsTogether } from './together'
+import { mergingReady } from './merging'
 import { receiveDrafts } from './drafts'
 import { startPageStore } from './pageStore'
 import { appNow, getState, setState, useStore, type CaretHint, type NoteBehind, type Panel, type Pasted, type Tab, type Toast, type UndoEntry, type View } from './store'
@@ -684,7 +684,7 @@ async function patchNote(noteId: string, patch: { content?: Note['content']; col
     if (!result.ok && result.reason === 'stale') {
       const { current } = result
       // Words that came from his other computer meanwhile stay: only the tick goes on top.
-      const words = patch.content && !sameWords(note, current) ? { content: wordsTogether(note, { ...note, content: patch.content }, current).content } : {}
+      const words = patch.content && !sameWords(note, current) ? { content: (await mergingReady()).wordsTogether(note, { ...note, content: patch.content }, current).content } : {}
       result = await api.saveNote({ id: noteId, expectedRevision: current.revision, ...patch, ...words })
     }
     if (!result.ok) throw new Error('The note changed elsewhere.')

@@ -23,7 +23,8 @@ import { sanitizePastedHtml } from '../../lib/pasteSanitizer'
 import { getSpeller, loadSpelling, useSpeller } from '../../lib/spelling'
 import { leaveNote, noteSaved, noteSaveState, openLink, saveNoteQ, setActiveEditor, setActiveSaver, toast, type EditorHandle } from '../../state/actions'
 import { cleanMessage, NoteSaver, type SaveState } from '../../state/saver'
-import { wordsTogether } from '../../state/together'
+import { wordsTogether } from '../../state/merging'
+import type { Words } from '../../state/together'
 import { appNow, getState, useStore, type CaretHint, type View } from '../../state/store'
 import { editEntries, openedFromKeyboard, spellingEntries } from '../editMenu'
 import { ErrorBoundary } from '../ErrorBoundary'
@@ -378,14 +379,14 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
 
   // One saver per editing session.
   useEffect(() => {
+    /** The note was closed before its last save came back, and his other computer had written in it: both, together. */
+    let left: Words | null = null
     const saver = new NoteSaver({
       id: view.noteId,
       existing: initial,
       placement: view.placement,
       read: () => ({
-        title: titleRef.current.trim() || null,
-        content: editor.getJSON() as RichDoc,
-        tags: tagsRef.current,
+        ...(left ?? { title: titleRef.current.trim() || null, content: editor.getJSON() as RichDoc, tags: tagsRef.current }),
         ...(qFlipped.current ? { q: qFlipped.current } : {})
       }),
       onState: (state) => {
@@ -394,11 +395,15 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
       },
       onSaved: noteSaved,
       onTakeIn: (theirs, base, typed) => {
-        if (editor.isDestroyed) return typed
         const doc = (note: Pick<Note, 'content'>, plainText: string): RichDoc => editor.schema.nodeFromJSON(openable({ content: note.content, plainText })).toJSON() as RichDoc
         const came = { title: theirs.title, content: doc(theirs, theirs.plainText), tags: theirs.tags }
-        const here = { title: titleRef.current.trim() || null, content: editor.getJSON() as RichDoc, tags: tagsRef.current }
+        const here = left ?? { title: titleRef.current.trim() || null, content: editor.getJSON() as RichDoc, tags: tagsRef.current }
         const next = typed ? wordsTogether({ ...base, content: doc(base, base.plainText) }, here, { ...theirs, ...came }) : came
+        const more = typed && JSON.stringify([next.title, next.tags, next.content]) !== JSON.stringify([came.title, came.tags, came.content])
+        if (editor.isDestroyed) {
+          left = next
+          return more
+        }
         takingIn.current = true
         try {
           putInPlace(editor, doc(next, extractPlainText(next.content)))
@@ -409,7 +414,7 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
         setTags(next.tags)
         tagsRef.current = next.tags
         if (!qFlipped.current) setQMark(qMarkOf(theirs))
-        return typed && JSON.stringify([next.title, next.tags, next.content]) !== JSON.stringify([came.title, came.tags, came.content])
+        return more
       }
     })
     saverRef.current = saver
