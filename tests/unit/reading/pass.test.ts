@@ -206,6 +206,12 @@ describe('as facts', () => {
     }
   })
 
+  it('a rule of his is no setup he let go; one he tells of is', () => {
+    for (const text of ['i dont short before 9', 'i dont long before 9:30', 'i never short before 9', 'i never take shorts in the morning', 'dont short into news', 'i dont short lows', 'i dont short on fomc days'])
+      expect(passesIn(text, context), text).toEqual([])
+    for (const text of ['price tapped 7303 and i dont short it', 'didnt short before 9', 'never shorted the sweep of the highs'])
+      expect(passesIn(text, context), text).toHaveLength(1)
+  })
   it('costs next to nothing: a line well under 5 ms, a long day under 50 ms', () => {
     const lines = [...PASSED.map((line) => line.text), ...TAKEN.map((line) => line.text)]
     const long = lines.join('. ')

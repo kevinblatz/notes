@@ -831,6 +831,12 @@ const LEFT = '(?:left|ran|turned|bounced|reversed|ripped|dumped|dropped|rejected
 const ITS_NAME = '(?:^|[ \\n])(?:long|short)(?: (?:at )?#p)? ?(?:[-–—:,] )?'
 /** A no before what he does; "did not" is read as "didnt". */
 const DIDNT = '(?:didnt|never|wouldnt|wont|havent|hadnt|dont)'
+/** Said as it always is, it is a rule of his and no setup of the day: "i dont short before 9", "never long into news", "dont short lows". */
+const HIS_RULE = (() => {
+  const when = 'mornings?|afternoons?|am|pm|open|close|lunch|mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|sundays?|news|overnight|asia|london|premarket|first|trend|uptrend|downtrend|range|chop|fomc|cpi|ppi|pce|nfp|[^ .!?,]+ days'
+  const what = 'lows|highs|bottoms|tops|strength|weakness|support|resistance'
+  return `(?:never|dont) (?:short|long|trade|take|chase|buy|sell|enter|play|fade)(?:(?: [^ .!?,]+){0,2}? (?:in|into|before|after|during|on|at) (?:the |a |any )?(?:${when})|(?: [^ .!?,]+){0,2}? (?:before|after|until|til|till) (?:#t|#n)|(?: (?:the|at|into|in|any))* (?:${what}|open|close|news))(?![^ ])`
+})()
 /** Light words between the no and the deed: "couldnt get myself to send it", "never even got around to clicking". */
 const LIGHT = '(?: (?:even|just|ever|actually|really|quite|simply|once|to|bring|get|got|make|force|let|have|had|myself|me|my|the|a|fingers?|hands?|mouse|balls|guts|nerves?|heart|courage|it in|end up|ended up|wind up|manage|managed|around|bother|bothered|want|wanted|wanna|dare|remember|able|going|trying|try|tried))*'
 /** The words of pressing the button, in every form. */
@@ -1013,7 +1019,7 @@ export const PASS_CUES: ReadonlyArray<{ why: 'fear' | 'froze' | 'doubt' | 'choic
   { why: 'froze', firm: true, deed: true, words: `${DIDNT}${LIGHT} (?:${PRESS})${NOT_TO_GET_OUT}` },
   { why: 'froze', firm: true, words: `(?:button|trigger|mouse|finger) (?:just )?(?:never|didnt|wasnt)(?: even| ever)?(?: got| get| been)? (?:press|pull|click|hit|push|touch|move|budge|go)(?:ed|d)?${ENDS}` },
   // ("I never short in the morning": what he never does.)
-  { why: 'said', firm: true, deed: true, words: `(?!never (?:short|long|trade|take|chase|buy|sell|enter|play|fade)(?: [^ .!?,]+){0,2}? (?:in|before|after|during|on|at) (?:the |a |any )?(?:mornings?|afternoons?|am|pm|open|close|lunch|mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|sundays?|news|overnight|asia|london|premarket|first|trend|uptrend|downtrend|range|chop)(?![^ ]))${DIDNT}${LIGHT} (?:${DEED}|open(?: (?:it|that|this|one|the trade))|commit|bite)${NOT_THE_DEED}` }
+  { why: 'said', firm: true, deed: true, words: `(?!${HIS_RULE})${DIDNT}${LIGHT} (?:${DEED}|open(?: (?:it|that|this|one|the trade))|commit|bite)${NOT_THE_DEED}` }
 ]
 /**
  * He took none, of the whole day: "zero trades", "trades taken: none", "not one click today", "took nothing", "live: nothing". A
