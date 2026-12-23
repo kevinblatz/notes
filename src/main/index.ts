@@ -92,7 +92,8 @@ function stackOf(error: unknown): string {
 function startAgain(): void {
   // The portable app runs from a folder that is gone once it ends: its own file starts it again.
   const portable = process.env.PORTABLE_EXECUTABLE_FILE
-  if (!isTest) app.relaunch({ args: process.argv.slice(1).filter((arg) => arg !== '--hidden' && arg !== AUTOSTART_ARG && arg !== '--q'), ...(portable ? { execPath: portable } : {}) })
+  if (isTest) app.emit('start-again')
+  else app.relaunch({ args: process.argv.slice(1).filter((arg) => arg !== '--hidden' && arg !== AUTOSTART_ARG && arg !== '--q'), ...(portable ? { execPath: portable } : {}) })
 }
 
 /**
@@ -120,6 +121,8 @@ async function main(): Promise<void> {
   let library: Library | null = null
   let quitConfirmed = false
   let quitInProgress = false
+  /** Started again while it was still quitting: that start ended at the lock, so this one starts anew once it is gone. */
+  let startOnceGone = false
 
   // An error nothing caught is written down (errorLog.ts) and said in one quiet line, and the notes
   // go on. Electron's own way, a box that waits for a click, holds up the window and every hotkey
@@ -175,6 +178,8 @@ async function main(): Promise<void> {
       quitNow?.()
       return
     }
+    if (quitConfirmed) return startAgain()
+    if (quitInProgress) startOnceGone = true
     const openQ = argv.includes('--q')
     windows?.show(true)
     if (!shellReady) pendingQ = openQ
@@ -440,6 +445,7 @@ async function main(): Promise<void> {
       }
       if (choice === 'keep') {
         quitInProgress = false
+        startOnceGone = false
         return false
       }
     }
@@ -458,7 +464,7 @@ async function main(): Promise<void> {
     banner?.dispose()
     tray?.destroy()
     quitConfirmed = true
-    if (options.restart) startAgain()
+    if (options.restart || startOnceGone) startAgain()
     app.quit()
     // Everything is written (the database closes when "quit" comes). If a window or a helper
     // process still keeps the app from ending (seen now and then on a slow Windows machine), end
