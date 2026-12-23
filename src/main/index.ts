@@ -849,12 +849,15 @@ async function main(): Promise<void> {
       copyToday: copyRunning,
       /** One turn of the News tab's background refresh (its timer does not run under test). */
       newsTick: () => bias.tick(),
-      /** Move the app's clock to `ms` (the hotkeys, the session log and the candle timer follow). */
-      setNow: (ms: number) => {
-        testHooks.clockOffsetMs = ms - Date.now()
-        manager.send('clock', { offsetMs: testHooks.clockOffsetMs })
+      /** Move the app's clock to `ms` (the hotkeys, the session log and the candle timer follow). Over once the page has it too: words typed before that were stamped with the old time. */
+      setNow: async (ms: number) => {
+        const offsetMs = (testHooks.clockOffsetMs = ms - Date.now())
+        manager.send('clock', { offsetMs })
         candles.reschedule()
         bannerClock.check()
+        const wait = (time: number): Promise<false> => new Promise((resolve) => setTimeout(() => resolve(false), time))
+        const hasIt = async (): Promise<boolean> => !manager.window || Promise.race([manager.window.webContents.executeJavaScript(`document.documentElement.dataset.clock === '${offsetMs}'`), wait(1000)])
+        for (let tries = 0; tries < 200 && !(await hasIt().catch(() => true)); tries++) await wait(10)
       },
       now
     }

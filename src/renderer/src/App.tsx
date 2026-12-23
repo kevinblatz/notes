@@ -168,7 +168,11 @@ export function App() {
       api.on('hotkey', handleHotkey),
       api.on('snapshot', (event) => void handleSnapshot(event)),
       api.on('candle-close', handleCandleClose),
-      api.on('clock', ({ offsetMs }) => setState({ clockOffsetMs: offsetMs })),
+      // Only the desktop tests move the clock, and they go on once it says here that it is in.
+      api.on('clock', ({ offsetMs }) => {
+        setState({ clockOffsetMs: offsetMs })
+        document.documentElement.dataset.clock = String(offsetMs)
+      }),
       api.on('window-status', (status) => setState({ windowStatus: status })),
       api.on('preferences-changed', (next) => setState({ prefs: next })),
       api.on('trouble', ({ text }) => {
