@@ -337,7 +337,20 @@ interface CardFacts {
 }
 
 /** A card that has just landed on the board is still gliding into place: measured once it is still. */
-const settled = (page: Launched['page']): Promise<unknown> => page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'))
+/** Nothing moves, and nothing is about to: the board comes back from a note a little larger than it is, and on a slow machine that begins a moment after the note has closed. */
+const settled = (page: Launched['page']): Promise<void> =>
+  page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        let calm = 0
+        const look = (): void => {
+          calm = document.getAnimations().every((animation) => animation.playState !== 'running') ? calm + 1 : 0
+          if (calm === 10) resolve()
+          else requestAnimationFrame(look)
+        }
+        look()
+      })
+  )
 
 async function cardFacts(page: Launched['page'], text: string): Promise<CardFacts> {
   await settled(page)

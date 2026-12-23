@@ -1171,6 +1171,8 @@ test('1400, 680 and 420 px: nothing scrolls sideways on the calendar or the day 
 
   // Nothing left running, on the calendar or on a day (the keyboard in the box or not).
   await page.waitForTimeout(700)
+  // After the start the word list is read in, a little at a time while nothing else is going on: a slow machine is still at it here.
+  await expect.poll(async () => (await idleFor(page, 700)).setTimeout, { timeout: 30_000 }).toBe(0)
   expect(await idleFor(page)).toEqual({ setInterval: 0, setTimeout: 0, requestAnimationFrame: 0, animations: 0 })
   await cell(page, WEDNESDAY).click()
   await expect(day).toBeVisible()

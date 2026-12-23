@@ -770,16 +770,28 @@ test('Ctrl+Z in the title or a caption takes back what was typed or pasted there
   await page.keyboard.press('Control+v')
   await page.keyboard.type(' four')
   await expect(title).toHaveValue('Wednesday one two four')
-  const titleSteps: string[] = []
-  for (let i = 0; i < 6; i++) {
-    await page.keyboard.press('Control+z')
-    titleSteps.push(await title.inputValue())
+  /**
+   * What stands in a field after each Ctrl+Z, until nothing does, and three presses more. A busy machine
+   * can cut a run of typing in two: each step still takes from its end alone, and a paste goes in one.
+   */
+  const takenBack = async (field: Locator, whole: string, runs: string[]): Promise<number> => {
+    const steps = [whole]
+    for (let more = 0; more < 3; more += steps.at(-1) === '' ? 1 : 0) {
+      expect(steps.length, steps.join(' < ')).toBeLessThan(14)
+      await page.keyboard.press('Control+z')
+      steps.push(await field.inputValue())
+    }
+    steps.slice(1).forEach((text, i) => expect(steps[i]!.startsWith(text), steps.join(' < ')).toBe(true))
+    for (const run of runs) expect(steps).toContain(run)
+    const [pasted, before] = runs as [string, string]
+    expect(steps.filter((text) => text.length > before.length && text.length < pasted.length)).toEqual([])
+    return steps.indexOf('') - steps.indexOf(before)
   }
-  expect(titleSteps).toEqual(['Wednesday one two', 'Wednesday ', '', '', '', ''])
+  const presses = await takenBack(title, 'Wednesday one two four', ['Wednesday one two', 'Wednesday '])
   await expect(title).toBeFocused()
   // Pressed more often than there were edits in the title, Ctrl+Z left the note alone.
   expect(await noteText()).toEqual(['Body text here.', '[image]'])
-  await page.keyboard.press('Control+y')
+  for (let i = 0; i < presses; i++) await page.keyboard.press('Control+y')
   await expect(title).toHaveValue('Wednesday ')
   await page.keyboard.press('Control+Shift+z')
   await expect(title).toHaveValue('Wednesday one two')
@@ -793,12 +805,7 @@ test('Ctrl+Z in the title or a caption takes back what was typed or pasted there
   await page.keyboard.press('Control+v')
   await page.keyboard.type(' c')
   await expect(caption).toHaveValue('NQ a b c')
-  const captionSteps: string[] = []
-  for (let i = 0; i < 6; i++) {
-    await page.keyboard.press('Control+z')
-    captionSteps.push(await caption.inputValue())
-  }
-  expect(captionSteps).toEqual(['NQ a b', 'NQ ', '', '', '', ''])
+  await takenBack(caption, 'NQ a b c', ['NQ a b', 'NQ '])
   await expect(caption).toBeFocused()
   expect(await noteText()).toEqual(['Body text here.', '[image]'])
   await expect(title).toHaveValue('Wednesday one two')

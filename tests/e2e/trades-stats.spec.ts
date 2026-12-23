@@ -636,7 +636,8 @@ test('the breakdown at 1400, 680 and 420 px and in three themes: nothing sideway
 test('nothing left running on any page: no interval, no frame loop, no animation', async () => {
   const { page } = await withSample()
   await view(page, 'calendar')
-  await page.waitForTimeout(700)
+  // After the start the word list is read in, a little at a time while nothing else is going on: a slow machine is still at it here.
+  await expect.poll(async () => (await idleFor(page, 700)).setTimeout, { timeout: 30_000 }).toBe(0)
   expect(await idleFor(page)).toEqual({ setInterval: 0, setTimeout: 0, requestAnimationFrame: 0, animations: 0 })
   await cell(page, '2026-11-25').click()
   await expect(page.getByTestId('day-page')).toBeVisible()

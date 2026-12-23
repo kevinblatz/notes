@@ -597,6 +597,8 @@ test('nothing left running: the doors, the player before and after the reveal, c
   const { app, page } = await withSample()
   await view(page, 'study')
   await page.waitForTimeout(700)
+  // After the start the word list is read in, a little at a time while nothing else is going on: a slow machine is still at it here.
+  await expect.poll(async () => (await idleFor(page, 700)).setTimeout, { timeout: 30_000 }).toBe(0)
   expect(await idleFor(page)).toEqual(IDLE)
   await page.getByTestId('study-door-replay').click()
   await expect(player(page)).toBeVisible()
