@@ -29,7 +29,7 @@ Against the other computer's newest whole state, item by item:
 - Setup: three-way, lists by id. Board: the later arrangement, rows it lacks after the neighbour they had. Pins: three-way set. Candles: the fuller day.
 - Q's memory, check-ins, lessons: only one side changed → that one, whole (a rule he removed stays removed). Both changed → the computer with the smaller device id merges with the app's own additive merge (`takePageStore`), the other waits for the result. Look at which page keys change by themselves (stamps, "seen" marks) and leave those out: two idle computers must not talk to each other for ever.
 
-**The same thing made twice**: today's session log is made by each computer on its own. From now on its id comes from its day (`session-log:<day>`, next free number when that one is in Trash), so both make the same note. Logs of one day that already have different ids, day pages of one day, and one trade imported from the same file on both: the smaller id stays, the writing of both goes into it, the other goes to Trash (an empty one just goes). Use what the app has (`shared/trades/together.ts`, `insertImportedEntry`, `settleDoubled`).
+**The same thing made twice**: today's session log is made by each computer on its own. From now on its id comes from its day (`session-log-<day>`, next free number when that one is in Trash), so both make the same note. Logs of one day that already have different ids, day pages of one day, and one trade imported from the same file on both: the smaller id stays, the writing of both goes into it, the other goes to Trash (an empty one just goes). Use what the app has (`shared/trades/together.ts`, `insertImportedEntry`, `settleDoubled`).
 
 **A round** (`tick`): look → take → send. Every 10 s while linked, when the window is shown, and at quit (at most 1.5 s: quitting must never hang; what was not sent goes at the next start). Sends wait for 8 s of quiet, 45 s at most. Idle computers send nothing.
 - Take: first the window stores what he is typing (`requestFlush`). He is typing, dragging, in a dialog or in the very note that would change → that item waits for the next round. All database changes in ONE transaction, then notes.db is committed, and only then sync.db: after a crash in between, the comparison above sees "same h" and nothing is wrong.
@@ -41,3 +41,12 @@ Against the other computer's newest whole state, item by item:
 - Our own device folder holding a state we did not write (a copied or restored profile): take a new device id.
 - He puts an older backup or daily copy back: that is a change like any other. It goes over, and what it lacks lands in Trash on the other computer.
 - A state in a newer format → "Update Trading Notes on this computer."
+
+## In the window
+
+`src/renderer/src/state/sync.ts` answers the main process (`src/main/syncHost.ts`).
+- **Before**: "may something come in?" No, while he typed in the last 3 s, composes, drags, records, or has a backup, an import or a dialog open. Otherwise everything typed is stored first, and the answer names what has to wait: a note under the drawing sheet, the trade whose box he is in, a trade that could not be stored, the setup while its sheet is open. The day's own boxes take words in with the caret in them, once no key was pressed for 20 s.
+- **After**: only the notes that came in are read again. The card at the top of what he sees stays there; tab, menu, page and scroll place stay. An open note changes block by block (`editor/inPlace.ts`): the caret stays in its words, and Ctrl+Z only takes back what is his.
+- **Both at once**: a save that finds the note or trade changed is put together with it (`state/merging.ts`, `state/together.ts`), never written over it.
+- **Q's memory** is the window's: `replacePageStore` (state/pageStore.ts) takes the other computer's whole, also what was removed there; `takePageStore('merge')` adds. A chat that shows is never swapped for another.
+- **Pictures** that were missing are asked for again after everything that comes in (`lib/latePictures.ts`).

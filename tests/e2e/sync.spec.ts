@@ -3,7 +3,7 @@
  * notes file, on this one machine. The folder is an ordinary one the test makes; no cloud is asked.
  * How it works: docs/SYNC.md. What the window does with what comes in: sync-window.spec.ts.
  */
-import { mkdtempSync, renameSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, renameSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ElectronApplication, Page } from '@playwright/test'
@@ -12,7 +12,7 @@ import type { Note, RichDoc } from '@shared/types'
 import { editorBody, focusView, makePng, notes, storedLayout, writeNote } from './helpers'
 import { expect, test } from './fixtures'
 import { launch, type Launched } from './launch'
-import { blankEntry, dayRecord, FRIDAY, FRIDAY_MORNING, legOf, accountOf, fromFile, openTrades, seedJournal, storedEntries } from './trades-helpers'
+import { blankEntry, dayRecord, FRIDAY, FRIDAY_MORNING, legOf, accountOf, fromFile, openCalendar, openTrades, seedJournal, storedEntries } from './trades-helpers'
 
 test.describe.configure({ timeout: 120_000 })
 /** A change goes over once he has paused, in a round of each of the two. */
@@ -31,7 +31,7 @@ interface Handle {
   library: {
     listLive: () => Note[]
     listTrash: () => Array<{ id: string; title?: string | null; preview?: string }>
-    loadAll: () => { pins: string[] }
+    layoutState: () => { pins: string[] }
     importImage: (input: object) => { id: string }
     createNote: (input: object) => unknown
     getPageStore: (days: boolean) => Record<string, string>
@@ -92,7 +92,7 @@ test('the first link into an empty app brings all of it', async () => {
     one.app,
     [
       fromFile(blankEntry({ rawText: 'an eval trade', shots: [], legs: [legOf('acct-eval', 12_500)] })),
-      fromFile(blankEntry({ rawText: 'a funded trade', legs: [legOf('acct-funded', -4_000)] })),
+      fromFile(blankEntry({ rawText: 'a funded trade', book: 'funded', legs: [legOf('acct-funded', -4_000)] })),
       dayRecord(FRIDAY, { rawText: 'about the day' })
     ],
     { accounts: [accountOf('acct-eval', { name: 'Eval one', kind: 'evaluation' }), accountOf('acct-funded', { name: 'Funded one', kind: 'funded' })] }
@@ -106,7 +106,7 @@ test('the first link into an empty app brings all of it', async () => {
   await expect(two.page.getByTestId('bring-here')).toHaveCount(0)
   await expect.poll(() => two.page.locator(`.board [data-picture="${picture}"] img`).evaluate((img) => (img as HTMLImageElement).naturalWidth), OVER).toBeGreaterThan(0)
   expect(await storedLayout(two.app)).toEqual(await storedLayout(one.app))
-  const pins = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as { __tnTest: Handle }).__tnTest.library.loadAll().pins)
+  const pins = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as { __tnTest: Handle }).__tnTest.library.layoutState().pins)
   expect(await pins(one.app)).toHaveLength(1)
   expect(await pins(two.app)).toEqual(await pins(one.app))
   const said = (entries: Entry[]) => entries.map((entry) => JSON.stringify([entry.id, entry.data])).sort()
@@ -249,6 +249,55 @@ test('the folder away: the app goes on, says so, and it goes over when it is bac
   await expect(notes(two.page).filter({ hasText: 'written without a cloud' })).toHaveCount(1, OVER)
   await openPanel(two.page)
   await expect(status(two.page)).toHaveText(/^Same as your (other )?(PC|Mac)\.Last change from it: \d{1,2}:\d\d [AP]M\.$/)
+  await one.quit()
+  await two.quit()
+})
+
+test('the plan of the day with the caret in it on both: what each writes is in the box of the other', async () => {
+  const [one, two] = [await computer(), await computer()]
+  await writeNote(one.page, ['something'])
+  await link(one.page, two.page)
+  for (const { app, page } of [one, two]) {
+    await app.evaluate((_electron, now) => (globalThis as unknown as { __tnTest: { setNow: (ms: number) => Promise<void> } }).__tnTest.setNow(now), FRIDAY_MORNING - 75 * 60_000)
+    await openCalendar(page)
+    await page.keyboard.press('Control+n')
+    await page.getByTestId('day-plan').click()
+  }
+  await one.page.keyboard.type('long above the overnight high')
+  // The box of the other takes it in once he has let go of it a while (state/sync.ts).
+  await expect(two.page.getByTestId('day-plan')).toHaveValue('long above the overnight high', { timeout: 45_000 })
+  await two.page.keyboard.press('Control+End')
+  await two.page.keyboard.press('Enter')
+  await two.page.keyboard.type('two losses and done')
+  await expect(one.page.getByTestId('day-plan')).toHaveValue('long above the overnight high\ntwo losses and done', { timeout: 45_000 })
+  await expect(two.page.getByTestId('day-plan')).toBeFocused()
+  await one.quit()
+  await two.quit()
+})
+
+test('a rule told to Q is known on the other, and forgotten there it is gone here; then both are quiet', async () => {
+  const [one, two] = [await computer(), await computer()]
+  await writeNote(one.page, ['something'])
+  await link(one.page, two.page)
+  const rules = (page: Page) => page.evaluate(() => (JSON.parse(localStorage.getItem('tn.q.coach.1') ?? '{}') as { facts?: Array<{ text: string }> }).facts?.map((fact) => fact.text) ?? [])
+  await one.page.getByTestId('tab-q').click()
+  await one.page.getByRole('textbox', { name: 'Message Q' }).fill('Remember that I wait for a retest.')
+  await one.page.keyboard.press('Enter')
+  await expect.poll(() => rules(two.page), OVER).toHaveLength(1)
+  await two.page.getByTestId('tab-q').click()
+  await expect(two.page.getByRole('article').filter({ hasText: 'I wait for a retest.' }).first()).toBeVisible(OVER)
+  await two.page.getByRole('button', { name: 'Q settings' }).click()
+  await two.page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Memory' }).click()
+  await two.page.getByRole('button', { name: /^Forget / }).first().click()
+  await expect.poll(() => rules(two.page)).toEqual([])
+  await expect.poll(() => rules(one.page), OVER).toEqual([])
+
+  // Nobody writes: neither sends anything, however long they look at each other.
+  await one.page.waitForTimeout(6000)
+  const files = (): string[] => readdirSync(cloud, { recursive: true, encoding: 'utf8' }).filter((path) => path.endsWith('.tnsync')).sort()
+  const before = files()
+  await one.page.waitForTimeout(6000)
+  expect(files()).toEqual(before)
   await one.quit()
   await two.quit()
 })

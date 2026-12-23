@@ -96,12 +96,16 @@ test('on the board: what he reads stays where it is, and a new note is there', a
   for (let n = 1; n <= 7; n++) await writeNote(page, [`Note ${n}`, 'one', 'two', 'three', 'four'])
   const ids = (await stored(app)).map((note) => ({ id: note.id, name: note.plainText.split('\n')[0] }))
   const id = (name: string): string => ids.find((one) => one.name === name)!.id
-  await page.getByTestId('board-scroll').evaluate((scroller) => (scroller.scrollTop = scroller.scrollHeight))
+  await page.getByTestId('board-scroll').evaluate((scroller) => (scroller.scrollTop = 5000))
+  // Cards that come into sight get their real height first.
+  await page.waitForTimeout(400)
   const seen = notes(page).filter({ hasText: 'Note 6' })
   const before = (await seen.boundingBox())!
   await comes(app, [{ note: { id: 'from-the-mac-1', lines: ['Written on the Mac', 'a', 'b', 'c'] } }, { note: { id: id('Note 1'), lines: ['Note 1', 'now with', 'many', 'more', 'lines', 'in', 'it'] } }, { trash: id('Note 2') }])
   await expect(notes(page).filter({ hasText: 'Written on the Mac' })).toHaveCount(1)
   await expect(notes(page).filter({ hasText: 'Note 2' })).toHaveCount(0)
+  await expect.poll(async () => Math.abs((await seen.boundingBox())!.y - before.y)).toBeLessThan(2)
+  await page.waitForTimeout(300)
   expect(Math.abs((await seen.boundingBox())!.y - before.y)).toBeLessThan(2)
   await expect(page.locator('.toast')).toHaveCount(0)
   await quit()
