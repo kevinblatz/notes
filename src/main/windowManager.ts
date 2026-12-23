@@ -47,6 +47,8 @@ export type ShowMode = 'focus' | 'inactive' | 'hidden'
  */
 export type KeyboardRelease = 'returned' | 'returned-below' | 'blur-below' | 'blur' | 'none'
 export type FlushOutcome = 'saved' | 'failed' | 'timeout' | 'unavailable'
+/** The longest Quit waits for words of his that are still on their way into the notes file. */
+const UNSAVED_WAIT_MS = 10_000
 
 export interface WindowManagerOptions {
   library: Library
@@ -943,23 +945,30 @@ export class WindowManager {
    *   failed       the window tried and the write failed (the note still shows "Not saved")
    *   timeout      the window did not answer in time
    *   unavailable  there is no loaded window, so there is nothing to write
+   * `unsaved` says whether the window still holds something of his that is not stored. While it does,
+   * the wait goes on past `timeoutMs` (the words may have to wait for a slow disk themselves), up to
+   * `UNSAVED_WAIT_MS`; not written by then counts as failed.
    */
-  requestFlush(timeoutMs: number, last = false): Promise<FlushOutcome> {
+  requestFlush(timeoutMs: number, last = false, unsaved: () => boolean = () => false): Promise<FlushOutcome> {
     const win = this.window
     if (!win || win.webContents.isDestroyed() || win.webContents.isLoading()) return Promise.resolve('unavailable')
     // A page that died cannot answer any more, and nobody knows what it still had.
     if (win.webContents.isCrashed()) return Promise.resolve('timeout')
     const token = `flush-${++this.flushCounter}`
     return new Promise<FlushOutcome>((resolve) => {
-      const timer = setTimeout(() => {
-        this.flushWaiters.delete(token)
-        resolve('timeout')
-      }, timeoutMs)
-      this.flushWaiters.set(token, (saved) => {
+      const asked = performance.now()
+      const end = (outcome: FlushOutcome): void => {
         clearTimeout(timer)
         this.flushWaiters.delete(token)
-        resolve(saved ? 'saved' : 'failed')
-      })
+        resolve(outcome)
+      }
+      const timeUp = (): void => {
+        if (win.webContents.isDestroyed() || win.webContents.isCrashed() || !unsaved()) end('timeout')
+        else if (performance.now() - asked >= UNSAVED_WAIT_MS) end('failed')
+        else timer = setTimeout(timeUp, 100)
+      }
+      let timer = setTimeout(timeUp, timeoutMs)
+      this.flushWaiters.set(token, (saved) => end(saved ? 'saved' : 'failed'))
       this.send('flush-request', { token, last })
     })
   }

@@ -399,6 +399,10 @@ async function main(): Promise<void> {
   } = { failSaves: false, quitChoice: 'ask', clockOffsetMs: 0, desktopSources: null, captureError: null, windowGeometry: null, lastWindowThumbnailSize: null, biasResponses: null, biasAsked: [], biasSent: {}, keyDown: false }
   const now = (): number => Date.now() + testHooks.clockOffsetMs
 
+  // Whether the window holds something of his that is not stored yet: kept up to date by the window,
+  // so that it can be read at a moment when there is no time to ask.
+  let unsavedInWindow = false
+
   /**
    * Quit, or with `restart` quit and start again (a restore is done at the next start; under test
    * there is no new start, the test starts the app itself). False when he chose to keep editing.
@@ -406,8 +410,8 @@ async function main(): Promise<void> {
   const quit = async (options: { restart?: boolean } = {}): Promise<boolean> => {
     if (quitInProgress) return true
     quitInProgress = true
-    // Give the window a moment to write the edit in progress.
-    const outcome = (await windows?.requestFlush(2500, true)) ?? 'unavailable'
+    // Give the window a moment to write the edit in progress, and words that are still on their way longer.
+    const outcome = (await windows?.requestFlush(2500, true, () => unsavedInWindow)) ?? 'unavailable'
     if (outcome === 'failed') {
       // The note could not be written. Never drop it silently: bring the notes forward and ask.
       windows?.show(true)
@@ -642,8 +646,6 @@ async function main(): Promise<void> {
   }
   setInterval(() => void copyRunning(), DAILY_CHECK_MS)
 
-  // Kept up to date by the window, so that it can be read at a moment when there is no time to ask.
-  let unsavedInWindow = false
   installQAi(manager)
   installUpgrade(manager, {
     profile,

@@ -20,6 +20,8 @@ interface Handles {
     setNow: (ms: number) => void
     windows: { hide: () => void; show: (focus: boolean) => void }
     shortcuts: { trigger: (id: string) => boolean }
+    testHooks: { quitChoice: 'ask' | 'keep' | 'quit' }
+    quit: () => Promise<boolean>
     library: { getDrafts: () => Record<string, string>; getPageStore: (chat: boolean) => Record<string, string> }
   }
 }
@@ -569,6 +571,44 @@ for (const place of PLACES) {
     expect(everywhereElse).toBe(pasted)
   })
 }
+
+/** The journal is fetched this much later: a slow disk, or a PC still busy with its own start. */
+const slowJournal = (ms: number): Promise<void> =>
+  ctx.app.evaluate(({ ipcMain }, late) => {
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...given: unknown[]) => Promise<unknown>> })._invokeHandlers
+    const load = handlers.get('tn:journal:load')!
+    handlers.set('tn:journal:load', async (...given) => {
+      await new Promise((resolve) => setTimeout(resolve, late))
+      return load(...given)
+    })
+  }, ms)
+const typeInTheBox = async (word: string): Promise<void> => {
+  await press('logTrade')
+  await expect(boxInput(ctx.page, 'overlay')).toBeFocused()
+  await ctx.page.keyboard.type(word)
+}
+const inTheBox = async (): Promise<string[]> => (await storedEntries(ctx.app)).map((entry) => entry.data.rawText)
+
+test('the quick trade box before the journal is there: Quit waits until the words are in the file', async () => {
+  await slowJournal(5000)
+  await typeInTheBox('apple')
+  await ctx.quit()
+  await start(ctx.dataDir)
+  expect(await inTheBox()).toEqual(['apple'])
+})
+
+test('words that are still not in the file after ten seconds: Quit asks before it drops them', async () => {
+  await slowJournal(14_000)
+  await typeInTheBox('bridge')
+  const quit = await ctx.app.evaluate(() => {
+    const { testHooks, quit } = (globalThis as unknown as Handles).__tnTest
+    testHooks.quitChoice = 'keep'
+    return quit()
+  })
+  expect(quit).toBe(false)
+  await expect(boxInput(ctx.page, 'overlay')).toHaveValue('bridge')
+  await expect.poll(inTheBox, { timeout: 15_000 }).toEqual(['bridge'])
+})
 
 // ---------------------------------------------------------------- what he can have back
 
