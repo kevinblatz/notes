@@ -1,11 +1,13 @@
 /** What can happen to the notes file of a computer that has a cloud folder. */
-import { mkdirSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
+import { IMAGE_NODE } from '@shared/content'
 import { sanitizeEntryData } from '@shared/trades/sanitize'
 import { openSync } from '../../../src/main/sync/engine'
-import { cleanupTempDirs, tempDir } from '../helpers'
+import { cleanupTempDirs, makePng, tempDir } from '../helpers'
+import { madeDay } from '../made-candles'
 import { Computer } from './computer'
 
 afterEach(cleanupTempDirs)
@@ -57,6 +59,37 @@ describe('the notes file of one computer', () => {
         expect(c.library.listTrash()).toEqual([])
         expect(c.library.loadJournal().entries).toHaveLength(1)
       }
+    }))
+
+  it('has a picture whose file is gone from this disk: it comes out of the cloud folder again', () =>
+    two(async (pc, mac, rounds) => {
+      const { id } = pc.library.importImage({ bytes: makePng(6, 4, [9, 9, 9]), name: 'chart.png', width: 6, height: 4, preview: null })
+      const note = pc.library.db.getNote('note-1-here')!
+      pc.library.saveNote({ id: note.id, expectedRevision: note.revision, content: { type: 'doc', content: [{ type: IMAGE_NODE, attrs: { attachmentId: id, width: 100, naturalWidth: 6, naturalHeight: 4 } }] } })
+      await rounds()
+      const file = (c: Computer): string => c.library.attachments.originalPath(c.library.db.getAttachment(id)!)
+      expect(existsSync(file(mac))).toBe(true)
+      const here = file(pc)
+      await pc.close()
+      rmSync(here)
+      await pc.open()
+      await rounds()
+      expect(readFileSync(here)).toEqual(readFileSync(file(mac)))
+    }))
+
+  it('is empty on a new computer, that has kept more minutes of a day by itself: the fuller day is on both', () =>
+    two(async (pc, mac, rounds) => {
+      const day = '2026-11-12'
+      const all = madeDay(day)
+      await mac.close()
+      for (const name of readdirSync(mac.dir)) if (/^(notes|history|sync)\.db/.test(name)) rmSync(join(mac.dir, name))
+      await mac.open()
+      mac.library.db.candles.keep(day, 'MES=F', all, 1)
+      pc.library.db.candles.keep(day, 'MES=F', all.slice(0, -50), 1)
+      await pc.tick('now')
+      await mac.link()
+      await rounds()
+      for (const c of [pc, mac]) expect(c.library.db.candles.packed(day, 'MES=F')!.minutes).toBe(all.length)
     }))
 
   it('and the record beside it is gone or damaged: they find each other again, and nothing doubles', () =>

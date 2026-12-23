@@ -8,7 +8,7 @@
  */
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isContentEmpty, isValidId } from '@shared/content'
 import { canon } from '@shared/sync/canon'
@@ -116,6 +116,8 @@ class Engine implements Sync {
   private toldAt = 0
   /** A picture came late: the window asks again for the ones it could not show. */
   private mended = false
+  /** Whether the files of the pictures were looked for since the start. */
+  private filesSeen = false
 
   constructor(
     private readonly host: SyncHost,
@@ -753,8 +755,22 @@ class Engine implements Sync {
     )
   }
 
+  /** A picture whose file is gone from this disk (an older copy of the notes put back, a file deleted by hand) comes out of the cloud folder again. Once after each start. */
+  private async lookForFiles(): Promise<void> {
+    const { db, attachments } = this.host.library
+    const names = await this.wait(readdir(attachments.dir).catch(() => null))
+    if (!names) return
+    this.filesSeen = true
+    const files = new Set(names)
+    for (const [id, { ref, missing }] of [...this.versions.pictures]) {
+      const row = missing || files.has(`${id}${EXTENSIONS[ref.mime] ?? '.png'}`) ? null : db.getAttachment(id)
+      if (row && !files.has(row.fileName)) this.versions.keepPicture(id, ref, true)
+    }
+  }
+
   /** Pictures that had not come when their note did. */
   private async mend(folder: CloudFolder): Promise<boolean> {
+    if (!this.filesSeen) await this.lookForFiles()
     const missing = [...this.versions.pictures].filter(([, picture]) => picture.missing)
     if (missing.length === 0) return false
     const { db } = this.host.library
@@ -900,8 +916,8 @@ class Engine implements Sync {
     const ours = known && !known.gone ? this.versions.value(key) : null
     // Of a day of the market the fuller one stays, whichever is the later: an older copy of the notes can have fewer minutes.
     if ((is === 'clash' || kind === 'candles') && ours !== null) {
-      // The setup every app starts with never stands against one he has made.
-      if (kind !== 'board' && kind !== 'pins' && known!.at > 0 !== item.at > 0) {
+      // The setup every app starts with never stands against one he has made. A day of the market has no such time.
+      if (kind !== 'board' && kind !== 'pins' && kind !== 'candles' && known!.at > 0 !== item.at > 0) {
         if (known!.at > 0) {
           changes.set(key, { ...known!, seen: short(seen, known!.v) })
           return true
