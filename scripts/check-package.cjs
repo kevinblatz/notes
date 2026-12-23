@@ -50,8 +50,7 @@ function wrongPrograms(folder) {
   return foldersIn(folder).flatMap((inner) => missingIn(inner, beside).map((line) => join(relative(folder, inner), line)))
 }
 
-async function check(folder) {
-  const asar = require('@electron/asar')
+async function check(folder, asar = require('@electron/asar')) {
   const { FuseV1Options, getCurrentFuseWire } = require('@electron/fuses')
   const exe = join(folder, 'Trading Notes.exe')
   const archive = join(folder, 'resources', 'app.asar')
@@ -65,12 +64,14 @@ async function check(folder) {
   const hash = createHash('sha256').update(asar.getRawHeader(archive).headerString).digest('hex')
   if (!readFileSync(exe).includes(hash)) wrong.push('the program does not hold the archive’s hash')
 
-  const files = asar.listPackage(archive).map((name) => name.replace(/\\/g, '/').replace(/^\//, ''))
+  // The archive gives a file out only by the name it has there: with backslashes on Windows.
+  const inArchive = new Map(asar.listPackage(archive).map((name) => [name.slice(1).replace(/\\/g, '/'), name.slice(1)]))
+  const files = [...inArchive.keys()]
   wrong.push(...wrongNames(files))
   const allowed = allowedSites(readFileSync(join(root, 'src/shared/bias/sources.ts'), 'utf8'))
   const scripts = files.filter((file) => /^out\/(main|preload)\/.*\.js$/.test(file))
   if (!scripts.includes('out/main/index.js')) wrong.push('the main process is not in the package')
-  for (const name of scripts) wrong.push(...wrongInCode(name, asar.extractFile(archive, name).toString('utf8'), allowed))
+  for (const name of scripts) wrong.push(...wrongInCode(name, asar.extractFile(archive, inArchive.get(name)).toString('utf8'), allowed))
 
   for (const name of ENGINE) if (!existsSync(join(folder, 'resources', 'q-dictation', name))) wrong.push(`dictation is missing ${name}`)
   wrong.push(...wrongPrograms(folder))
@@ -79,7 +80,7 @@ async function check(folder) {
   return `Package checked: ${Object.keys(LOCKS).length} locks, ${files.length} files, ${allowed.size} sites, dictation whole.`
 }
 
-module.exports = { allowedSites, wrongInCode, wrongNames, wrongPrograms }
+module.exports = { allowedSites, check, wrongInCode, wrongNames, wrongPrograms }
 
 if (require.main === module) {
   check(process.argv[2] ?? join(root, 'release', 'win-unpacked')).then(

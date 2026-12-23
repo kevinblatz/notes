@@ -1,13 +1,17 @@
 /** The check of the packed app (scripts/check-package.cjs): what it lets through and what it stops. */
+import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { expect, it } from 'vitest'
 import { ALLOWED_HOSTS } from '@shared/bias/sources'
 
-const { allowedSites, wrongInCode, wrongNames, wrongPrograms } = createRequire(import.meta.url)('../../scripts/check-package.cjs') as {
+const load = createRequire(import.meta.url)
+const asar = load('@electron/asar') as Archives & { createPackage(from: string, to: string): Promise<void> }
+const { allowedSites, check, wrongInCode, wrongNames, wrongPrograms } = load('../../scripts/check-package.cjs') as {
   allowedSites(source: string): Set<string>
+  check(folder: string, archives?: Archives): Promise<string>
   wrongInCode(name: string, code: string, allowed: Set<string>): string[]
   wrongNames(files: string[]): string[]
   wrongPrograms(folder: string): string[]
@@ -44,6 +48,61 @@ it('looks into every folder for a program that would miss something', () => {
     rmSync(folder, { recursive: true, force: true })
   }
 })
+
+it('goes through a whole package, and says everything that is wrong with it at once', async () => {
+  await inPackage({}, async (folder) => {
+    expect(await check(folder)).toBe(`Package checked: 5 locks, 4 files, ${ALLOWED_HOSTS.length} sites, dictation whole.`)
+    // On Windows the archive lists its files with backslashes, and knows them by no other name.
+    expect(await check(folder, onWindows)).toBe(await check(folder))
+  })
+  await inPackage({ locks: '11001100', main: 'fetch("https://api.example.com/v1")', hash: 'of another archive', without: 'ggml.dll' }, async (folder) => {
+    const said = await check(folder).then(String, (error: Error) => error.message)
+    expect(said.split('\n- ').slice(1)).toEqual([
+      'RunAsNode should be off',
+      'the program does not hold the archive’s hash',
+      'out/main/index.js names api.example.com',
+      'dictation is missing ggml.dll'
+    ])
+  })
+})
+
+interface Archives {
+  listPackage(file: string): string[]
+  extractFile(file: string, name: string): Buffer
+  getRawHeader(file: string): { headerString: string }
+}
+
+const onWindows: Archives = {
+  ...asar,
+  listPackage: (file) => asar.listPackage(file).map((name) => name.split(sep).join('\\')),
+  extractFile: (file, name) => {
+    if (name.includes('/')) throw new Error(`"${name}" was not found in this archive`)
+    return asar.extractFile(file, name.split('\\').join(sep))
+  }
+}
+
+/** A made-up package as electron-builder leaves it. `locks`: its eight switches ("1" is on), in Electron's order. */
+async function inPackage(
+  { locks = '01001100', main = 'fetch("https://www.federalreserve.gov/")', hash, without }: { locks?: string; main?: string; hash?: string; without?: string },
+  look: (folder: string) => Promise<void>
+): Promise<void> {
+  const folder = mkdtempSync(join(tmpdir(), 'tn-package-'))
+  try {
+    const [app, engine, archive] = [join(folder, 'source'), join(folder, 'resources', 'q-dictation'), join(folder, 'resources', 'app.asar')]
+    for (const part of [join(app, 'out', 'main'), engine]) mkdirSync(part, { recursive: true })
+    writeFileSync(join(app, 'package.json'), '{}')
+    writeFileSync(join(app, 'out', 'main', 'index.js'), main)
+    await asar.createPackage(app, archive)
+    const files = 'whisper-cli.exe whisper.dll ggml.dll ggml-base.dll ggml-cpu-x64.dll ggml-small.en-q5_1.bin msvcp140.dll vcruntime140.dll vcruntime140_1.dll vcomp140.dll'
+    for (const name of files.split(' ').filter((file) => file !== without)) writeFileSync(join(engine, name), needing('KERNEL32.dll'))
+    const switches = Buffer.concat([Buffer.from('dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX'), Buffer.from([1, locks.length]), Buffer.from(locks)])
+    const known = hash ?? createHash('sha256').update(asar.getRawHeader(archive).headerString).digest('hex')
+    writeFileSync(join(folder, 'Trading Notes.exe'), Buffer.concat([needing('KERNEL32.dll'), switches, Buffer.from(known)]))
+    await look(folder)
+  } finally {
+    rmSync(folder, { recursive: true, force: true })
+  }
+}
 
 /** A made-up 64-bit program that needs one DLL. */
 function needing(name: string): Buffer {
