@@ -3,8 +3,10 @@
  *   npm run icons
  * Runs inside Electron (no extra tooling needed) and writes:
  *   build/icon.ico, build/icon.png          application / installer icon
+ *   build/icon-mac.png                      the same on a Mac, with the margin its Dock expects
  *   resources/q.ico                        Q launcher icon
  *   resources/tray.ico, resources/tray.png  notification-area icon
+ *   resources/tray-mac.png                  the Mac's menu bar icon: black, which macOS colours itself
  * The generated files are committed, so a normal build never needs this script.
  */
 const { app, BrowserWindow } = require('electron')
@@ -14,12 +16,23 @@ const path = require('node:path')
 const root = path.join(__dirname, '..')
 
 // A charcoal sheet with three lines of writing; the first line carries the teal accent.
-const svg = (detail) => `
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+const svg = (detail, view = '0 0 64 64') => `
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="${view}">
   <rect x="3" y="3" width="58" height="58" rx="13" fill="#2b2d32" stroke="#555962" stroke-width="${detail ? 1.5 : 3}"/>
   <rect x="15" y="${detail ? 19 : 17}" width="22" height="${detail ? 5 : 7}" rx="2.5" fill="#6cb4ae"/>
   <rect x="15" y="${detail ? 30 : 29}" width="34" height="${detail ? 5 : 7}" rx="2.5" fill="#ece6da"/>
   <rect x="15" y="${detail ? 41 : 41}" width="27" height="${detail ? 5 : 7}" rx="2.5" fill="#ece6da" opacity="${detail ? 0.55 : 0.7}"/>
+</svg>`
+
+// The sheet is 824 of 1024 wide, as every app's icon in the Dock.
+const macSvg = (detail) => svg(detail, '-4.04 -4.04 72.08 72.08')
+
+const menuBarSvg = () => `
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36">
+  <rect x="4" y="4" width="28" height="28" rx="7" fill="none" stroke="#000" stroke-width="2.6"/>
+  <rect x="10" y="10.5" width="10" height="3" rx="1.5"/>
+  <rect x="10" y="16.5" width="16" height="3" rx="1.5"/>
+  <rect x="10" y="22.5" width="12" height="3" rx="1.5"/>
 </svg>`
 
 const qSvg = () => `
@@ -105,8 +118,13 @@ app.whenReady().then(async () => {
   const [big] = await make([512])
   const [tray32] = await make([32])
 
+  const [mac] = await make([1024], macSvg)
+  const [menuBar] = await make([36], menuBarSvg)
+
   fs.mkdirSync(path.join(root, 'build'), { recursive: true })
   fs.mkdirSync(path.join(root, 'resources'), { recursive: true })
+  fs.writeFileSync(path.join(root, 'build/icon-mac.png'), mac.png)
+  fs.writeFileSync(path.join(root, 'resources/tray-mac.png'), menuBar.png)
   fs.writeFileSync(path.join(root, 'build/icon.ico'), icoFromImages(appImages))
   fs.writeFileSync(path.join(root, 'build/icon.png'), big.png)
   fs.writeFileSync(path.join(root, 'resources/icon.png'), appImages[appImages.length - 1].png)

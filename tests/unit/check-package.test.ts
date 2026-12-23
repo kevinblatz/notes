@@ -8,10 +8,11 @@ import { expect, it } from 'vitest'
 import { ALLOWED_HOSTS } from '@shared/bias/sources'
 
 const load = createRequire(import.meta.url)
-const asar = load('@electron/asar') as Archives & { createPackage(from: string, to: string): Promise<void> }
-const { allowedSites, check, wrongInCode, wrongNames, wrongPrograms } = load('../../scripts/check-package.cjs') as {
+const asar = load('@electron/asar') as Archives & { createPackage(from: string, to: string): Promise<void>; uncacheAll(): void }
+const { allowedSites, check, checkMac, wrongInCode, wrongNames, wrongPrograms } = load('../../scripts/check-package.cjs') as {
   allowedSites(source: string): Set<string>
   check(folder: string, archives?: Archives): Promise<string>
+  checkMac(app: string): Promise<string>
   wrongInCode(name: string, code: string, allowed: Set<string>): string[]
   wrongNames(files: string[]): string[]
   wrongPrograms(folder: string): string[]
@@ -64,6 +65,37 @@ it('goes through a whole package, and says everything that is wrong with it at o
       'dictation is missing ggml.dll'
     ])
   })
+})
+
+it('goes through the app for the Mac the same way, and stops what only Windows runs', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'tn-package-'))
+  try {
+    const app = join(folder, 'Trading Notes.app')
+    const inside = join(folder, 'inside')
+    const resources = join(app, 'Contents', 'Resources')
+    const frameworks = join(app, 'Contents', 'Frameworks', 'Electron Framework.framework')
+    for (const name of [join(inside, 'out', 'main'), resources, frameworks]) mkdirSync(name, { recursive: true })
+    writeFileSync(join(inside, 'package.json'), '{}')
+    writeFileSync(join(inside, 'out', 'main', 'index.js'), 'start()')
+    const archive = join(resources, 'app.asar')
+    const pack = async (): Promise<void> => {
+      asar.uncacheAll()
+      await asar.createPackage(inside, archive)
+      writeFileSync(join(app, 'Contents', 'Info.plist'), createHash('sha256').update(asar.getRawHeader(archive).headerString).digest('hex'))
+    }
+    writeFileSync(join(frameworks, 'Electron Framework'), Buffer.concat([Buffer.from('dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX'), Buffer.from([1, 8]), Buffer.from('01001100')]))
+    await pack()
+    expect(await checkMac(app)).toMatch(/^Mac app checked: 5 locks, /)
+
+    writeFileSync(join(inside, 'NOTES.md'), 'of the folder it was built in')
+    await pack()
+    writeFileSync(join(resources, 'whisper.dll'), '')
+    writeFileSync(join(app, 'Contents', 'Info.plist'), 'of another archive')
+    const said = await checkMac(app).then(String, (error: Error) => error.message)
+    expect(said.split('\n- ').slice(1)).toEqual(['the app does not hold the archive’s hash', 'NOTES.md has no business in the app', 'Contents/Resources/whisper.dll is for Windows'])
+  } finally {
+    rmSync(folder, { recursive: true, force: true })
+  }
 })
 
 interface Archives {

@@ -17,6 +17,7 @@
     "icons": "electron scripts/make-icons.cjs",
     "package:win": "npm run build && electron-builder --win --x64 && node scripts/check-package.cjs release/win-unpacked",
     "package:dir": "npm run build && electron-builder --win --x64 --dir",
+    "package:mac": "npm run build && electron-builder --mac && node scripts/check-package.cjs \"release/mac-arm64/Trading Notes.app\" \"release/mac/Trading Notes.app\"",
     "prebuild": "node scripts/q-prepare.cjs"
   },
   "devDependencies": {

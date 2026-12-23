@@ -1,4 +1,4 @@
-# Packaging for Windows. Build with:  npm run package:win
+# Packaging. For Windows:  npm run package:win   For the Mac, on a Mac:  npm run package:mac
 appId: com.tradingnotes.app
 productName: Trading Notes
 copyright: Trading Notes
@@ -70,4 +70,32 @@ nsis:
   artifactName: Trading-Notes-Setup-${version}.${ext}
 portable:
   artifactName: Trading-Notes-Portable-${version}.${ext}
+mac:
+  category: public.app-category.productivity
+  icon: build/icon-mac.png
+  # A download for each kind of Mac: one that fits both is as big as the two together.
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+  files:
+    # A list of nothing but exceptions would bring in the whole folder.
+    - package.json
+    # koffi speaks to Windows only (src/main/foreground.ts).
+    - "!**/node_modules/koffi/**"
+    - "!**/node_modules/@koromix/**"
+  electronLanguages: [en]
+  # Signed by nobody ("ad hoc"): an Apple chip runs nothing without a signature, and one in a name
+  # costs money. With the hardened runtime such an app would refuse its own Electron.
+  identity: "-"
+  hardenedRuntime: false
+  notarize: false
+  extendInfo:
+    # macOS puts what cannot be seen to sleep; the candle timer and the banner go on while the notes are hidden.
+    LSAppNapIsDisabled: true
+    NSScreenCaptureUsageDescription: Snapshot puts a picture of your chart in today's log. It stays on this Mac.
+dmg:
+  title: Trading Notes ${version}
+  # The build on GitHub names the two for people: apple-chip and intel.
+  artifactName: Trading-Notes-Mac-${version}-${arch}.${ext}
+  writeUpdateInfo: false
 publish: null
