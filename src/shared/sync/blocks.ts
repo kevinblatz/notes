@@ -22,6 +22,7 @@ import { EDITED_AT, IMAGE_NODE, isBlank, storedTime, withoutTimes, WRITTEN_AT } 
 import { kindsOf, pictureSets, type BlockKind } from '../pictureWords'
 import type { RichNode } from '../types'
 import { canon } from './canon'
+import { holds } from './holds'
 import { pick, pickEach, same } from './three'
 
 /** What a caption may hold (content.ts). */
@@ -117,16 +118,22 @@ function likeness(x: Block, y: Block): number {
   return shared / few.size >= 0.75 ? Math.max(all, 0.5) : all
 }
 
-/** Whether `long` is `short` with more words: before it, after it or in between, and nothing taken out. */
-function onlyLonger(short: Block, long: Block): boolean {
+/** Whether `long` is `short` with more words: before it, after it or in between, and nothing taken out. `o`: the version both had, when it is known. */
+function onlyLonger(short: Block, long: Block, o: Block | null = null): boolean {
   const [few, many] = [short.words, long.words]
   if (few.length === 0 || few.length > many.length) return false
   const from = (start: number): boolean => few.every((word, index) => many[start + index] === word)
   for (let start = 0; start + few.length <= many.length; start++) if (from(start)) return true
   const text = few.join(' ')
   const more = many.join(' ')
-  // "at the low" and "at the low, then out"; a word broken off only where it is surely the same line.
-  if (more.startsWith(text) && (!/[\p{L}\p{N}]/u.test(more[text.length] ?? '') || (short.at !== null && short.at === long.at))) return true
+  // "at the low" and "at the low, then out"; a word broken off only where it is surely the same line
+  // he was still writing. A number never is: "risk 1" and "risk 15" are two things he said.
+  if (more.startsWith(text)) {
+    const rest = more.slice(text.length)
+    const number = /\d$/.test(text) && /^[.,:]?\d/.test(rest)
+    const written = short.at !== null && short.at === long.at && (o === null || text.startsWith(o.words.join(' ')))
+    if (!number && (!/^[\p{L}\p{N}]/u.test(rest) || written)) return true
+  }
   if (few.length < 3 || few.length < 0.6 * many.length) return false
   let next = 0
   for (const word of many) if (word === few[next]) next++
@@ -156,7 +163,7 @@ function onePicture(o: Block | null, a: Block, b: Block): RichNode | null {
   const caption = (from: Record<string, unknown> | null): string => String(from?.caption ?? '')
   const [first, second] = [caption(one), caption(two)]
   if (pick(was ? caption(was) : undefined, first, second).lost) {
-    attrs.caption = second.includes(first) ? second : first.includes(second) ? first : `${first} · ${second}`
+    attrs.caption = holds(second, first) ? second : holds(first, second) ? first : `${first} · ${second}`
     if (String(attrs.caption).length > MAX_CAPTION) return null
   }
   return earlier({ type: IMAGE_NODE, attrs }, a, b)
@@ -173,8 +180,8 @@ function oneLine(o: Block | null, a: Block, b: Block): RichNode | null {
   if (o && says(b) === says(o)) return put(a)
   // Emptied there and changed here: the words live.
   if (o && (a.blank || b.blank)) return put(a.blank ? b : a)
-  if (onlyLonger(a, b)) return put(b)
-  if (onlyLonger(b, a)) return put(a)
+  if (onlyLonger(a, b, o)) return put(b)
+  if (onlyLonger(b, a, o)) return put(a)
   return null
 }
 
@@ -203,7 +210,7 @@ function join(o: Block | null, a: Block | undefined, b: Block | undefined): Rich
   if (type === IMAGE_NODE && other === IMAGE_NODE) return pictureOf(a.node) === pictureOf(b.node) ? listed(onePicture(o, a, b)) : null
   if (HOLDERS.has(type)) return type === other ? oneHolder(o, a, b) : null
   if (LINES.has(type) && LINES.has(other)) return listed(oneLine(o, a, b))
-  if (type === 'codeBlock' && type === other && same(attrsOf(a), attrsOf(b))) return onlyLonger(a, b) ? [b.node] : onlyLonger(b, a) ? [a.node] : null
+  if (type === 'codeBlock' && type === other && same(attrsOf(a), attrsOf(b))) return onlyLonger(a, b, o) ? [b.node] : onlyLonger(b, a, o) ? [a.node] : null
   return null
 }
 const listed = (node: RichNode | null): RichNode[] | null => (node ? [node] : null)

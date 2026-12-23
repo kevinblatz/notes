@@ -9,7 +9,7 @@ import { NodeSelection, TextSelection } from '@tiptap/pm/state'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { ArrowLeft, Pencil, Plus, Tag, X } from 'lucide-react'
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent } from 'react'
-import { emptyDoc, extractCaptions, extractPlainText, IMAGE_NODE, SUGGESTED_TAGS, sanitizeTags } from '@shared/content'
+import { emptyDoc, extractCaptions, extractPlainText, IMAGE_NODE, MAX_TAGS, SUGGESTED_TAGS, sanitizeTags } from '@shared/content'
 import { drawingScaleAttr } from '@shared/drawing'
 import { qDefault, qMarkOf, type QMark } from '@shared/qSwitch'
 import { collectTags } from '@shared/search'
@@ -109,7 +109,7 @@ function TagRow({ tags, onChange, onSubmit, onDone }: { tags: string[]; onChange
     setValue('')
   })
   const add = (raw: string): void => {
-    const next = sanitizeTags([...tags, raw])
+    const next = sanitizeTags([...tags, raw], Math.max(MAX_TAGS, tags.length))
     if (next.length !== tags.length) onChange(next)
     setValue('')
   }

@@ -1,4 +1,4 @@
-/** LOSS: two computers on one plain folder, for the proofs beside this file. */
+/** Two computers on one plain folder, for the tests beside this file. */
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { openSync } from '../../../src/main/sync/engine'
@@ -15,7 +15,7 @@ export interface Pair {
   write: (c: Computer, id: string, ...lines: string[]) => void
 }
 
-export async function two(before: (pair: Pair) => void, how: (pair: Pair) => Promise<void>): Promise<void> {
+export async function two(before: (pair: Pair) => void | Promise<void>, how: (pair: Pair) => Promise<void>): Promise<void> {
   const clock = { now: Date.UTC(2026, 10, 16, 15) }
   const cloudDir = join(tempDir(), 'One Drive – Privé')
   mkdirSync(cloudDir)
@@ -39,7 +39,7 @@ export async function two(before: (pair: Pair) => void, how: (pair: Pair) => Pro
     await pc.open()
     await mac.open()
     for (let n = 0; n < 6; n++) write(pc, `note-${n}-here`, `line ${n}`)
-    before(pair)
+    await before(pair)
     await pc.link()
     await rounds(1)
     await mac.link()

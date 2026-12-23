@@ -1,5 +1,5 @@
 /** A note changed on both computers: one note with the writing of both (docs/SYNC.md, blocks.ts). */
-import { collectAttachmentIds, isBlank, isContentEmpty, sanitizeTags } from '../content'
+import { collectAttachmentIds, isBlank, isContentEmpty, sanitizeTags, withoutTimes } from '../content'
 import { newerQMark, Q_FIELD, qMarkOf } from '../qSwitch'
 import type { RichDoc, RichNode } from '../types'
 import { mergeBlocks } from './blocks'
@@ -18,7 +18,10 @@ export function picturesFor(ids: readonly string[], base: Record<string, Picture
   return out
 }
 
-/** In Trash only when it is on both: thrown away here and changed there, the changed one lives. */
+/**
+ * In Trash only when it is on both: thrown away here and changed there, the changed one lives. (With
+ * no version both have had, `mergeNote` and `mergeEntry` look whether it was changed there at all.)
+ */
 export const trashed = (a: number | null, b: number | null): number | null => (a === null || b === null ? null : Math.max(a, b))
 
 /** The blocks of a note, none when there are only empty lines: one both made empty is one empty line, and one empty line is nothing to put above the other's words. */
@@ -52,13 +55,17 @@ export function mergeNote(sides: Sides<NoteValue>): Merged<NoteValue> {
   const extra = pickEach(base?.extra, a.extra, b.extra)
   const mark = newerQMark(qMarkOf(a), qMarkOf(b))
   if (mark) extra[Q_FIELD] = mark
-  const deletedAt = trashed(a.deletedAt, b.deletedAt)
+  const named = title(base?.title, a.title, b.title)
+  const tagged = tags(base?.tags, a.tags, b.tags)
+  // Two histories of one backup: thrown away since on one, and the other says nothing it did not say then.
+  const thrownAway = base === null && a.deletedAt === null && b.deletedAt !== null && named === b.title && tagged.length === b.tags.length && same(withoutTimes(content), withoutTimes(b.content))
+  const deletedAt = thrownAway ? b.deletedAt : trashed(a.deletedAt, b.deletedAt)
   return {
     value: {
       ...pickEach(base, a, b),
-      title: title(base?.title, a.title, b.title),
+      title: named,
       content,
-      tags: tags(base?.tags, a.tags, b.tags),
+      tags: tagged,
       createdAt: Math.min(a.createdAt, b.createdAt),
       deletedAt,
       trashOrigin: deletedAt === null ? null : deletedAt === b.deletedAt ? b.trashOrigin : a.trashOrigin,

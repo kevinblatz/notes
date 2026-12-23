@@ -1,5 +1,6 @@
 /** The journal's setup, the arrangement of the board, the pins and the kept candles, changed on both computers (docs/SYNC.md). */
 import { DEFAULT_TIME_ZONE, defaultJournalConfig } from '../trades/defaults'
+import { sameAccounts } from '../trades/together'
 import type { AccountGroup, ImportPrefs, JournalConfig, ListItem } from '../trades/types'
 import { canon } from './canon'
 import { inOrder, mergeKeyed, mergeSet, pickEach, same } from './three'
@@ -40,13 +41,39 @@ function importing(base: ImportPrefs | undefined, a: ImportPrefs | undefined, b:
 }
 
 /**
+ * An account each computer made for itself (the same file brought in on both) is one: the smaller id
+ * stays. By the id that goes.
+ */
+function oneAccount(a: JournalConfig, b: JournalConfig): Map<string, string> {
+  const found = new Map<string, string>()
+  for (const [id, other] of sameAccounts(a.accounts, b.accounts)) found.set(id > other ? id : other, id > other ? other : id)
+  return found
+}
+
+/** The same with those ids in it. */
+export const withIds = <T>(value: T, map: ReadonlyMap<string, string>): T => JSON.parse(JSON.stringify(value), (_name, said: unknown) => (typeof said === 'string' ? (map.get(said) ?? said) : said)) as T
+
+function onIds(config: JournalConfig, map: ReadonlyMap<string, string>): JournalConfig {
+  const { accounts } = config
+  const now = (id: string): string => map.get(id) ?? id
+  return {
+    ...config,
+    accounts: accounts.map((account) => ({ ...account, id: now(account.id) })).filter((account, index, all) => all.findIndex((one) => one.id === account.id) === index),
+    groups: config.groups.map((group) => ({ ...group, members: group.members.map((member) => ({ ...member, accountId: now(member.accountId) })) })),
+    // What a kept view shows can be one account.
+    views: withIds(config.views, map)
+  }
+}
+
+/**
  * With no version both have had, the setup every journal starts with is the one: what he took out of
  * the starting lists on one computer does not come back from the other, where nobody touched them.
  */
 export function mergeConfig(sides: Sides<JournalConfig>): Merged<JournalConfig> {
-  const { base, a, b } = inOrder(sides)
-  if (same(a, b)) return { value: b }
-  const was = base ?? defaultJournalConfig(DEFAULT_TIME_ZONE, 0)
+  const sorted = inOrder(sides)
+  if (same(sorted.a, sorted.b)) return { value: sorted.b }
+  const ids = oneAccount(sorted.a, sorted.b)
+  const [a, b, was] = [sorted.a, sorted.b, sorted.base ?? defaultJournalConfig(DEFAULT_TIME_ZONE, 0)].map((config) => (ids.size > 0 ? onIds(config, ids) : config)) as [JournalConfig, JournalConfig, JournalConfig]
   const words = (list: 'setups' | 'confluences' | 'states' | 'mistakes'): ListItem[] => mergeKeyed(was[list], a[list], b[list], byId, item)
   const value: JournalConfig = {
     ...pickEach(was, a, b),

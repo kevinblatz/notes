@@ -1,7 +1,8 @@
 /**
  * A trade, a missed setup or a day's page changed on both computers: field by field, its accounts,
- * pictures and lists by their own names. Where both changed one field the later one stands, and the
- * older version as it was is the `spare`, which goes to Trash; a day's page has the writing of both.
+ * pictures and lists by their own names. What he wrote on both is all there: his paragraph and his
+ * lesson have the writing of both. Where both changed a field that holds one thing the later one
+ * stands, and the older version as it was is the `spare`, which goes to Trash.
  *
  * Nothing worked out is written here: a field goes with where it came from, the tidied paragraph and
  * the reader's marks go with the paragraph they were made of, and money and R are worked out when
@@ -11,6 +12,7 @@ import { MAX_SHOTS, tooLong } from '../trades/sanitize'
 import type { DayNotes, EntryData, ImportMark, Leg, Origin, ReaderRecord, ScalarField, Shot } from '../trades/types'
 import { mergeText } from './blocks'
 import { canon } from './canon'
+import { holds } from './holds'
 import { picturesFor, trashed } from './mergeNote'
 import { inOrder, mergeKeyed, mergeSet, pick, pickEach, same } from './three'
 import type { Merged, Sides } from './types'
@@ -74,19 +76,19 @@ function field(name: ScalarField, base: EntryData | null, a: EntryData, b: Entry
   return from(b)
 }
 
-const inside = (short: string, long: string): boolean => long.includes(short.trim())
+/** Words changed on both. One that says all the other does is enough; else both stand, line by line. */
+function bothWords(base: string | null, a: string, b: string): string {
+  if (a === b || a === base) return b
+  if (b === base) return a
+  return holds(b, a) && b.trim() !== '' ? b : holds(a, b) ? a : mergeText(base, a, b)
+}
 
-/** His paragraph. One that only goes on where the other ends is the longer one. */
-function paragraph(base: EntryData | null, a: EntryData, b: EntryData, lost: Lost): Pick<EntryData, 'rawText' | 'writeUp'> {
+/** His paragraph. The tidied one is of the paragraph it was made of. */
+function paragraph(base: EntryData | null, a: EntryData, b: EntryData): Pick<EntryData, 'rawText' | 'writeUp'> {
   const from = ({ rawText, writeUp }: EntryData): Pick<EntryData, 'rawText' | 'writeUp'> => ({ rawText, writeUp })
   if (a.rawText === b.rawText) return { rawText: b.rawText, writeUp: pick(base && base.rawText === b.rawText ? base.writeUp : undefined, a.writeUp, b.writeUp).value }
-  if (base && a.rawText === base.rawText) return from(b)
-  if (base && b.rawText === base.rawText) return from(a)
-  if (a.rawText.trim() === '' || (b.rawText.trim() !== '' && inside(a.rawText, b.rawText))) return from(b)
-  if (b.rawText.trim() === '' || inside(b.rawText, a.rawText)) return from(a)
-  if (a.kind === 'day' && b.kind === 'day') return { rawText: mergeText(base?.rawText ?? null, a.rawText, b.rawText), writeUp: null }
-  lost('rawText')
-  return from(b)
+  const rawText = bothWords(base?.rawText ?? null, a.rawText, b.rawText)
+  return rawText === b.rawText ? from(b) : rawText === a.rawText ? from(a) : { rawText, writeUp: null }
 }
 
 /** What the reader did: its marks lie in the paragraph as it was typed, so they are of the side whose paragraph stands. */
@@ -164,7 +166,9 @@ export function mergeEntry(sides: Sides<EntryValue>): Merged<EntryValue> {
   const [was, one, two] = [base?.data ?? null, a.data, b.data]
   let spare = false
   const lost: Lost = () => (spare = true)
-  const deletedAt = trashed(a.deletedAt, b.deletedAt)
+  // As for a note: thrown away since on one, and the other says what it said then.
+  const thrownAway = base === null && a.deletedAt === null && b.deletedAt !== null && same({ ...one, loggedAt: 0 }, { ...two, loggedAt: 0 })
+  const deletedAt = thrownAway ? b.deletedAt : trashed(a.deletedAt, b.deletedAt)
 
   /** The fields a newer version of the app put there, and the few with nothing of their own to know. */
   const own = new Set<string>([...Object.values(FIELDS).flat(), 'origins', 'rawText', 'writeUp', 'reader', 'legs', 'shots', 'timeframes', 'confluences', 'states', 'mistakes', 'rules', 'noteIds', 'review', 'imported', 'dayNotes'])
@@ -179,7 +183,7 @@ export function mergeEntry(sides: Sides<EntryValue>): Merged<EntryValue> {
     if (found.origin) data.origins[name] = found.origin
   }
 
-  Object.assign(data, paragraph(was, one, two, lost))
+  Object.assign(data, paragraph(was, one, two))
   data.reader = reader(was?.reader, one, two, data.rawText)
 
   // A thing of a list is the same thing with another origin: what he set himself stands.
@@ -200,7 +204,8 @@ export function mergeEntry(sides: Sides<EntryValue>): Merged<EntryValue> {
   data.legs = named(was?.legs, one.legs, two.legs, account, (before, x, y) => each(before, x, y, [['accountId', 'unnamed'], ['netCents', 'netFrom'], ['feesCents', 'feesFrom']], lost))
   data.shots = named(was?.shots, one.shots, two.shots, (shot: Shot) => `${shot.attachmentId} ${shot.role}`, (before, x, y) => each(before, x, y, [], lost))
 
-  data.review = each(was?.review, one.review, two.review, [], lost)
+  data.review = each(was?.review, one.review, two.review, [], (name) => (name === 'lesson' ? undefined : lost(name)))
+  data.review.lesson = bothWords(was?.review.lesson ?? null, one.review.lesson, two.review.lesson)
   data.review.lookedAt = Math.max(one.review.lookedAt ?? 0, two.review.lookedAt ?? 0) || null
   const imported = importMark(was?.imported, one.imported, two.imported, deletedAt === null)
   // Not there at all when it says nothing, as the app stores it.

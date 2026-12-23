@@ -86,6 +86,8 @@ export async function limited<T>(work: () => Promise<T>, ms = SHORT_MS): Promise
 }
 
 const STATE = /^state-(\d{10})\.tnsync$/
+/** What `write` calls a file until it is whole. */
+const TEMP = /\.[a-f0-9]{8}\.tmp$/
 const COMPUTER = /^[a-z0-9]{8,40}$/
 /** macOS puts these in place of a file it has not downloaded, or has taken off the disk. */
 const PLACEHOLDER = /^\.(.+)\.icloud$/
@@ -195,6 +197,17 @@ export class CloudFolder {
     }
   }
 
+  /** Half-written files of a round that was cut short. In our own folder nobody else writes; elsewhere only old ones are surely nobody's. */
+  async sweep(computer: string): Promise<void> {
+    for (const parts of [['computers', computer], ['pictures']]) {
+      for (const name of await this.list(...parts)) {
+        if (!TEMP.test(name)) continue
+        const found = parts.length === 2 ? null : await limited(() => stat(this.at(...parts, name))).catch(() => null)
+        if (parts.length === 2 || (found && Date.now() - found.mtimeMs > 24 * 60 * 60 * 1000)) await this.remove(...parts, name)
+      }
+    }
+  }
+
   async remove(...parts: string[]): Promise<void> {
     await limited(() => rm(this.at(...parts), { force: true })).catch(() => undefined)
   }
@@ -221,6 +234,8 @@ export interface StateHead {
   took: Record<string, number>
   /** Names this computer had before (a copied or restored profile gets a new one), and until when. */
   was: Array<{ id: string; at: number }>
+  /** Pictures that are damaged in the folder: whoever has them whole writes them again. */
+  bad?: string[]
 }
 
 /** One item of it: its mark, and its value and base as text, read only when they are needed. */
@@ -288,7 +303,8 @@ function readHead(line: string): StateHead | null {
   if (typeof head !== 'object' || head === null || !Number.isInteger(head.format) || !isText(head.computer) || !Number.isInteger(head.counter)) return null
   return {
     format: head.format!, computer: head.computer, counter: head.counter!, name: head.name === 'Mac' ? 'Mac' : 'PC', app: String(head.app ?? ''), at: isTime(head.at) ? head.at : 0,
-    took: typeof head.took === 'object' && head.took !== null ? head.took : {}, was: Array.isArray(head.was) ? head.was.filter((one) => isText(one?.id) && isTime(one.at)) : []
+    took: typeof head.took === 'object' && head.took !== null ? head.took : {}, was: Array.isArray(head.was) ? head.was.filter((one) => isText(one?.id) && isTime(one.at)) : [],
+    ...(Array.isArray(head.bad) ? { bad: head.bad.filter((sha) => isText(sha) && /^[a-f0-9]{64}$/.test(sha)) } : {})
   }
 }
 

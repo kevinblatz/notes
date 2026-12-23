@@ -104,6 +104,11 @@ export class Library {
     return join(this.dataDir, 'backups')
   }
 
+  /** There again under the same id, as today's session log is: from now on it is not one he deleted for good. */
+  isBack(id: string): void {
+    if (this.thrownAway.delete(id)) this.db.setSetting(THROWN_AWAY_SETTING, { ids: [...this.thrownAway] })
+  }
+
   close(): void {
     this.history.close()
     this.db.close()

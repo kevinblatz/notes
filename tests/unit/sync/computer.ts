@@ -6,7 +6,7 @@ import { changedDay, dayRows } from '@shared/qDays'
 import { isDayKey, isPageKey, type PageStore } from '@shared/pageStore'
 import type { RichDoc, RichNode } from '@shared/types'
 import type { Entry } from '@shared/trades/types'
-import type { SyncApplied, SyncPage } from '@shared/sync/types'
+import type { ItemKey, SyncApplied, SyncPage } from '@shared/sync/types'
 import type { Sync, SyncHost, SyncOptions } from '../../../src/main/sync/api'
 import { Library } from '../../../src/main/store/library'
 import type { NoteRecord } from '../../../src/main/store/db'
@@ -52,7 +52,7 @@ export class Computer {
   skew = 0
   /** How many times he is in the middle of something when he is asked. */
   busy = 0
-  leave = new Set<string>()
+  leave = new Set<ItemKey>()
   /** The window does not take Q's memory just now. */
   shy = 0
   /** Whatever was thrown at him. */

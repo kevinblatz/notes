@@ -1,5 +1,5 @@
 /** What the sync engine (engine.ts, `openSync`) needs from the app around it, and what it offers. */
-import type { SyncApplied, SyncPage, SyncPlace, SyncState } from '@shared/sync/types'
+import type { ItemKey, SyncApplied, SyncPage, SyncPlace, SyncState } from '@shared/sync/types'
 import type { Library } from '../store/library'
 
 /** The app around it (main/index.ts), or a test. */
@@ -10,11 +10,11 @@ export interface SyncHost {
   platform: NodeJS.Platform
   now(): number
   /**
-   * The window stores what he is typing, Q's memory too, and says which notes and trades are left
-   * alone this round (the one he is typing in, one being dragged). Null: he is in the middle of
+   * The window stores what he is typing, Q's memory too, and says which items are left
+   * alone this round (the note or trade he is typing in, the setup while it is open). Null: he is in the middle of
    * something, and nothing at all may change now.
    */
-  settle(): Promise<{ leave: ReadonlySet<string> } | null>
+  settle(): Promise<{ leave: ReadonlySet<ItemKey> } | null>
   /** Something came in: the open window shows it. */
   applied(what: SyncApplied): void
   /** Q's memory goes in through the window, and is in notes.db when this resolves. False: not now. */

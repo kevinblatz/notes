@@ -635,7 +635,7 @@ export async function live(plan: Plan, openSync: OpenSync, seed: number, seen?: 
       else if (what === 'typing') {
         c.busy = Math.floor(roll() * 3)
         const notes = c.library.listLive()
-        c.leave = new Set(notes.filter(() => roll() < 0.4).map((note) => note.id))
+        c.leave = new Set(notes.filter(() => roll() < 0.4).map((note) => `note/${note.id}` as const))
         world.story.push(`${world.story.length + 1}. ${c.name} is typing in ${[...c.leave].join(', ')}`)
       } else if (what === 'fault') {
         const fault = c.cloud.fault ? null : (['gone', 'full', 'held'] as const satisfies readonly Fault[])[Math.floor(roll() * 3)]!

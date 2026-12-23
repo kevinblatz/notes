@@ -1,5 +1,5 @@
-/** LOSS: more proofs of faults, not yet mended, and a few suspicions that turned out well. */
-import { copyFileSync, readdirSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
+/** What was once lost, doubled or stuck when two computers met, and is not any more (more in loss-engine.test.ts). */
+import { copyFileSync, existsSync, readdirSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { IMAGE_NODE } from '@shared/content'
@@ -58,8 +58,17 @@ describe('whole backups', () => {
           await c.tick('now')
         }
       }
-      const kept = readdirSync(mac.library.backupDir).filter((name) => name.startsWith('before-sync-'))
-      expect(kept.length, kept.join(', ')).toBeLessThanOrEqual(2)
+      const kept = (): string[] => (existsSync(mac.library.backupDir) ? readdirSync(mac.library.backupDir).filter((name) => name.startsWith('before-sync-')) : [])
+      expect(kept()).toEqual([])
+      mac.busy = 0
+      for (let n = 0; n < 4; n++) {
+        write(pc, 'note-1-here', `line ${n} of the night`)
+        await pc.tick('now')
+        clock.now += MINUTE
+        await mac.tick('now')
+      }
+      expect(mac.library.db.countLive()).toBe(6)
+      expect(kept()).toHaveLength(1)
     }))
 })
 
@@ -138,7 +147,7 @@ describe('merging', () => {
     const now = Date.UTC(2026, 10, 16, 15)
     const side = (rawText: string) => ({ data: sanitizeEntryData({ kind: 'trade', day: '2026-11-16', loggedAt: now, rawText } as never, now), createdAt: 1, deletedAt: null, pictures: {} })
     const { value: out, spare } = mergeEntry({ base: side('size open'), here: side('1 contract'), hereAt: 1, theirs: side('11 contracts'), theirsAt: 2 })
-    expect(`${out.data.rawText} | ${spare?.data.rawText ?? 'nothing in Trash'}`).toMatch(/(^|\| )1 contract( \||$)/)
+    expect(`${out.data.rawText} | ${spare?.data.rawText ?? 'nothing in Trash'}`).toMatch(/(^|\| )1 contract( \||$)/m)
   })
   it('of two long notes does not hold the app for seconds', { timeout: 60_000 }, () => {
     const lines = (from: string): string[] => Array.from({ length: 8000 }, (_, n) => `${from} line ${n} swept the low and went`)

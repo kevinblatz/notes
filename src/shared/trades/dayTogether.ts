@@ -1,10 +1,11 @@
 /** Two records of one trading day put together: the window's (a second record found on load) and a backup's (together.ts). */
+import { holds } from '../sync/holds'
 import { emptyDayNotes, MAX_SHOTS, tooLong } from './sanitize'
 import type { DayNotes, EntryData } from './types'
 
 /** `addition` after `words` as a new paragraph; nothing when the words already hold it. */
 function appended(words: string, addition: string): string {
-  if (addition.trim() === '' || words.includes(addition.trim())) return words
+  if (holds(words, addition)) return words
   return words.trim() === '' ? addition : `${words.replace(/\s+$/, '')}\n\n${addition}`
 }
 

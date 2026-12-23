@@ -9,8 +9,9 @@ import { newRowId } from '../store/db'
 import { JOURNAL_WORDS_SETTING, type AttachmentRow } from '../store/db'
 import { SESSION_LOG_FIELD } from '@shared/sessionLog'
 import { canon } from '@shared/sync/canon'
+import { holds } from '@shared/sync/holds'
 import { mergeEntry } from '@shared/sync/mergeEntry'
-import { mergeBoard, mergeCandles, mergeConfig, mergePins } from '@shared/sync/mergeLists'
+import { mergeBoard, mergeCandles, mergeConfig, mergePins, withIds } from '@shared/sync/mergeLists'
 import { mergeNote } from '@shared/sync/mergeNote'
 import { inOrder, mergeKeyed, pick, pickEach } from '@shared/sync/three'
 import type { ItemKey, ItemKind, Merged, Sides } from '@shared/sync/types'
@@ -18,8 +19,9 @@ import type { BoardValue, EntryValue, NoteValue, PictureRef } from '@shared/sync
 import { bookOf } from '@shared/trades/book'
 import { mergeDayData } from '@shared/trades/dayTogether'
 import { hasHisOwn, orderKeys, withNumbersOf } from '@shared/trades/import/once'
+import { onAccounts, sameAccounts } from '@shared/trades/together'
 import { entryAttachmentIds, isEmptyDay } from '@shared/trades/sanitize'
-import type { Entry, EntryData, JournalConfig } from '@shared/trades/types'
+import type { Account, Entry, EntryData, JournalConfig } from '@shared/trades/types'
 import type { TrashOrigin } from '@shared/types'
 import { dayRows, type DayRow } from '@shared/qDays'
 import { readFileSync } from 'node:fs'
@@ -211,6 +213,55 @@ export class Items {
     }
   }
 
+  // ------------------------------------------------------------------ accounts that are one
+
+  private joined: { config: string | null; ids: Map<string, string> } | null = null
+
+  /** The accounts that went into another one (mergeLists.ts `oneAccount`), by the id that went: a trade of a computer that has not heard of it yet still has that id. */
+  private accountIds(): ReadonlyMap<string, string> {
+    const config = this.library.db.settingText('journal')
+    if (this.joined?.config === config) return this.joined.ids
+    const here = new Set(this.library.db.getJournalConfig().accounts.map((account) => account.id))
+    const ids = new Map(Object.entries(this.versions.get<Record<string, string>>('accounts') ?? {}).filter(([id, now]) => !here.has(id) && here.has(now)))
+    this.joined = { config, ids }
+    return ids
+  }
+
+  /** `before`: the accounts of one of the sides, `now`: the ones there are from now on. */
+  private learnAccounts(before: readonly Account[], now: readonly Account[]): void {
+    const went = sameAccounts(now, before)
+    if (went.size === 0) return
+    const known = this.versions.get<Record<string, string>>('accounts') ?? {}
+    for (const [id, stays] of went) {
+      for (const [old, there] of Object.entries(known)) if (there === id) known[old] = stays
+      delete known[stays]
+      known[id] = stays
+    }
+    this.versions.set('accounts', known)
+    this.joined = null
+  }
+
+  /** As another computer has it, on the accounts there are here. */
+  onAccountsHere(key: ItemKey, value: unknown): unknown {
+    if (kindOf(key) !== 'entry' || value === null) return value
+    const ids = this.accountIds()
+    const { data } = value as EntryValue
+    const next = ids.size === 0 ? data : onAccounts(data, ids)
+    return next === data ? value : { ...(value as EntryValue), data: next }
+  }
+
+  /** A setup that is to be put in, with the accounts it lacks and a trade here is on: the app never takes such a one out (db.ts `saveJournalConfig`). */
+  withUsedAccounts(value: unknown): unknown {
+    const { db } = this.library
+    const config = value as ConfigValue
+    const there = new Set(config.accounts.map((account) => account.id))
+    const missing = db.getJournalConfig().accounts.filter((account) => !there.has(account.id))
+    if (missing.length === 0) return value
+    const [used, one] = [db.accountIdsInUse(), sameAccounts(config.accounts, missing)]
+    const kept = missing.filter((account) => used.has(account.id) && !one.has(account.id))
+    return kept.length === 0 ? value : { ...config, accounts: [...config.accounts, ...kept] }
+  }
+
   // ------------------------------------------------------------------ putting in
 
   /** In the caller's transaction. Q's memory goes in through the window instead (engine.ts). */
@@ -234,7 +285,18 @@ export class Items {
       }
       case 'config': {
         const { words, ...config } = value as ConfigValue
-        db.replaceJournalConfig({ ...config, ui: db.getJournalConfig().ui })
+        const before = db.getJournalConfig()
+        this.learnAccounts(before.accounts, config.accounts)
+        db.replaceJournalConfig({ ...config, ui: before.ui })
+        const ids = this.accountIds()
+        if (ids.size > 0) {
+          const ui = withIds(before.ui, ids)
+          if (canon(ui) !== canon(before.ui)) db.replaceJournalConfig({ ...config, ui })
+          for (const entry of db.listAllEntries()) {
+            const data = onAccounts(entry.data, ids)
+            if (data !== entry.data) db.putEntry({ ...entry, data })
+          }
+        }
         if (words > 0) db.setSetting(JOURNAL_WORDS_SETTING, words)
         return
       }
@@ -283,13 +345,16 @@ export class Items {
     switch (kindOf(key)) {
       case 'note':
         return twoOfOneName(sides as Sides<NoteValue>) ?? mergeNote(sides as Sides<NoteValue>)
-      case 'entry':
-        return mergeEntry(sides as Sides<EntryValue>)
+      case 'entry': {
+        const { base, here, theirs } = sides
+        return mergeEntry({ ...sides, base: this.onAccountsHere(key, base), here: this.onAccountsHere(key, here), theirs: this.onAccountsHere(key, theirs) } as Sides<EntryValue>)
+      }
       case 'config': {
         // How the tab is arranged is not part of it: the same for both sides, and taken off again.
         const { ui } = this.library.db.getJournalConfig()
         const full = (value: unknown): JournalConfig => ({ ...(value as ConfigValue), ui }) as JournalConfig
         const { ui: _ui, ...value } = mergeConfig({ ...sides, base: sides.base === null ? null : full(sides.base), here: full(sides.here), theirs: full(sides.theirs) }).value
+        for (const side of [sides.here, sides.theirs]) this.learnAccounts((side as ConfigValue).accounts, value.accounts)
         return { value: { ...value, words: Math.max((sides.here as ConfigValue).words, (sides.theirs as ConfigValue).words) } }
       }
       case 'board':
@@ -399,7 +464,7 @@ export interface Settled {
  * id stays with the writing of both, the other goes to Trash as it was. Both computers come to the
  * same, whichever does it first: nothing here depends on the clock or on which one is "here".
  */
-export function settleTwins(library: Library, items: Items, keys: Iterable<ItemKey>, leave: ReadonlySet<string>): Settled {
+export function settleTwins(library: Library, items: Items, keys: Iterable<ItemKey>, leave: ReadonlySet<ItemKey>): Settled {
   const { db } = library
   const out: Settled = { later: [], touched: [], drop: [] }
   for (const key of new Set(keys)) {
@@ -410,7 +475,7 @@ export function settleTwins(library: Library, items: Items, keys: Iterable<ItemK
       if (typeof day !== 'string') continue
       const logs = db.liveWithExtra(SESSION_LOG_FIELD, day)
       if (logs.length < 2) continue
-      if (logs.some((log) => leave.has(log.id))) {
+      if (logs.some((log) => leave.has(`note/${log.id}`))) {
         out.later.push(key)
         continue
       }
@@ -432,7 +497,7 @@ export function settleTwins(library: Library, items: Items, keys: Iterable<ItemK
       const isDay = entry.data.kind === 'day'
       const same = isDay ? db.dayRecords(entry.data.day).filter((other) => bookOf(other.data) === bookOf(entry.data)) : [entry, ...db.sameTradeAs(entry)]
       if (same.length < 2) continue
-      if (same.some((other) => leave.has(other.id))) {
+      if (same.some((other) => leave.has(`entry/${other.id}`))) {
         out.later.push(key)
         continue
       }
@@ -470,7 +535,7 @@ function oneTrade(keep: Entry, other: Entry): { data: EntryData; lost: boolean }
   if (!hasHisOwn(keep.data)) return { data: withNumbersOf(other.data, fuller), lost: false }
   // What he wrote on both, one under the other; of the rest each field from whichever has it, the later where both do.
   const words = [keep.data.rawText, other.data.rawText].map((text) => text.trim())
-  const rawText = words[0]!.includes(words[1]!) ? keep.data.rawText : words[1]!.includes(words[0]!) ? other.data.rawText : `${words[0]}\n\n${words[1]}`
+  const rawText = holds(words[0]!, words[1]!) ? keep.data.rawText : holds(words[1]!, words[0]!) ? other.data.rawText : `${words[0]}\n\n${words[1]}`
   const side = (entry: Entry): EntryValue => ({ data: withNumbersOf({ ...entry.data, rawText, loggedAt: keep.data.loggedAt }, fuller), createdAt: 0, deletedAt: null, pictures: {} })
   const { value, spare } = mergeEntry({ base: null, here: side(keep), hereAt: keep.updatedAt, theirs: side(other), theirsAt: other.updatedAt })
   return { data: value.data, lost: spare !== undefined && canon(spare.data) === canon(side(keep).data) }

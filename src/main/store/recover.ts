@@ -9,7 +9,7 @@
  * said so. The damaged file is moved into a folder of its own beside the copies, never deleted.
  */
 import { fsyncSync, mkdirSync, openSync, closeSync, writeFileSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import { collectAttachmentIds, isValidId, sanitizeDoc } from '@shared/content'
 import { entryAttachmentIds, isRowId, sanitizeEntryData } from '@shared/trades/sanitize'
@@ -31,6 +31,8 @@ export interface Recovery {
   since: CopyCounts
 }
 
+/** Beside the notes file: it is an older copy that took the place of a damaged one (sync/engine.ts `putBack`). */
+export const PUT_BACK_FILE = 'sync-put-back'
 /** In the backups folder: the notes to go on with, until he has said so. */
 const PREPARED = '.tn-recover'
 const SIDECARS = ['-wal', '-shm', '-journal'] as const
@@ -255,6 +257,12 @@ export function finishRecovery(profile: string, now: number): string | null {
     }
   }
   for (const suffix of ['', ...SIDECARS]) remove(live + suffix)
+  // The syncing has what he wrote since that copy was made, and must not take the older one for a change of his.
+  try {
+    writeFileSync(join(dirname(live), PUT_BACK_FILE), '')
+  } catch {
+    // Then the older one goes over like any change, and what it lacks lands in Trash.
+  }
   renameRetrying(prepared, live)
   try {
     remove(join(backupDirOf(profile), PREPARED))

@@ -7,16 +7,19 @@
  * he typed in the meantime is never written over.
  */
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { isContentEmpty, isValidId } from '@shared/content'
 import { canon } from '@shared/sync/canon'
 import type { ItemKey, SyncApplied, SyncPeer, SyncPlace, SyncState, SyncTrouble } from '@shared/sync/types'
+import { saysMore } from '@shared/trades/together'
+import type { Entry } from '@shared/trades/types'
 import type { BoardValue, EntryValue, NoteValue, PictureRef } from '@shared/sync/values'
 import { sha256Hex, sniffImage } from '../store/attachments'
 import { BACKUP_EXTENSION, exportBackup, timestampForFile } from '../store/backup'
 import type { AttachmentRow } from '../store/db'
+import { PUT_BACK_FILE } from '../store/recover'
 import type { Sync, SyncHost, SyncOptions } from './api'
 import { CloudAway, CloudFolder, countersIn, headOf, isFull, isGone, packState, stateName, STATE_FORMAT, TooSlow, unpackState, type StateHead, type StateItem } from './folder'
 import { idOf, Items, kindOf, settleTwins, spareId } from './items'
@@ -38,6 +41,10 @@ const PICTURE_ROUND_MS = 20_000
 /** Moving more notes or trades than this to Trash is done after a whole backup. */
 const MANY_TO_TRASH = 20
 const KEEP_STATES = 3
+/** Backups made before many notes went to Trash: the first one there is, and as many of the newest. */
+const KEEP_BACKUPS = 2
+/** A picture the folder did not give in time is left alone this long: one that never comes must not hold up the rest. */
+const SLOW_MS = 5 * 60 * 1000
 /** Another computer was on and has not taken what was sent for this long: it never arrived there. */
 const NOT_ARRIVING_MS = 24 * 60 * 60 * 1000
 const GONE_TEXT = 'null'
@@ -116,6 +123,16 @@ class Engine implements Sync {
   private toldAt = 0
   /** A picture came late: the window asks again for the ones it could not show. */
   private mended = false
+  /** Pictures the folder did not give in time, and until when they are left alone. */
+  private readonly slow = new Map<string, number>()
+  /** Pictures that are damaged in the folder, and whether the others have been told. */
+  private readonly bad = new Set<string>()
+  private tellBad = false
+  /** Pictures another computer found damaged there. */
+  private readonly again = new Set<string>()
+  private swept = false
+  /** The notes file is an older copy that took the place of a damaged one. */
+  private putBackFile: string
   /** Whether the files of the pictures were looked for since the start. */
   private filesSeen = false
 
@@ -130,6 +147,10 @@ class Engine implements Sync {
     this.counter = this.versions.get<number>('counter') ?? 0
     this.peers = this.versions.get<Record<string, Peer>>('peers') ?? {}
     if (this.place) this.folder = new CloudFolder(this.place.path)
+    this.putBackFile = join(dirname(options.stateFile), PUT_BACK_FILE)
+    // What the record knows is from before he stopped: nothing to go by.
+    if (!this.place) rmSync(this.putBackFile, { force: true })
+    this.versions.keepPlace(this.place, this.computer)
   }
 
   // ---------------------------------------------------------------- what the panel asks
@@ -188,6 +209,7 @@ class Engine implements Sync {
         this.versions.set('peers', {})
       }
     })
+    this.versions.keepPlace(this.place, this.computer)
     this.folder = new CloudFolder(folder)
     this.prepared = false
     this.unsent = true
@@ -199,7 +221,10 @@ class Engine implements Sync {
 
   async stop(): Promise<SyncState> {
     this.place = null
-    if (!this.closed) this.versions.set('place', null)
+    if (!this.closed) {
+      this.versions.set('place', null)
+      this.versions.keepPlace(null, this.computer)
+    }
     await this.pause()
     this.folder = null
     this.working = null
@@ -287,6 +312,10 @@ class Engine implements Sync {
         this.prepared = true
       }
       const own = await this.wait(this.ownStates(folder))
+      if (!this.swept && !this.closing) {
+        await this.wait(folder.sweep(this.computer))
+        this.swept = true
+      }
       if (!this.closing) {
         await this.readOthers(folder)
         more = await this.take(folder)
@@ -317,7 +346,9 @@ class Engine implements Sync {
     const quarter = Math.floor(this.host.now() / (15 * 60 * 1000))
     if (writes === this.seenWrites && quarter === this.seenDay) return
     const { versions, items } = this
+    if (this.seenWrites === '' && existsSync(this.putBackFile)) await this.putBack()
     const here = items.stamps()
+    for (const id of [...this.host.library.thrownAway]) if (here.has(`note/${id}`) || here.has(`entry/${id}`)) this.host.library.isBack(id)
     if (this.isLost(here)) this.startOver()
     const changes = new Map<ItemKey, Change>()
     let since = performance.now()
@@ -341,6 +372,7 @@ class Engine implements Sync {
       const known = versions.items.get(key)
       if (known && !known.gone && known.stamp === stamp) continue
       const read = items.read(key)
+      if (read && known && !known.gone && this.seenWrites === '') this.keepLater(key, known, read)
       if (read) this.changed(changes, key, known, read, fresh && kindOf(key) !== 'note' && kindOf(key) !== 'entry')
       await breath()
     }
@@ -364,6 +396,61 @@ class Engine implements Sync {
     versions.write(changes)
     this.seenWrites = writes
     this.seenDay = quarter
+  }
+
+  /**
+   * The notes file was damaged, and an older copy took its place (store/recover.ts). He did not go
+   * back to it: what he wrote since is in the record here, as it was at the last look, and goes in
+   * again. What the damaged file still gave can be newer than that, and stays.
+   */
+  private async putBack(): Promise<void> {
+    const { versions, items } = this
+    const { db } = this.host.library
+    let since = performance.now()
+    for (const last of [false, true]) {
+      for (const [key, known] of [...versions.items]) {
+        const kind = kindOf(key)
+        // The arrangement goes by the notes there are.
+        if ((kind === 'board' || kind === 'pins') !== last || kind === 'candles') continue
+        const here = items.read(key)
+        if (known.gone) {
+          if (kind === 'note' && here && here.at! <= known.at) db.trashNote(idOf(key))
+          if (kind === 'entry' && here && here.at! <= known.at) db.trashEntry(idOf(key))
+          continue
+        }
+        if (here && (hashOf(here.text) === (known.local ?? known.h) || (here.at !== null && here.at > known.at))) continue
+        const text = versions.value(key)!
+        if (kind === 'page') {
+          this.lost.set(idOf(key), JSON.parse(text) as string)
+          continue
+        }
+        const value: unknown = JSON.parse(text)
+        db.transaction(() => {
+          if (kind === 'note' || kind === 'entry') {
+            for (const [id, ref] of Object.entries((value as NoteValue).pictures)) {
+              if (db.getAttachment(id)) continue
+              db.insertAttachment({ ...ref, id, fileName: `${id}${EXTENSIONS[ref.mime] ?? '.png'}`, previewName: null })
+              // Its file is still there, or comes out of the folder again.
+              versions.keepPicture(id, ref, !existsSync(join(this.host.library.attachments.dir, `${id}${EXTENSIONS[ref.mime] ?? '.png'}`)))
+            }
+          }
+          items.put(key, value, known.at)
+        })
+        if (performance.now() - since > BREATH_MS) {
+          await this.breathe()
+          since = performance.now()
+        }
+      }
+    }
+    rmSync(this.putBackFile, { force: true })
+  }
+
+  /** An older copy of the notes was put back while the app was closed: a change like any other, but a trade has no earlier versions, so what it said since goes to Trash. */
+  private keepLater(key: ItemKey, known: Kept, read: { text: string; at: number | null }): void {
+    if (kindOf(key) !== 'entry' || read.at === null || read.at >= known.at || hashOf(read.text) === (known.local ?? known.h)) return
+    const entry = (text: string, updatedAt: number): Entry => ({ ...(JSON.parse(text) as EntryValue), id: idOf(key), revision: 0, updatedAt })
+    const [now, later] = [entry(read.text, read.at), entry(this.versions.value(key)!, known.at)]
+    if (now.deletedAt === null && later.deletedAt === null && saysMore(now, later)) this.keepSpare(key, JSON.parse(this.versions.value(key)!), known.at, this.news)
   }
 
   /** A version of an item that was made here from the one before it. */
@@ -440,6 +527,7 @@ class Engine implements Sync {
       this.versions.set('written', null)
       this.versions.set('unheard', null)
     })
+    this.versions.keepPlace(this.place, this.computer)
     this.unsent = true
   }
 
@@ -477,7 +565,7 @@ class Engine implements Sync {
         const path = ['computers', id, stateName(counter)] as const
         const found = await this.wait(folder.stampOf(...path))
         const bad = this.unread.get(path.join('/'))
-        if (!found || (bad && bad.stamp === found.stamp && bad.until > this.host.now())) continue
+        if (!found || (bad && bad.stamp === found.stamp && bad.until > this.host.now() && bad.until <= this.host.now() + 60_000)) continue
         const read = await this.wait(folder.read(...path).then(unpackState, (error: unknown) => {
           if (isGone(error)) return null
           throw error
@@ -495,6 +583,8 @@ class Engine implements Sync {
         this.peers[id] = { id, name: head.name, taken: before?.taken ?? 0, at: head.at, lastTakenAt: before?.lastTakenAt ?? null, was: head.was }
         this.versions.set('peers', this.peers)
         for (const item of read.items) item.from = id
+        for (const sha of head.bad ?? []) this.again.add(sha)
+        if (head.bad?.length) this.unsent = true
         this.incoming.set(id, { counter, items: read.items })
         for (const key of [...this.unread.keys()]) if (key.startsWith(`computers/${id}/`)) this.unread.delete(key)
         arriving = this.heard(head) ?? arriving
@@ -525,7 +615,9 @@ class Engine implements Sync {
       this.lost.clear()
       await this.lookHere()
     }
-    for (const [id, state] of [...this.incoming]) {
+    // What this computer said under an earlier name first: with that it knows again what came before what.
+    const before = new Set(this.was().map((one) => one.id))
+    for (const [id, state] of [...this.incoming].sort(([a], [b]) => Number(before.has(b)) - Number(before.has(a)))) {
       await this.settleSame(state)
       if (state.items.length > 0 && (await this.takeFrom(folder, id, state))) more = true
       if (state.items.length === 0) {
@@ -590,15 +682,20 @@ class Engine implements Sync {
   private async takeFrom(folder: CloudFolder, from: string, state: Incoming): Promise<boolean> {
     const name = this.state().peers.find((peer) => peer.id === from)?.name ?? null
     this.at('in', name)
-    if (!(await this.backUp(state))) return false
     const pictures = await this.fetchPictures(folder, state, name)
-    const settled = await this.settled()
+    let settled = await this.settled()
+    // Only once something can go in: a backup for every try would fill his disk.
+    if (settled && (await this.backUp(state))) settled = await this.settled()
     if (!settled) return false
     const { rows, notHere, rushed } = pictures
     await this.breathe()
     this.before = this.boardNow()
-    const ready = (item: StateItem): boolean => !notHere.has(item.key) && !settled.leave.has(idOf(item.key))
-    const rank = (item: StateItem): number => ['note', 'entry', 'candles', 'config', 'page', 'board', 'pins'].indexOf(kindOf(item.key))
+    const waits = (item: StateItem): boolean => notHere.has(item.key) || settled.leave.has(item.key)
+    // A trade is on accounts of the setup: it waits for that one.
+    const setupWaits = (): boolean => state.items.some((item) => kindOf(item.key) === 'config' && waits(item))
+    const ready = (item: StateItem): boolean => !waits(item) && !(kindOf(item.key) === 'entry' && setupIsOpen)
+    let setupIsOpen = setupWaits()
+    const rank = (item: StateItem): number => ['config', 'note', 'entry', 'candles', 'page', 'board', 'pins'].indexOf(kindOf(item.key))
     const todo = state.items.filter(ready).sort((a, b) => rank(a) - rank(b))
     // The arrangement goes by the notes there are: it waits for one that is still to come or to go.
     const open = state.items.some((item) => kindOf(item.key) === 'note' && !ready(item) && this.movesBoard(item))
@@ -611,8 +708,13 @@ class Engine implements Sync {
         // This takes a while: he may have gone somewhere else meanwhile.
         const again = await this.wait(this.host.settle())
         if (!again) break
-        for (const id of again.leave) settled.leave.add(id)
+        for (const key of again.leave) settled.leave.add(key)
         lastSettled = performance.now()
+        setupIsOpen = jobs.some((item) => kindOf(item.key) === 'config') && setupWaits()
+        const left = jobs.filter(ready)
+        const noteWaits = jobs.some((item) => kindOf(item.key) === 'note' && !ready(item))
+        jobs.splice(0, jobs.length, ...left.filter((item) => !(noteWaits && ['board', 'pins'].includes(kindOf(item.key)))))
+        if (jobs.length === 0) break
       }
       this.putSome(jobs, done, settled.leave, rows)
       this.tell(false)
@@ -631,7 +733,7 @@ class Engine implements Sync {
   }
 
   /** The window has stored what he typed, and the library has been looked at since. */
-  private async settled(): Promise<{ leave: Set<string> } | null> {
+  private async settled(): Promise<{ leave: Set<ItemKey> } | null> {
     const settled = await this.wait(this.host.settle())
     if (!settled) return null
     await this.lookHere()
@@ -645,14 +747,14 @@ class Engine implements Sync {
     return live !== (here !== null && here.deletedAt === null) || (item.value !== null && here === null)
   }
 
-  /** A whole backup before the first thing that comes in beside what is here, and before many go to Trash. False: it could not be made, so nothing comes in now. */
+  /** A whole backup before the first thing that comes in beside what is here, and before many go to Trash. True: one was made, which took a while. */
   private async backUp(state: Incoming): Promise<boolean> {
     const { library, appVersion } = this.host
     if (library.db.countEntries() === 0 && library.db.countLive() === 0) {
       this.versions.set('backedUp', true)
-      return true
+      return false
     }
-    let going = 0
+    const going: string[] = []
     for (const item of state.items) {
       const kind = kindOf(item.key)
       if ((kind !== 'note' && kind !== 'entry') || (item.value !== null && !item.value.includes('"deletedAt":'))) continue
@@ -660,20 +762,23 @@ class Engine implements Sync {
       if (!known || known.gone || verdict(known, item) !== 'take') continue
       const there = item.value === null ? null : (JSON.parse(item.value) as NoteValue | EntryValue)
       if (there !== null && there.deletedAt === null) continue
-      if ((JSON.parse(this.versions.value(item.key) ?? GONE_TEXT) as { deletedAt?: number | null } | null)?.deletedAt === null) going++
+      if ((JSON.parse(this.versions.value(item.key) ?? GONE_TEXT) as { deletedAt?: number | null } | null)?.deletedAt === null) going.push(known.v)
     }
     const first = this.versions.get<boolean>('backedUp') !== true
-    if (!first && going <= MANY_TO_TRASH) return true
-    // Once for this state, however many rounds it takes.
-    const mark = first ? 'first' : JSON.stringify(state.counter)
-    if (this.versions.get<string>('backedUpFor') === mark && !first) return true
+    if (!first && going.length <= MANY_TO_TRASH) return false
+    // Once for these, however many rounds it takes and whatever else comes meanwhile.
+    const saved = this.versions.get<unknown>('backedUpFor')
+    const had = new Set(Array.isArray(saved) ? saved : [])
+    if (!first && going.every((v) => had.has(v))) return false
     mkdirSync(library.backupDir, { recursive: true })
     const stem = join(library.backupDir, `before-sync-${timestampForFile(this.host.now())}`)
     let path = `${stem}.${BACKUP_EXTENSION}`
     for (let n = 2; existsSync(path); n++) path = `${stem}-${n}.${BACKUP_EXTENSION}`
     await this.wait(exportBackup(library, path, appVersion))
     this.versions.set('backedUp', true)
-    this.versions.set('backedUpFor', mark)
+    this.versions.set('backedUpFor', going)
+    const older = readdirSync(library.backupDir).filter((name) => name.startsWith('before-sync-') && name.endsWith(`.${BACKUP_EXTENSION}`)).sort()
+    for (const name of older.slice(1, -KEEP_BACKUPS)) rmSync(join(library.backupDir, name), { force: true })
     return true
   }
 
@@ -721,7 +826,7 @@ class Engine implements Sync {
       if (ids.every((id) => rows.has(id))) continue
       const item = state.items.find((one) => one.key === key)!
       const mark = `${key}:${item.v}`
-      const since = this.waiting.get(mark) ?? this.host.now()
+      const since = Math.min(this.waiting.get(mark) ?? this.host.now(), this.host.now())
       this.waiting.set(mark, since)
       // Long enough: it comes in, and its pictures when they arrive (`mend`).
       if (this.host.now() - since < PICTURES_MS) notHere.add(key)
@@ -730,26 +835,35 @@ class Engine implements Sync {
     return { rows, notHere, rushed }
   }
 
-  /** One picture out of the folder into the attachments; null when it is not there yet, or not whole. */
-  private async fetchPicture(folder: CloudFolder, names: ReadonlySet<string>, id: string, ref: PictureRef): Promise<AttachmentRow | null> {
+  /** One picture out of the folder into the attachments; null when it is not there yet, or not whole. `late`: also without its small one, which may never come. */
+  private async fetchPicture(folder: CloudFolder, names: ReadonlySet<string>, id: string, ref: PictureRef, late = false): Promise<AttachmentRow | null> {
     const load = async (sha: string): Promise<Buffer | null> => {
+      if ((this.slow.get(sha) ?? 0) > performance.now()) return null
       if (!names.has(sha)) {
         if (names.has(`.${sha}.icloud`)) folder.fetch('pictures', sha)
         return null
       }
       try {
         const bytes = await this.wait(folder.read('pictures', sha))
-        return sha256Hex(bytes) === sha && sniffImage(bytes) ? bytes : null
+        const whole = sha256Hex(bytes) === sha && sniffImage(bytes) !== null
+        this.slow.delete(sha)
+        if (whole) this.bad.delete(sha)
+        else if (!this.bad.has(sha)) {
+          this.bad.add(sha)
+          this.tellBad = this.unsent = true
+        }
+        return whole ? bytes : null
       } catch (error) {
+        if (error instanceof Stopped) throw error
         // One that is still coming down does not stop the others.
-        if (error instanceof TooSlow || error instanceof Stopped) throw error
+        if (error instanceof TooSlow) this.slow.set(sha, performance.now() + SLOW_MS)
         return null
       }
     }
     const bytes = await load(ref.sha256)
     if (!bytes) return null
     const preview = ref.preview ? await load(ref.preview) : null
-    if (ref.preview && !preview) return null
+    if (ref.preview && !preview && !late) return null
     return this.wait(
       this.host.library.attachments.bring({ id, bytes, sha256: ref.sha256, name: ref.originalName, width: ref.width, height: ref.height, createdAt: ref.createdAt, preview: preview && { bytes: preview, width: 0, height: 0 } })
     )
@@ -778,7 +892,7 @@ class Engine implements Sync {
     const until = performance.now() + PICTURE_ROUND_MS
     for (const [id, { ref }] of missing) {
       if (performance.now() > until) return true
-      const row = await this.fetchPicture(folder, names, id, ref)
+      const row = await this.fetchPicture(folder, names, id, ref, true)
       if (!row) continue
       db.mendAttachment(row)
       this.versions.keepPicture(id, ref)
@@ -791,7 +905,7 @@ class Engine implements Sync {
   // ---------------------------------------------------------------- putting it in
 
   /** As many of the jobs as fit in a breath, in one transaction; the versions are written after it (docs/SYNC.md, "A round"). */
-  private putSome(jobs: StateItem[], done: Set<StateItem>, leave: ReadonlySet<string>, rows: ReadonlyMap<string, AttachmentRow>): void {
+  private putSome(jobs: StateItem[], done: Set<StateItem>, leave: ReadonlySet<ItemKey>, rows: ReadonlyMap<string, AttachmentRow>): void {
     const { library } = this.host
     const changes = new Map<ItemKey, Change>()
     const purge: Array<{ key: ItemKey; item: StateItem | null }> = []
@@ -840,7 +954,7 @@ class Engine implements Sync {
     this.gather(news)
   }
 
-  private putTwins(leave: ReadonlySet<string>): void {
+  private putTwins(leave: ReadonlySet<ItemKey>): void {
     this.putSome([], new Set(), leave, new Map())
   }
 
@@ -910,7 +1024,7 @@ class Engine implements Sync {
       // The values read back below show it already.
       this.versions.pictures.set(id, { ref, missing: !row })
     }
-    let value = theirs
+    let value = this.items.onAccountsHere(key, theirs)
     let mine: { v: string; at: number } | null = null
     let was: WithValue[] = []
     const ours = known && !known.gone ? this.versions.value(key) : null
@@ -946,6 +1060,9 @@ class Engine implements Sync {
       if (pinned !== value && hashOf(canon(pinned)) !== item.h) mine ??= { v: this.versions.nextName(), at: Math.max(known?.at ?? 0, item.at) }
       value = pinned
     }
+    if (kind === 'config') value = this.items.withUsedAccounts(value)
+    // Not as they have it: they have to hear so.
+    if ((kind === 'config' || kind === 'entry') && value !== theirs && mine === null && hashOf(canon(value)) !== item.h) mine = { v: this.versions.nextName(), at: Math.max(known?.at ?? 0, item.at) }
     this.items.put(key, value, mine?.at ?? item.at)
     this.note(news, key)
     if (kind === 'note' || kind === 'entry') twins.add(key)
@@ -1171,10 +1288,13 @@ class Engine implements Sync {
   private async send(folder: CloudFolder, own: readonly number[], how: 'quiet' | 'now'): Promise<boolean> {
     const { versions } = this
     const now = this.host.now()
+    // His clock was fast and is right again: nothing was written later than now.
+    this.changedAt = Math.min(this.changedAt, now)
+    if (this.dirtyAt !== null) this.dirtyAt = Math.min(this.dirtyAt, now)
     // Someone emptied the folder: it is filled again.
     const missing = !own.includes(this.counter) || this.counter === 0
     if (!this.unsent && !missing) return false
-    let dirty = missing
+    let dirty = missing || this.tellBad || this.again.size > 0
     for (const item of versions.items.values()) if (item.sent !== item.v) dirty = true
     if (!dirty) {
       this.unsent = false
@@ -1191,8 +1311,10 @@ class Engine implements Sync {
     for (const [key, item] of versions.items) names.set(key, item.v)
     const head: StateHead = {
       format: STATE_FORMAT, computer: this.computer, counter, name: nameHere(this.host.platform), app: this.host.appVersion, at: now,
-      took: Object.fromEntries(Object.values(this.peers).map((peer) => [peer.id, peer.taken])), was: this.was()
+      took: Object.fromEntries(Object.values(this.peers).map((peer) => [peer.id, peer.taken])), was: this.was(),
+      ...(this.bad.size > 0 ? { bad: [...this.bad] } : {})
     }
+    this.tellBad = false
     const bytes = await this.wait(packState(head, pictures, this.all()))
     // Known as ours before it is there: a crash in between never makes it a stranger's.
     versions.together(() => {
@@ -1244,7 +1366,7 @@ class Engine implements Sync {
     }
     if (files.size > 0) {
       const names = new Set(await this.wait(folder.list('pictures')))
-      const open = [...files].filter(([sha]) => !names.has(sha) && !names.has(`.${sha}.icloud`))
+      const open = [...files].filter(([sha]) => this.again.has(sha) || (!names.has(sha) && !names.has(`.${sha}.icloud`)))
       const until = performance.now() + PICTURE_ROUND_MS
       let left = open.length
       for (const [sha, path] of open) {
@@ -1254,8 +1376,11 @@ class Engine implements Sync {
         // Damaged or gone here: whoever has it whole sends it.
         if (!bytes || sha256Hex(bytes) !== sha) continue
         await this.wait(folder.write('pictures', sha, bytes))
+        this.again.delete(sha)
       }
     }
+    // The others are not whole here either.
+    this.again.clear()
     return [...new Set(needed)]
   }
 }

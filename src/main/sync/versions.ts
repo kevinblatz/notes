@@ -10,7 +10,8 @@
  */
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import { createHash, randomBytes } from 'node:crypto'
-import { existsSync, renameSync, rmSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { decide } from '@shared/sync/decide'
 import type { ItemKey, Verdict, VersionMark } from '@shared/sync/types'
 import type { PictureRef } from '@shared/sync/values'
@@ -122,8 +123,13 @@ export class Versions {
   /** Something may be in `expected`. */
   private waits = true
 
+  /** Beside it: where he syncs and as which computer, so that a damaged record never ends it without a word. */
+  private readonly placeFile: string
+
   constructor(file: string) {
+    this.placeFile = join(dirname(file), 'sync-place.json')
     this.db = open(file)
+    if (this.get('computer') === undefined) this.startAgain()
     for (const row of this.stmt(`SELECT ${COLUMNS} FROM items`).all() as unknown as Row[]) {
       this.items.set(row.key as ItemKey, {
         v: row.v, h: row.h, at: row.at, seen: JSON.parse(row.seen) as string[], gone: row.gone === 1, binned: row.binned === 1,
@@ -132,6 +138,30 @@ export class Versions {
     }
     for (const row of this.stmt('SELECT id, ref, missing FROM pictures').all() as Array<{ id: string; ref: string; missing: number }>) {
       this.pictures.set(row.id, { ref: JSON.parse(row.ref) as PictureRef, missing: row.missing === 1 })
+    }
+  }
+
+  /** The record is new and he was syncing: it goes on, as a new computer, with what the old one left in the folder. */
+  private startAgain(): void {
+    try {
+      const { place, computer } = JSON.parse(readFileSync(this.placeFile, 'utf8')) as { place?: { name?: unknown; path?: unknown } | null; computer?: unknown }
+      if (typeof place?.name !== 'string' || typeof place.path !== 'string') return
+      this.set('place', { name: place.name, path: place.path })
+      this.set('last', { name: place.name, path: place.path })
+      if (typeof computer === 'string') this.set('was', [{ id: computer, at: Date.now() }])
+    } catch {
+      // Never synced here.
+    }
+  }
+
+  /** Beside the record. A disk that is full says so elsewhere. */
+  keepPlace(place: { name: string; path: string } | null, computer: string): void {
+    const temp = `${this.placeFile}.tmp`
+    try {
+      writeFileSync(temp, JSON.stringify({ place, computer }), { flush: true })
+      renameSync(temp, this.placeFile)
+    } catch {
+      rmSync(temp, { force: true })
     }
   }
 

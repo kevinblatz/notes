@@ -377,7 +377,7 @@ describe('while he works', () => {
       mac.busy = 1
       await mac.tick('quiet')
       expect(text(mac, B!)).not.toContain(other)
-      mac.leave = new Set([A!])
+      mac.leave = new Set([`note/${A!}` as const])
       await rounds(world, mac, 2)
       expect(text(mac, A!)).not.toContain(word)
       expect(text(mac, B!)).toContain(other)

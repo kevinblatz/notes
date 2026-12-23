@@ -1,4 +1,4 @@
-/** LOSS: proofs of faults, not yet mended. Each fails for the reason in its name. */
+/** What was once lost, doubled or changed under his hands when two computers met, and is not any more. */
 import { existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'

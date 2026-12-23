@@ -62,7 +62,10 @@ const MAX_DEPTH = 60
 const MAX_NODES = 200_000
 const MAX_TITLE = 200
 const MAX_TAG = 32
-const MAX_TAGS = 12
+/** What he can put on one note himself. */
+export const MAX_TAGS = 12
+/** What a note may hold: tags put on by two computers all stay. */
+const MOST_TAGS = 48
 const MAX_CAPTION = 2000
 
 export class ContentError extends Error {}
@@ -128,7 +131,7 @@ export function sanitizeTitle(value: unknown): string | null {
   return single.length > 0 ? single : null
 }
 
-export function sanitizeTags(value: unknown): string[] {
+export function sanitizeTags(value: unknown, most = MOST_TAGS): string[] {
   if (!Array.isArray(value)) return []
   const out: string[] = []
   const seen = new Set<string>()
@@ -139,7 +142,7 @@ export function sanitizeTags(value: unknown): string[] {
     if (tag.length === 0 || seen.has(key)) continue
     seen.add(key)
     out.push(tag)
-    if (out.length >= MAX_TAGS) break
+    if (out.length >= most) break
   }
   return out
 }

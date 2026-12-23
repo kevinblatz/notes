@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { ipcMain, type IpcMainEvent } from 'electron'
 import { z } from 'zod'
 import { IPC } from '@shared/ipc'
-import type { SyncPage, SyncPlace, SyncState } from '@shared/sync/types'
+import type { ItemKey, SyncPage, SyncPlace, SyncState } from '@shared/sync/types'
 import type { Sync, SyncHost, SyncOptions } from './sync/api'
 import type { Library } from './store/library'
 import type { WindowManager } from './windowManager'
@@ -103,7 +103,7 @@ export function startSync(context: SyncContext): SyncRunner {
       settle: async () => {
         if (closed || context.busy()) return null
         const said = await ask<z.infer<typeof zSettled>>(SETTLE_MS, (token) => windows.send('sync-settle', { token }))
-        return !said || said.busy || closed || context.busy() ? null : { leave: new Set(said.leave) }
+        return !said || said.busy || closed || context.busy() ? null : { leave: new Set(said.leave as ItemKey[]) }
       },
       applied: (what) => windows.send('sync-applied', what),
       takePage: async (page: Omit<SyncPage, 'token'>) => {
