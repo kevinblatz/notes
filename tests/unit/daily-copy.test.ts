@@ -69,7 +69,8 @@ describe('the daily copy', () => {
     expect(weekly).toEqual(['2027-02-04', '2027-01-31', '2027-01-24', '2027-01-17'])
     expect(kept[0]!.manifest.counts).toEqual({ notes: 3 + 59, trades: 3 })
     for (const copy of kept) expect(checkCopy(copy, true)).toBeNull()
-  })
+    // Sixty starts and sixty days of writing are a lot of files for a slow disk; the time is not what is tested.
+  }, 120_000)
 
   it('takes over what Q’s stores have not written since, and copies them in full again in a new week', () => {
     const profile = tempDir()
