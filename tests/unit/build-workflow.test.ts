@@ -16,6 +16,7 @@ interface Step {
   with?: Record<string, unknown>
 }
 interface Job {
+  'runs-on': string
   needs?: string | string[]
   if?: string
   permissions?: Record<string, string>
@@ -43,9 +44,9 @@ describe('the build on GitHub', () => {
     for (const name of tried) for (const step of uploads(jobs[name]!)) expect(String(step.with?.path)).not.toMatch(/release|\.exe/)
   })
 
-  it('puts the Mac’s two up only after both of its jobs have passed, and neither side waits for the other', () => {
+  it('puts the Mac’s two up only after all of its jobs have passed, and neither side waits for the other', () => {
     const tried = Object.keys(jobs).filter((name) => name.startsWith('mac') && !/offer|release/.test(name))
-    expect(tried).toEqual(['mac', 'mac-desktop'])
+    expect(tried).toEqual(['mac', 'mac-chip', 'mac-desktop'])
     expect(needs(jobs['mac-offer'])).toEqual(tried)
     expect(jobs['mac-offer']!.if).toBe(undefined)
     expect(uploads(jobs['mac-offer']!).map((step) => [step.with?.name, step.with?.path])).toEqual([
@@ -64,6 +65,20 @@ describe('the build on GitHub', () => {
     expect(order).not.toContain(-1)
     expect(order).toEqual([...order].sort((a, b) => a - b))
     expect(steps.slice(order.at(-1)).map((step) => step.if)).toEqual([undefined, undefined])
+  })
+
+  it('starts each Mac download on its own kind of Mac: the one for an Apple chip is the very file the other job made', () => {
+    expect([jobs.mac!['runs-on'], jobs['mac-chip']!['runs-on']]).toEqual(['macos-15-intel', 'macos-latest'])
+    expect(needs(jobs['mac-chip'])).toEqual(['mac'])
+    const steps = jobs['mac-chip']!.steps
+    const [fetched, named, started] = [
+      steps.findIndex((step) => step.uses?.startsWith('actions/download-artifact@') && step.with?.name === 'untested-mac' && step.with.path === 'release'),
+      steps.findIndex((step) => step.run?.includes('-apple-chip.dmg.untested') && step.run.includes('-arm64.dmg')),
+      steps.findIndex((step) => step.run?.includes('packed.spec.ts'))
+    ]
+    expect(fetched).toBeGreaterThan(0)
+    expect([named, started]).toEqual([fetched + 1, fetched + 2])
+    expect(steps[started]!.if).toBe(undefined)
   })
 
   it('hands over the very files that were looked into, installed, started and uninstalled', () => {
