@@ -282,7 +282,7 @@ export class Items {
   merge(key: ItemKey, sides: Sides<unknown>): Merged<unknown> | null {
     switch (kindOf(key)) {
       case 'note':
-        return mergeNote(sides as Sides<NoteValue>)
+        return twoOfOneName(sides as Sides<NoteValue>) ?? mergeNote(sides as Sides<NoteValue>)
       case 'entry':
         return mergeEntry(sides as Sides<EntryValue>)
       case 'config': {
@@ -309,6 +309,15 @@ export class Items {
 }
 
 const SHA = /^[a-f0-9]{64}$/
+
+/**
+ * The logs of one day have one name on every computer. One he threw away, and one he began since on
+ * the other computer, are two notes all the same: the first stays in Trash, beside the other.
+ */
+function twoOfOneName({ base, here, theirs }: Sides<NoteValue>): { value: NoteValue; spare: NoteValue } | null {
+  if (base !== null || here.createdAt === theirs.createdAt || (here.deletedAt === null) === (theirs.deletedAt === null)) return null
+  return here.deletedAt === null ? { value: here, spare: theirs } : { value: theirs, spare: here }
+}
 /** What Q keeps in mind of what he told it. */
 const MEMORY = 'tn.q.coach.1'
 
