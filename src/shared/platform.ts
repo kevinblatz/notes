@@ -10,6 +10,20 @@ export const isMac = (platform: string): boolean => platform === 'darwin'
 /** Who says no when a file or a key cannot be had. */
 export const systemName = (platform: string): string => (isMac(platform) ? 'macOS' : 'Windows')
 
+/** A program as macOS lists it: `lsappinfo info` of the one in front. Null when it does not say. */
+export function programIn(text: string): { pid: number; id: string } | null {
+  const pid = /\bpid"?\s*=\s*(\d+)/i.exec(text)?.[1]
+  const id = /(?:bundleID|CFBundleIdentifier)"?\s*=\s*"([\w.-]+)"/i.exec(text)?.[1]
+  return pid && id ? { pid: Number(pid), id } : null
+}
+
+/**
+ * Whether the program he was in has to be asked for by name, now that the notes are gone: only when macOS put this app
+ * or the Finder in front, which it does when it knows no better. Another program there is one he went to himself.
+ */
+export const mustAskFor = (wanted: string | null, front: { pid: number; id: string } | null, own: number): boolean =>
+  wanted !== null && front !== null && front.id !== wanted && (front.pid === own || front.id === 'com.apple.finder')
+
 const KEY_SIGNS: Record<string, string> = { Minus: '-', Plus: '+', Enter: '↵' }
 
 /** The keys named in a line he reads, as a Mac names them: "Bold (Ctrl+B)" is "Bold (⌘B)". */

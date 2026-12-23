@@ -50,14 +50,22 @@ test('over every desktop and above the others, with the keyboard while it is up 
   await toggle(app)
   await expect.poll(() => shown(app)).toBe(false)
 
+  /** For the log: who is in front, and whether macOS counts this app as the active one. */
+  const say = async (step: string): Promise<void> => console.log(`${step}: ${inFront().trim()}, active ${await app.evaluate(({ app: electronApp }) => electronApp.isActive())}`)
+  await say('hidden for the first time')
   spawnSync('open', ['-a', 'Calculator'])
   try {
     await expect.poll(inFront).toContain('Calculator')
+    // A program he is in has a window up.
+    await app.evaluate(() => new Promise((done) => setTimeout(done, 3000)))
+    await say('Calculator open')
     await toggle(app)
     await expect.poll(() => shown(app)).toBe(true)
     await expect.poll(() => typing(app)).toBe(true)
+    await say('notes up')
     await toggle(app)
     await expect.poll(() => shown(app)).toBe(false)
+    await say('notes gone')
     await expect.poll(inFront).toContain('Calculator')
 
     // Also when he came by the Dock, which puts the app itself in front.

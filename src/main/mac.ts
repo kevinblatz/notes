@@ -4,11 +4,12 @@
  * The notes and the banner are panels there: the one kind of window that also shows over a program
  * that fills the screen, on every desktop, while the app keeps its icon in the Dock. A panel takes
  * the keyboard without bringing the app to the front, so hiding it gives the keyboard back to the
- * program he was in by itself. Only when the app is in front too (he came by the Dock) does it have
- * to step back.
+ * program he was in by itself. When the app is in front too (he came by the Dock) it has to step
+ * back, and where macOS then puts another program in front than the one he was in, that one is asked for.
  */
+import { execFile, spawnSync } from 'node:child_process'
 import { app, Menu, systemPreferences, type BrowserWindow, type BrowserWindowConstructorOptions, type MenuItemConstructorOptions } from 'electron'
-import { appMenu, isMac, type MacMenuActions } from '@shared/platform'
+import { appMenu, isMac, mustAskFor, programIn, type MacMenuActions } from '@shared/platform'
 
 export const MAC = isMac(process.platform)
 
@@ -25,11 +26,33 @@ export function unhide(): void {
   if (app.isHidden()) app.show()
 }
 
+/** The program in front, as macOS has it (some 20 ms). */
+const inFront = (): ReturnType<typeof programIn> => programIn(spawnSync('/bin/sh', ['-c', 'lsappinfo info "$(lsappinfo front)"'], { encoding: 'utf8', timeout: 500 }).stdout ?? '')
+
+/** The program he was in when the notes came up; null when that was this app. */
+let cameFrom: string | null = null
+let turn = 0
+
+/** Before the notes take the keyboard: which program he is in. */
+export function noteProgram(): void {
+  turn++
+  const front = inFront()
+  if (front) cameFrom = front.pid === process.pid ? null : front.id
+}
+
 /** The app steps back, and the program he was in is in front again; what else it shows (the banner) stays. */
 export function handBack(): void {
-  if (!app.isActive()) return
-  app.once('did-resign-active', () => app.show())
-  app.hide()
+  if (app.isActive()) {
+    app.once('did-resign-active', () => app.show())
+    app.hide()
+  }
+  // Looked at twice: macOS takes a moment to decide, and now and then it decides on the Finder.
+  const now = ++turn
+  for (const after of [120, 600]) {
+    setTimeout(() => {
+      if (now === turn && mustAskFor(cameFrom, inFront(), process.pid)) execFile('/usr/bin/open', ['-b', cameFrom!], () => {})
+    }, after)
+  }
 }
 
 /** The notes stay where they are and let go of the keyboard. (blur() would put them behind every other window.) */

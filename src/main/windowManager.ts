@@ -32,7 +32,7 @@ import {
   type SavedWindowState
 } from '@shared/windowBounds'
 import { appUsedLast, foregroundApi, handleFromBuffer, isReturnTarget, SHELL_CLASSES, type WindowHandle } from './foreground'
-import { handBack, letGo, MAC, MAC_WINDOW, onEveryDesktop, unhide } from './mac'
+import { handBack, letGo, MAC, MAC_WINDOW, noteProgram, onEveryDesktop, unhide } from './mac'
 import { keepPageAlive } from './pageAlive'
 import type { Library } from './store/library'
 import { lockWindow } from './windowLock'
@@ -514,6 +514,7 @@ export class WindowManager {
     // The window that has the keyboard now gets it back when the notes are done with it.
     // Noted before restore(), which activates a minimized window.
     if (focus) this.noteForegroundWindow(win)
+    if (MAC && focus && !win.isFocused()) noteProgram()
     if (MAC) unhide()
     if (win.isMinimized()) win.restore()
     if (!isUsablyVisible(win.getNormalBounds(), this.displays())) this.reconcileDisplays()
