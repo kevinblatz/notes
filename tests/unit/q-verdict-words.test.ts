@@ -32,6 +32,7 @@ const LESSONS = ['fieldwork.ts', 'linksAuction.ts', 'linksFlow.ts', 'simply.ts']
 /** Everything else that holds such a word: how the string starts, and why it is no verdict. */
 const FACTS: Record<string, Array<readonly [start: string, why: string]>> = {
   'src/main/snapshot.ts': [['best', 'how finely a picture is made smaller']],
+  'src/renderer/src/q/ask/slots.ts': [['(?:red|green|losing', 'words of his that Q looks for: how the day before went']],
   'src/shared/bias/read.ts': [
     ['Week so far', 'the market’s week up to now'],
     ['Today so far', 'the market’s day up to now']

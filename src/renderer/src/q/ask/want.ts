@@ -322,6 +322,7 @@ const NOTES = [
   any('how (?:was|did) i (?:feel|feeling|sleep|slept)', 'how (?:much|long|many hours) did i sleep'),
   any('why did (?:i|we) (?:take|enter|S|get (?:in|out)|close|hold|cut|exit)')
 ]
+const TAKEN = any('traded?|taken?|took|played|done|been in')
 const SEEN = any(
   'have (?:i|we) (?:ever )?(?:seen|(?:traded|had|done|taken|been in) (?:this|that|it|one))',
   '(?:last|other) times? i (?:saw|seen|marked|noted|see|had) .*|when did i last (?:see|have|mark|note|draw)|(?:pull|bring) up my last|similar',
@@ -331,8 +332,11 @@ const SEEN = any(
 
 /** When he began and when he stopped, on a day or as a rule. */
 export const ITS_HOURS = any('(?:when|what time|how (?:late|early)) (?:did|do) i (?:usually |normally |typically |tend to |mostly )*(?:stop|start|finish|begin|quit|trade)(?! (?:M|S|T|losing|winning|best|worst|better|worse|well))')
+/** "How often is my bias right", "was I wrong on direction": how his call went, and nothing he wrote. */
+const HIS_READ = /\b(?:bias|reads?|direction|calls?)\b.*\b(?:right|correct|wrong|accurate|accuracy)\b|\b(?:right|correct|wrong) (?:on|about|with) (?:my |the )?(?:bias|read|direction)\b/
 const notes: Group = (q) => {
   const { is, found } = q
+  if (is(HIS_READ) && !is(any('why|what (?:was|is|did)'))) return undefined
   if (is(ITS_HOURS)) return is(any('do i')) ? 'record' : 'recap'
 
   // The number of a level.
@@ -344,7 +348,8 @@ const notes: Group = (q) => {
 
   // What he saw before, and what price did then.
   if (!isWhatIf(q)) {
-    if (is(SEEN)) return 'seen'
+    // "Have I taken this breaker short before" asks for his trades, and how many they were; what he saw is in his notes.
+    if (is(SEEN)) return is(TAKEN) && found.tags.length ? 'count' : 'seen'
     if (is(any('seen? (?:this|that|it|one|these|something|anything|an?|the|T|like)')) && is(any('before|like|have i|ever'))) return 'seen'
     if (is(any('looks? (?:like|familiar)')) && !is(any('how (?:does|do|did|is)')) && !is(starts('what|show'))) return 'seen'
     if (is(/\blast time\b.*\b(?:we|it|price|M|the F|T|this|happened|closed|broke|F|i (?:had|saw|got))\b|\blast time$/) && !found.last) return 'seen'
@@ -424,6 +429,8 @@ const weighed: Group = (q) => {
   if (twoSides(q) && BY_NAME.some(([named, sides]) => q.says(named) && sides(found) < 2)) return undefined
   // "My average winner on longs or shorts": that figure for each side, not which side does better.
   if (is(/\b(?:average|avg|typical|usual) G\b/)) return undefined
+  // "How fast am I back in after a loss": until the next one, and not how long he holds.
+  if (is(any('how (?:quick|quickly|fast|soon)\\b.*\\b(?:back in|another|again|re ?enter|next)'))) return undefined
   if (is(any('how (?:long|quick|quickly|fast|soon|many (?:minutes|hours))', 'hold(?:ing)? times?|(?:average|typical|usual|normal|longest|shortest) hold|time in (?:a )?(?:trades?|G)', '(?:longest|shortest)\\b.*\\b(?:held|hold|holding|trade|been in|was in|in a)', '(?:hold|holding|stay in|sit in|held) (?:my |the |on to |onto )?G|(?:hold|held)(?: [SMTFK])? (?:longer|shorter|too long)|cut (?:my |the )?(?:losers|losses)|let(?:ting)? (?:my |the |a )?(?:G|it|them|trades?)(?: \\w+)? run'))) return 'hold'
   if (found.mistakes.some((m) => m.id === 'held-loser')) return 'hold'
 
@@ -517,7 +524,7 @@ export const EACH_DAY = /\bday by day\b|\bby (?:the )?day\b|^(?:how (?:was|were|
 export function unitOf(line: Line, text: string): Ask['unit'] {
   const kind = 'best|worst|biggest|good|bad|green|red|winning|losing|average|typical|normal|usual|a|per|each|every'
   for (const unit of ['week', 'month'] as const) if (any(`(?:${kind}) (?:single |ever )?${unit}`, `how many (?:G |green |red |good |bad )?${unit}s`).test(line.words)) return unit
-  if (EACH_DAY.test(line.words) || any(`(?:${kind}|trading|many|last|G|most|single|what|which)(?: [a-z])? days?`, 'in (?:a|one|1) (?:single )?day').test(text)) return 'day'
+  if (EACH_DAY.test(line.words) || any(`(?:${kind}|trading|many|last|G|most|single|what|which)(?: [a-z])? days?`, 'in (?:a|one|1) (?:single )?day', '(?:streaks?|run) (?:in|of|by) days', 'day streaks?', 'days (?:in a row|straight)').test(text)) return 'day'
   // "How many of my last ten days were green": of those days, not of their trades.
   if (line.pieces.some((piece) => piece.mark === 'D' && /\bdays\b/.test(piece.words)) && any('(?:how many|which|any|most|all) of (?:my |the |these |those )?D|(?:were|are) (?:all )?(?:of )?(?:my |the |these |those )?D (?:all |mostly )?G').test(text)) return 'day'
   return line.pieces.some((piece) => /^[GL]$/.test(piece.mark) && any('days?|sessions?').test(piece.words)) ? 'day' : 'trade'
@@ -578,6 +585,10 @@ export const MEASURED: Readonly<Record<Measure, RegExp>> = {
 const RESULT = 'loss(?:es)?|losers?|reds?|red ones?|l|wins?|winners?|greens?|green ones?|trades?'
 const kindOf = (word: string): 'losses' | 'wins' | 'trades' => (/^(?:l|loss|loser|red)/.test(word) ? 'losses' : /^t/.test(word) ? 'trades' : 'wins')
 
+/** What he'd have done with a trade he was in: its stop, and where he got out. He took it all the same, and only the prices say how it would have ended. */
+const IN_IT = /\b(?:held|hold|let)\b.*\b(?:target|tp|run|runners?|win|longer|them|it)\b|\bstayed in\b|\b(?:moved?|moving|trail(?:ed|ing)?|tightened|widened)\b.*\b(?:stops?|breakeven|break even|be)\b/
+const WAY_OUT: ReadonlySet<string> = new Set(['moved-stop', 'cut-early', 'held-loser'])
+
 export function ruleOf(line: Line, found: Found): Rule | null {
   const words = line.words
   const count = (word: string | undefined): number => (word ? (NTH[word] ?? numberOf(word)) : 1)
@@ -599,7 +610,7 @@ export function ruleOf(line: Line, found: Found): Rule | null {
   // "Waited 10 minutes after each loss".
   const wait = new RegExp(String.raw`\b(?:wait(?:ed)?|paused?|sat out|sat|break|took|off)\b.*?\b(${A_NUMBER}|an?) (minutes?|hours?|min|mins)\b.*\b(?:loss|losses|loser|losing|lost|red)\b`).exec(words)
   if (wait) return { kind: 'wait', minutes: (/^an?$/.test(wait[1]!) ? 1 : numberOf(wait[1]!)) * (wait[2]!.startsWith('h') ? 60 : 1) }
-  if (/\b(?:held|hold|let)\b.*\b(?:target|tp|run|runners?|win)\b/.test(words)) return { kind: 'target' }
+  if (IN_IT.test(words) || WAY_OUT.has(found.but?.mistake ?? '') || found.mistakes.some((mistake) => WAY_OUT.has(mistake.id))) return { kind: 'target' }
 
   // "Never on a Friday", "only longs", "done by 10".
   if (found.clocks.length && any('stop(?:ped)?|quit|done|out|never|no|not|cut|finished|walked').test(words)) return { kind: 'never' }

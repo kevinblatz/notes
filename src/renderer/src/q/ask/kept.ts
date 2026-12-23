@@ -373,10 +373,12 @@ export async function readsOf(of: Of): Promise<Answer | null> {
   const { readsAnswer } = await import('../notes/answers')
   return readsAnswer(asRead(of.asked), of.before, of.now)
 }
+/** "Have I taken a long like this": trades like one, which Similar setups finds (coach.ts asks it next). */
+const TAKEN = /\b(?:trad(?:e|ed|es)|taken?|took|played|done|been in)\b/i
 export async function seenOf(ask: Ask, of: Of): Promise<Answer> {
   const reads = !ask.days && !ask.clock && (await readsOf(of))
   if (reads) return reads
-  const words = looksFor(ask.about)
+  const words = TAKEN.test(of.asked) ? [] : looksFor(ask.about)
   if (words.length) return written(ask, words, of)
   return { text: 'I can’t tell what to look for. Name the level or the pattern, or open the note it’s in.', lost: true }
 }

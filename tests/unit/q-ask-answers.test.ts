@@ -114,6 +114,41 @@ describe('more than one question in a line', () => {
   })
 })
 
+describe('a question whose words look like another one', () => {
+  it('the day before is no trade before: Q says it cannot go by it', async () => {
+    for (const question of ['how do i trade after a red day', 'how was i the day after a big loss', 'my shorts after two green days', 'do i chase the day after a win'])
+      expect((await asks(question, entries, world)).text, question).toBe('I can’t answer that by the day before yet.')
+    expect((await asks('how do i trade after a red one', entries, world)).text).toMatch(/^Trades right after a loss: /)
+  })
+  it('days in a row are counted in days', async () => {
+    const days = new Map<string, number>()
+    for (const { data } of taken) days.set(data.day, (days.get(data.day) ?? 0) + data.legs.reduce((sum, leg) => sum + leg.netCents!, 0))
+    const longest = (red: boolean): number => {
+      let [run, most] = [0, 0]
+      for (const sum of days.values()) most = Math.max(most, (run = (red ? sum < 0 : sum > 0) ? run + 1 : 0))
+      return most
+    }
+    expect((await asks('how many days in a row was i red', entries, world)).text).toMatch(new RegExp(`^${longest(true)} red days? in a row, `))
+    for (const question of ['most green days in a row', 'my longest green streak in days'])
+      expect((await asks(question, entries, world)).text, question).toMatch(new RegExp(`^${longest(false)} green days? in a row, `))
+  })
+  it('being right on direction, and how soon he was back in, are left to the page that knows it', async () => {
+    for (const question of ['how often is my bias right', 'how many times was i right but got stopped out', 'how fast am i back in after a loser', 'what if i never moved my stop to breakeven'])
+      expect((await asks(question, entries, world)).lost, question).toBe(true)
+    // His win rate, said another way.
+    expect((await asks('how often am i right', entries, world)).text).toBe((await asks('what is my win rate', entries, world)).text)
+  })
+  it('a stop he moved or a winner he cut was taken all the same: only the prices say how it would have ended', async () => {
+    for (const question of ['what if i didnt cut my winners', 'what if i held my longs longer', 'what if i had trailed my stop'])
+      expect((await asks(question, entries, world)).text, question).toMatch(/^I can’t tell\. I don’t have the prices after you got out\./)
+  })
+  it('the first hour against the rest of the day is two halves of his days', async () => {
+    const text = (await asks('first hour vs the rest of the day', entries, world)).text
+    expect(text).toContain('The first hour: ')
+    expect(text).toContain('Other hours: ')
+  })
+})
+
 describe('a time said his way', () => {
   it('is that time of that day, and never the whole of it', async () => {
     const DAY9 = '2026-12-09'

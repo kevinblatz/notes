@@ -270,6 +270,12 @@ export function takeSlots(line: Line, names: Names, world: AskWorld): Found {
     found.nth = nth
     found.onward = onward || null
   }
+  // "After a red day", "the day after a big loss": how the day before went is no slot of his trades.
+  const HOW = String.raw`(?:(?:an?|my|the|one|i|had|have|took|take|taking|getting|got|having|big|huge|nice|really|very|real|straight|consecutive|${A_NUMBER}) )*`
+  const THAT_WAY = String.raw`(?:red|green|losing|winning|profitable|bad|good|rough|worst|best|down|up|great|terrible|big|awful|shit|shitty)`
+  each(line, String.raw`(?:on |the |a )*(?:days?|sessions?|weeks?) (?:right |just )?after ${HOW}(?:${THAT_WAY} )*(?:${LOST}|${WON}|days?|weeks?|ones?|cpi|ppi|pce|nfp|fomc|fed|news)\b|(?:come back |bounce back |bouncing back )?after ${HOW}(?:${THAT_WAY} )+(?:days?|weeks?|sessions?)(?: in a row| straight)?`, 'O', (m) => {
+    found.problem ??= `I can’t answer that by the ${/week/.test(m[0]) ? 'week' : 'day'} before yet.`
+  })
   each(line, String.raw`(?:right )?(?:(?:come|comes|came|coming|bounce|bounced|bouncing|recover|recovered|recovering|fight|fought)(?: back)? (?:after|from|off)|after|following|off|coming off|once i am down) ${LEAD}(?:(${A_NUMBER}) (?:straight )?)?(?:(${LOST})|(${WON}))(?: in a row| straight| back to back| (?:on )?(?:the|my) (?:first|last|previous)(?: (?:one|trade))?(?! of))?|(?:the )?next (?:trade|one) after ${LEAD}(?:(${LOST})|(${WON}))`, 'O', (m) => {
     order((m[2] ?? m[4]) ? 'afterLoss' : 'afterWin', m[1] && numberOf(m[1]) > 1 ? numberOf(m[1]) : null)
   })
@@ -337,7 +343,7 @@ export function takeSlots(line: Line, names: Names, world: AskWorld): Found {
   })
 
   // "When I don't chase", "when I'm not tilted": the trades without it.
-  each(line, String.raw`(?:(?:when|if|where|that|while|days|trades) )*(?:i )?(?:do|did|am|was|were|have) not (?:(?:being|feeling|feel|get|got|getting|too|so|really|even) )*([XEP])\1*|(?:without|no|not) (?:(?:being|feeling|getting|any|the) )*([XEP])\2*`, 'N', (m) => {
+  each(line, String.raw`(?:(?:when|(?<!\bwhat )if|where|that|while|days|trades) )*(?:i )?(?:do|did|am|was|were|have) not (?:(?:being|feeling|feel|get|got|getting|too|so|really|even) )*([XEP])\1*|(?:without|no|not) (?:(?:being|feeling|getting|any|the) )*([XEP])\2*`, 'N', (m) => {
     const [from, to] = [m.index!, m.index! + m[0].length]
     const list = (m[1] ?? m[2]) === 'X' ? found.mistakes : found.states
     const at = list.findIndex((item) => item.at >= from && item.at < to)

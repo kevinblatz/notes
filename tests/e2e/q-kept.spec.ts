@@ -138,7 +138,7 @@ test('a local model that hangs holds nothing up: he types on, a trade is saved, 
   await expect(page.locator('.qc-feedback')).toHaveCount(0)
 
   // One that gives up: Q answers by itself, and says nothing about it.
-  await tell(page, 'explain order blocks')
+  await tell(page, 'talk me through patience')
   await expect(page.locator('.qc-feedback')).toHaveText('Checking…')
   await answer('')
   await expect(lines(page).last()).toContainText('Built-in')

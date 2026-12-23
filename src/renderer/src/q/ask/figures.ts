@@ -452,7 +452,7 @@ export function top(ask: Ask, of: Of): Answer {
   const scope = scopeFor(ask, of, { ...ask, outcome: null })
   const money = moneyIn(of, rows, ask.measure === 'r' ? 'r' : ask.measure === 'gross' ? 'gross' : undefined)
   const lost = ask.outcome === 'loss'
-  if (ask.measure === 'streak') return answer(under(scope, streak(rows, lost ? 'loss' : 'win', of)))
+  if (ask.measure === 'streak') return answer(under(scope, ask.unit === 'day' ? daysInARow(rows, lost, of, money) : streak(rows, lost ? 'loss' : 'win', of)))
   if (ask.measure === 'drawdown') return answer(under(scope, drawdown(rows, of, money)))
   if (ask.unit !== 'trade') {
     const groups = spansOf(ask.unit, rows, of, money)
@@ -494,6 +494,18 @@ function streak(rows: readonly Taken[], outcome: 'win' | 'loss', of: Of): string
   if (!most.length) return `no ${outcome === 'win' ? 'wins' : 'losses'} there.`
   const [from, to] = [most[0]!.day, most.at(-1)!.day]
   return `${count(most.length, outcome, outcome === 'win' ? 'wins' : 'losses')} in a row, ${from === to ? onDay(from, of.today) : `${dateOf(from, of.today)} to ${dateOf(to, of.today)}`}. ${capital(sumWords(figuresOf(of, most)))}${sumWords(figuresOf(of, most)) ? '.' : ''}`.trim()
+}
+/** "How many days in a row was I red": by what the trades of each made together. */
+function daysInARow(rows: readonly Taken[], lost: boolean, of: Of, money: Money): string {
+  let run: Taken[][] = []
+  let most: Taken[][] = []
+  for (const { rows: own, sum } of spansOf('day', rows, of, money)) {
+    run = sum !== null && (lost ? sum < 0 : sum > 0) ? [...run, own] : []
+    if (run.length > most.length) most = run
+  }
+  if (!most.length) return `no ${lost ? 'red' : 'green'} day there.`
+  const [from, to] = [most[0]![0]!.day, most.at(-1)![0]!.day]
+  return `${count(most.length, `${lost ? 'red' : 'green'} day`)} in a row, ${from === to ? onDay(from, of.today) : `${dateOf(from, of.today)} to ${dateOf(to, of.today)}`}. ${sumWords(figuresOf(of, most.flat(), money))}.`
 }
 /** From the high of his closed trades down to the low after it. */
 function drawdown(rows: readonly Taken[], of: Of, money: Money): string {

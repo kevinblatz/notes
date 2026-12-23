@@ -79,6 +79,8 @@ const namesOne = (ask: Ask): boolean => ask.trade !== null || (ask.order === 'fi
 const THAT_STRETCH = /\bthat (?:trading |whole |same )?(day|week|month|session)\b/
 /** "The rest of the day", "what did I do after that": from the trade Q named on. */
 const AFTER_IT = /\bafter (?:it|that|that one|that trade|the trade)\b(?! (?:day|week|month|session))|\brest of (?:the|that) day\b/
+/** "The first hour against the rest of the day": the other side of the hour, and nothing after a trade. */
+const REST = /\brest of (?:the|that) day\b/
 /** Said about his notes: "what did I note after it" is what he wrote right after that trade. */
 const WROTE = /\b(?:write|wrote|writing|say|said|note|noted|notes|thinking|feeling)\b/
 /** "Is it better on longs": of the setup that leads. */
@@ -115,7 +117,8 @@ export function pointing(line: Line, found: Found, previous: Ask | null, { named
   // "How much did it make" after "which setup is my best": of that setup, whichever Q named.
   const leader = previous !== null && !named && (previous.want === 'best' || previous.want === 'worst') && !found.trade && !NEXT_TO.test(words) && !/^(?:(?:and|so|ok|but) )*(?:the )?(?:best|worst)\b/.test(words) && ((IT.test(words) && (!IDLE_IT.test(words) || IS_IT.test(words))) || THEM.test(words) || THEIR_RATE.test(words) || OF_LEADER.test(words) || BARE_WHY.test(words) || (BARE.test(words) && !/\b(?:thinking|feeling|head|mood|mindset)\b/.test(words)))
   // With no trade before it, answer.ts asks which one he means.
-  const onward = (known || (previous?.order ?? null) === null) && free && AFTER_IT.test(words) && !WROTE.test(words)
+  const beside = REST.test(words) && (found.clocks.length > 0 || /\b(?:versus|than|or|against|compared?)\b/.test(words))
+  const onward = (known || (previous?.order ?? null) === null) && free && AFTER_IT.test(words) && !beside && !WROTE.test(words)
   const back: Ask['back'] = onward ? 'after' : stretch ? (stretch === 'session' ? 'day' : (stretch as 'day' | 'week' | 'month')) : leader ? 'it' : null
   if (back) return { its: false, them: false, back, why: BARE_WHY.test(words), judged: null, step: null, follows: false }
   const next = NEXT_TO.exec(words)

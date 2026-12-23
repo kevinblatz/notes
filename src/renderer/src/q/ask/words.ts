@@ -69,6 +69,8 @@ export const TOGETHER: ReadonlyArray<[RegExp, string]> = [
   [/(^|\s)\+\s?\$?(?=\d)/g, '$1up '],
   [/(?<=[a-z]\s)-\$?(?=\d{2,}\b(?!:))/g, 'down '],
   [/\bfair[ -]value gap/g, 'fair value gap'],
+  // "How often am I right": his win rate. Right about the direction is something else.
+  [/\bhow often (?:am i|was i|have i been) (?:right|correct)\b(?! (?:on|about) (?:my |the )?(?:direction|bias|read|call))/g, 'what is my win rate'],
   // The open by its New York time is the open, and "right at" it is at it.
   [/\b(?:8:?30|9:?30) open\b/g, 'open'],
   [/\bright (?=(?:at|on|before|around) )/g, ''],
@@ -140,7 +142,7 @@ export const OF: Readonly<Record<string, ReadonlySet<string>>> = {
   quote: words('keep keeps keeping kept repeat repeating first ever write wrote written writing says said note notes noted mention mentioned mentions told telling thinking thought thoughts head mind mindset word words idea ideas plan planned plans planning game bias learn learned learnt lesson lessons figure figured remind reminder read lines line promise promised promises seeing view take outlook watching watch expecting expect hoping noticed notice noticing eyeing happen happened feel felt feeling feelings mood during called call seen saw last remember where'),
   seen: words('seen saw before familiar looks looked similar last happen happened next remind reminds had again came notes note read reads time times'),
   level: words('level levels price number numbers mark marked marks wrote written notes note draw drew drawn watch watching watched eyeing looking target'),
-  whatIf: words('set drawdown wait waited pause paused break cool cooled each every minutes minute hour hours took a stop stopped stopping quit quitting after cut cutting cap capped max never always skipped skip everything happen happens happened without instead limit once held hold holding let run ran runs target rest first second straight row counted leave left would'),
+  whatIf: words('longer move moved moving trail trailed trailing tightened widened stayed kept keep stuck original initial fixed set drawdown wait waited pause paused break cool cooled each every minutes minute hour hours took a stop stopped stopping quit quitting after cut cutting cap capped max never always skipped skip everything happen happens happened without instead limit once held hold holding let run ran runs target rest first second straight row counted leave left would'),
   should: words('buy sell enter cpi ppi nfp fomc news form formed forming printed printing just dumb stupid smart ok fine should bad valid clean nice spot idea worth ready size sizing hold holding close closing add trim watch focus expect plan game play short long stop trust wait waiting bother keep'),
   account: words('pass passed passing eval evals evaluation funded account accounts target drawdown balance payout payouts left room buffer close away more until days consistency limit max blow blown blew reset status standing stand firm size combine challenge phase still away trailing soon when yet need needed remaining'),
   define: words('gap gaps range ranges move leg swing chart block blocks candle candles price session difference different between worth value much tick ticks point points handle handles explain meaning means difference define definition teach lesson called again r expectancy factor remind work works spot draw use mark identify read versus stand stands example quiz test talk walk run through'),

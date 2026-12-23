@@ -85,7 +85,7 @@ test('Q shows a long list of rules in part, says how many more there are, and sh
   }
   await input.fill('What are my rules?')
   await input.press('Enter')
-  const more = last.getByRole('button', { name: 'Show 4 more', exact: true })
+  const more = page.locator('.q-line').last().getByRole('button', { name: 'Show 4 more', exact: true })
   await expect(more).toBeVisible()
   // Newest or oldest first: eight of them are there, and four are not.
   const shown = async (): Promise<number> => (await last.innerText()).split('\n').filter((line) => rules.some((rule) => line.includes(rule))).length
@@ -325,12 +325,15 @@ test('Q links directly to full external examples, keeps study notes and checks C
   await page.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(page.locator('.q-bubble').last()).toContainText('Candle review')
   const box = page.locator('#q-input')
+  const told = await page.locator('.q-line').count()
   await box.fill('What stands out in my trading history?')
   await box.press('Enter')
-  await expect(page.locator('.q-bubble').last()).toContainText('Import more completed trades')
+  await expect(page.locator('.q-line')).toHaveCount(told + 2)
+  await expect(page.locator('.q-bubble').last()).toContainText('There’s no trade in your journal yet.')
   await box.fill('What if I stopped after two losses?')
   await box.press('Enter')
-  await expect(page.locator('.q-bubble').last()).toContainText('I need a completed day')
+  await expect(page.locator('.q-line')).toHaveCount(told + 4)
+  await expect(page.locator('.q-bubble').last()).toContainText('There’s no trade in your journal yet.')
   await box.fill('Log trade -2R, I chased')
   await box.press('Enter')
   await expect(page.locator('.q-line.you .q-bubble').last()).toHaveText('-2R, I chased')

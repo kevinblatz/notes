@@ -7,7 +7,7 @@ import { getSeries } from './data'
 import type { Panel } from './routes'
 
 export function similarityRequest(text: string) {
-  return /\b(?:similar (?:charts?|set ?ups?|trades?|patterns?)|compare (?:this|my|the) (?:chart|setup|pattern)|match (?:my|this|the) (?:chart|setup|pattern)|(?:seen|traded|taken|played) (?:a |anything )?(?:this|that|it|like this|similar)|look(?:s|ed)? like this|pattern search|find (?:me )?(?:a )?match)\b/i.test(
+  return /\b(?:similar (?:charts?|set ?ups?|trades?|patterns?)|compare (?:this|my|the) (?:chart|setup|pattern)|match (?:my|this|the) (?:chart|setup|pattern)|(?:seen|traded|taken|played|done) (?:a |anything )?(?:this|that|it|like this|similar)|(?:trade|traded|take|taken|took|played|done) (?:[\w.]+ ){1,6}like (?:this|that|it)|look(?:s|ed)? like this|pattern search|find (?:me )?(?:a )?match)\b/i.test(
     text
   )
 }

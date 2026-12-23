@@ -194,6 +194,16 @@ function placed(ask: Ask, first: Answer | undefined, of: Of): Ask | null {
   return around ? { ...ask, days: around, back: null } : null
 }
 
+/** What Behavior can tell and no figure of his trades can: how his call of direction went, and what came after. */
+const ON_BEHAVIOR = /^(?:bias|calls|stopped|afterExit|afterWins|reentry|frequency|payout)$/
+/** Another page answers it, with a door to it (research/answers.ts): What if, on his candles, or Behavior. */
+async function onPage(ask: Ask, of: Of): Promise<boolean> {
+  if (ask.want === 'whatIf') return (await import('../scenarios/answer')).isPriceScenario(of.asked)
+  if (!ask.missed.length && !ask.problem) return false
+  const { isBehaviorQuestion, topicOf } = await import('../behavior/questions')
+  return isBehaviorQuestion(of.asked) && ON_BEHAVIOR.test(topicOf(of.asked) ?? '')
+}
+
 async function one(question: Ask, from: (ask: Ask) => Of, first?: Answer): Promise<Answer> {
   const of = from(question)
   const asked = question.back ? placed(question, first, of) : question
@@ -209,6 +219,7 @@ async function one(question: Ask, from: (ask: Ask) => Of, first?: Answer): Promi
     // What he wrote about something is looked for in every line of his, not in his market reads alone.
     if (reads && (ask.want !== 'quote' || ask.missed.length > 0 || reads.reads?.items.length)) return reads
   }
+  if (await onPage(ask, of)) return { text: ask.problem ?? NOT_GOT, lost: true }
   if (ask.problem) return { text: ask.problem }
   if (ask.lost) return chatOf(of.asked) ?? { text: ask.missed.length ? `I didn’t get ${phrases(ask.missed, of.asked)}. ${LOOK}` : NOT_GOT, lost: true }
   if (ask.missed.length && ask.stops) return { text: `I didn’t get ${phrases(ask.missed, of.asked)}. Say it another way and I’ll look.` }

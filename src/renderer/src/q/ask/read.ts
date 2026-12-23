@@ -183,7 +183,7 @@ function readOne(all: Token[], world: AskWorld, names: Names, previous: Ask | nu
     ask.rule = ruleOf(line, found)
     if (ask.rule && ask.but) {
       Object.assign(ask, ask.but, { but: null })
-      ask.rule = { kind: 'never' }
+      if (ask.rule.kind !== 'target') ask.rule = { kind: 'never' }
     }
     if (ask.rule && /^(?:losses|wins|trades|up|down|wait)$/.test(ask.rule.kind)) {
       ask.order = ask.nth = ask.onward = ask.outcome = null
@@ -481,6 +481,8 @@ function accountFor(ask: Ask, line: Line, own: Want | null): void {
     // "After a sweep", "a shift first": with it.
     if (word === 'after' && /^after (?:(?:an?|the|any|my|price|it|we|they) )*T/.test(text.slice(token.at))) return false
     if (word === 'first' && /T $/.test(text.slice(0, token.at))) return false
+    // "How many times was I right but got stopped out": of his call, which no figure here knows.
+    if (word === 'right' && /\b(?:i|we|it) (?:am|was|were|had it|called it|got it) $|\b(?:am|was|were|is) (?:i|we|my \w+) $/.test(text.slice(0, token.at)) && !/^right (?:to|after|before|now|in|back|away|at)\b/.test(text.slice(token.at)) && COUNTS.has(ask.want)) return true
     if (SMALL.has(word) || belongs?.has(word)) return false
     if (ask.versus && /^(?:versus|or|than|compared|against|to)$/.test(word)) return false
     if (ask.measure && MEASURED[ask.measure].test(word)) return false
@@ -490,6 +492,8 @@ function accountFor(ask: Ask, line: Line, own: Want | null): void {
     if (NUMBERS[word] !== undefined && ((ask.want === 'whatIf' && ask.rule) || ask.doubts)) return false
     if (/^(?:not|no)$/.test(word)) return !(n === 0 || /^(?:passes|why|act|feeling|should|future|chat|rules|define|quote|seen|account|whatIf|habits)$/.test(ask.want) || ask.doubts)
     if (word === '-') return true
+    // "Have I taken this breaker short before": ever.
+    if (word === 'before' && token.at + word.length >= text.trimEnd().length && /^(?:(?:and|so|ok|hey|q) )*(?:have|did) (?:i|we) /.test(text)) return false
     // "Same but with a sweep": it leaves out nothing.
     if (word === 'but') return /\b(?:everything|anything|nothing|all|every \w+|any \w+|trades?|days?|setups?|[A-Z]+) $/.test(text.slice(0, token.at))
     if (ask.doubts && /^(?:show|shows|showing|says?|said|counted|missing|calendar|page|other|count)$/.test(word)) return false

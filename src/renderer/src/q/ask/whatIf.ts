@@ -7,7 +7,7 @@ import { BOOK_NAME } from '@shared/trades/book'
 import type { DayKey } from '@shared/trades/types'
 import { valueText } from '../insights/model'
 import { heldOutFrom } from '../scenarios/holdout'
-import { none } from './figures'
+import { none, record } from './figures'
 import { chosen, count, leftOpen, made, moneyIn, notYet, outside, say, scopeFor, type Of } from './say'
 import { lasting, scopeOf } from './scope'
 import { pick, type Taken } from './trades'
@@ -69,7 +69,11 @@ export function whatIfOf(ask: Ask, of: Of): Answer {
   if (ask.book && !of.book) return none(ask, of)
   // A rule about prices or his setups may be one What if can run; else he is told what Q can run.
   if (!rule) return { text: 'I can’t run that one. Tell me when you’d stop, or which trades you’d leave out.', lost: true }
-  if (rule.kind === 'target') return { text: 'I can’t tell. I don’t have the prices after you got out.' }
+  if (rule.kind === 'target') {
+    // What the ones he tagged with it made is all there is to say.
+    const those = ask.mistake ? record({ ...ask, want: 'record', rule: null }, of) : null
+    return { text: say('I can’t tell. I don’t have the prices after you got out.', !!those?.counted?.length && those.text) }
+  }
   if (!of.taken.length) return { text: notYet(of) }
   const away = outside(ask.days, of)
   if (away) return { text: away }
