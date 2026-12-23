@@ -227,7 +227,12 @@ test('a story he has open stays open, where it is, while the page brings itself 
   const { app, page } = await launch({ size: { width: 700, height: 900 } })
   const errors = await collectConsoleErrors(page)
   const title = 'Made-up Bank halts all dollar trading after system outage'
-  const answers = { ...standIns(), ...techStandIn(), ...wire(NOW, [[-120, title]]) }
+  // The front pages answer from the start, without the story: one that gives nothing to read is left alone for longer, and how much longer would depend on when it was asked.
+  const fronts = (title: string, outlet: string, at: number): Record<string, Answer> => {
+    const body = `<?xml version="1.0"?><rss version="2.0"><channel><title>Made-up front page</title><item><title>${title} - ${outlet}</title><link>https://news.google.com/rss/articles/made-up-${at}</link><pubDate>${new Date(at).toUTCString()}</pubDate><description></description><source url="https://www.example.com">${outlet}</source></item></channel></rss>`
+    return Object.fromEntries(FEEDS.filter((feed) => feed.kind === 'outlets').map((feed) => [feed.url, { status: 200, body }]))
+  }
+  const answers = { ...standIns(), ...techStandIn(), ...wire(NOW, [[-120, title]]), ...fronts('A made-up garden fair opens', 'Made-up Gazette', NOW - 30 * MINUTE) }
   await setSources(app, answers, NOW)
   await openNews(page)
   const story = page.getByTestId('bias-headlines').getByTestId('bias-headline').filter({ hasText: 'Made-up Bank halts' })
@@ -235,10 +240,8 @@ test('a story he has open stays open, where it is, while the page brings itself 
   await expect(story).toHaveAttribute('data-open', 'true')
   await expect(story.locator('.story-time')).toHaveText('9:40 AM')
   // Four minutes on the wire has more lines and a front page carries the story in a few other words; the page asks by itself.
-  const paper = `<?xml version="1.0"?><rss version="2.0"><channel><title>Made-up front page</title><item><title>Made-up Bank halts dollar trading after system outage, Fed says - Reuters</title><link>https://news.google.com/rss/articles/made-up-bank</link><pubDate>${new Date(NOW + 3 * MINUTE).toUTCString()}</pubDate><description></description><source url="https://www.reuters.com">Reuters</source></item></channel></rss>`
   const lines: Array<[number, string]> = [[230, 'A made-up line about harbour fees'], [200, 'A second made-up line about wheat'], [-120, title]]
-  const pages = Object.fromEntries(FEEDS.filter((feed) => feed.kind === 'outlets').map((feed) => [feed.url, { status: 200, body: paper }]))
-  await setSources(app, { ...answers, ...wire(NOW, lines), ...pages }, NOW + 4 * MINUTE)
+  await setSources(app, { ...answers, ...wire(NOW, lines), ...fronts('Made-up Bank halts dollar trading after system outage, Fed says', 'Reuters', NOW + 3 * MINUTE) }, NOW + 4 * MINUTE)
   await expect(story).toContainText('Reuters', { timeout: 45_000 })
   await expect(page.getByTestId('bias-headlines')).toContainText('A second made-up line about wheat')
   await expect(story).toHaveCount(1)
