@@ -500,13 +500,13 @@ function Home({ status, nav }: { status: QStatus; nav: Navigation }) {
                 disabled={hasDraft()}
                 onClick={() =>
                   askNow(
-                    recent.length ? 'What stands out in my trading history?' : 'When am I most profitable by entry hour?',
+                    recent.length ? 'What stands out in my trading history?' : 'How did each hour go?',
                     status.provider !== 'openai'
                   )
                 }
               >
                 <ChartColumn />
-                {recent.length ? 'What stands out?' : 'Best hours'}
+                {recent.length ? 'What stands out?' : 'By the hour'}
               </button>
               <button disabled={!!busy} onClick={() => void onImport()}>
                 <FileDown />

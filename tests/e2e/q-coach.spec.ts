@@ -292,7 +292,7 @@ test('Q links directly to full external examples, keeps study notes and checks C
   await page.getByText('Ask Q about this').click()
   await expect(root).toContainText('Candle analysis attached')
   // A quick stats shortcut must never send an attached chart or replace an unsent draft.
-  await expect(root.getByRole('button', { name: 'Best hours' })).toBeDisabled()
+  await expect(root.getByRole('button', { name: 'By the hour' })).toBeDisabled()
   await page.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(page.locator('.q-bubble').last()).toContainText('Candle review')
   const box = page.locator('#q-input')
