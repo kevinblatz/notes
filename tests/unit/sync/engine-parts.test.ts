@@ -36,7 +36,7 @@ describe('names of versions', () => {
 })
 
 const HEAD: StateHead = { format: 1, computer: 'cccccccccccc', counter: 12, name: 'Mac', app: '1.1.0', at: 1_790_000_000_000, took: { dddddddddddd: 4 }, was: [] }
-const item = (id: string, value: unknown): StateItem => ({ key: `note/${id}`, v: 'aa.2', h: 'hash', at: 5, seen: ['bb.1'], gone: false, binned: false, base: { v: 'aa.1', h: 'old', at: 4, seen: [] }, value: JSON.stringify(value), baseValue: null })
+const item = (id: string, value: unknown): StateItem => ({ key: `note/${id}`, v: 'aa.2', h: 'hash', at: 5, seen: ['bb.1'], gone: false, binned: false, bases: [{ v: 'aa.1', h: 'old', at: 4, seen: [], of: 'dddddddddddd' }], value: JSON.stringify(value), baseValues: '[{"text":"before"}]' })
 async function* each(items: StateItem[]): AsyncGenerator<StateItem> {
   await Promise.resolve()
   yield* items

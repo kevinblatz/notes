@@ -12,6 +12,7 @@ import { mkdir, open, readdir, readFile, rename, rm, stat } from 'node:fs/promis
 import { basename, join } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import type { ItemKey } from '@shared/sync/types'
+import type { Based } from './versions'
 
 export const ROOT = 'Trading Notes Sync'
 /** Raised when an older app could not read what is written; it then says "Update Trading Notes". */
@@ -231,9 +232,12 @@ export interface StateItem {
   seen: string[]
   gone: boolean
   binned: boolean
-  base: { v: string; h: string; at: number; seen: string[] } | null
+  bases: Based[]
   value: string | null
-  baseValue: string | null
+  /** The values of the bases, a list; null in it for one that says what the item says. */
+  baseValues: string | null
+  /** The computer whose state it came in with; not in the file. */
+  from?: string
 }
 
 export type ReadState = { is: 'whole'; head: StateHead; pictures: string[]; items: StateItem[] } | { is: 'newer' } | { is: 'damaged' }
@@ -241,7 +245,7 @@ export type ReadState = { is: 'whole'; head: StateHead; pictures: string[]; item
 /**
  * One JSON document, broken into lines so that it is written and read a piece at a time and the app
  * never stands still for it: the head without its closing brace; `,"pictures":[…]`; `,"items":[`;
- * three lines for each item (`[mark`, `,value`, `,base]`, a comma before all but the first); `]`;
+ * three lines for each item (`[mark`, `,value`, `,bases]`, a comma before all but the first); `]`;
  * and the checksum of every byte before it. JSON itself never holds a raw line break.
  */
 export async function packState(head: StateHead, pictures: readonly string[], items: AsyncIterable<StateItem>): Promise<Buffer> {
@@ -264,8 +268,8 @@ export async function packState(head: StateHead, pictures: readonly string[], it
   await put(`,"pictures":${JSON.stringify(pictures)}`)
   await put(',"items":[')
   let first = true
-  for await (const { value, baseValue, ...mark } of items) {
-    await put(`${first ? '' : ','}[${JSON.stringify(mark)}\n,${value ?? 'null'}\n,${baseValue ?? 'null'}]`)
+  for await (const { value, baseValues, from: _from, ...mark } of items) {
+    await put(`${first ? '' : ','}[${JSON.stringify(mark)}\n,${value ?? 'null'}\n,${baseValues ?? 'null'}]`)
     first = false
   }
   await put(']', true)
@@ -288,13 +292,18 @@ function readHead(line: string): StateHead | null {
   }
 }
 
+/** One that nothing knows. */
+const NO_BASE: Based = { v: '', h: '', at: 0, seen: [], of: '' }
+
 function readItem(mark: string, value: string, baseValue: string): StateItem | null {
   const item = JSON.parse(mark.slice(mark.startsWith(',') ? 2 : 1)) as StateItem
   if (value[0] !== ',' || baseValue[0] !== ',' || !baseValue.endsWith(']') || !isText(item.key) || !KEY.test(item.key) || !VERSION.test(item.v) || !isText(item.h) || !isTime(item.at) || !Array.isArray(item.seen)) return null
   const names = (list: unknown[]): string[] => list.filter((name): name is string => isText(name) && VERSION.test(name))
-  const base = item.base && VERSION.test(item.base.v) && isText(item.base.h) && isTime(item.base.at) && Array.isArray(item.base.seen) ? { ...item.base, seen: names(item.base.seen) } : null
+  if (!Array.isArray(item.bases)) return null
+  // Left where they stand, as their values are found by it.
+  const bases = item.bases.map((base): Based => (base && isText(base.v) && VERSION.test(base.v) && isText(base.h) && isTime(base.at) && Array.isArray(base.seen) ? { v: base.v, h: base.h, at: base.at, seen: names(base.seen), of: String(base.of) } : NO_BASE))
   const said = (text: string): string | null => (text === 'null' ? null : text)
-  return { ...item, at: Math.trunc(item.at), seen: names(item.seen), gone: item.gone === true, binned: item.binned === true, base, value: said(value.slice(1)), baseValue: said(baseValue.slice(1, -1)) }
+  return { ...item, at: Math.trunc(item.at), seen: names(item.seen), gone: item.gone === true, binned: item.binned === true, bases, value: said(value.slice(1)), baseValues: said(baseValue.slice(1, -1)) }
 }
 
 /** A state as it was written, or that it is not one: half arrived, damaged, or of a newer app. */

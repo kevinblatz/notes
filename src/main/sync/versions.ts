@@ -26,13 +26,19 @@ export interface Named {
   seen: string[]
 }
 
+/** A version that another computer has had: where this one and that one last said the same. */
+export interface Based extends Named {
+  /** Which computer; '' for one of ours that others may have had. */
+  of: string
+}
+
 /** A version without its value. */
 export interface Mark extends VersionMark {
   /** Deleted for good. */
   gone: boolean
   binned: boolean
-  /** The newest version both computers have had. */
-  base: Named | null
+  /** The newest version of each computer that this one has had too, the last heard first. */
+  bases: Based[]
 }
 
 /** What is kept in memory of each item: its values stay in the file. */
@@ -48,8 +54,8 @@ export interface Kept extends Mark {
 export interface Change extends Kept {
   /** As canon.ts writes it; undefined leaves what is there. */
   value?: string
-  /** Undefined leaves what is there; null: the same as the value. */
-  baseValue?: string | null
+  /** Each with its value, unless that is kept already. */
+  bases: Array<Based & { value?: string | null }>
 }
 
 export const hashOf = (text: string): string => createHash('sha256').update(text).digest('base64url').slice(0, 32)
@@ -96,16 +102,13 @@ interface Row {
   seen: string
   gone: number
   binned: number
-  base_v: string | null
-  base_h: string | null
-  base_at: number | null
-  base_seen: string | null
+  bases: string
   local: string | null
   stamp: string
   sent: string | null
 }
 
-const COLUMNS = 'key, v, h, at, seen, gone, binned, base_v, base_h, base_at, base_seen, local, stamp, sent'
+const COLUMNS = 'key, v, h, at, seen, gone, binned, bases, local, stamp, sent'
 
 export class Versions {
   private db: DatabaseSync
@@ -122,7 +125,7 @@ export class Versions {
     for (const row of this.stmt(`SELECT ${COLUMNS} FROM items`).all() as unknown as Row[]) {
       this.items.set(row.key as ItemKey, {
         v: row.v, h: row.h, at: row.at, seen: JSON.parse(row.seen) as string[], gone: row.gone === 1, binned: row.binned === 1,
-        base: row.base_v !== null && row.base_h !== null ? { v: row.base_v, h: row.base_h, at: row.base_at ?? 0, seen: JSON.parse(row.base_seen ?? '[]') as string[] } : null, local: row.local, stamp: row.stamp, sent: row.sent
+        bases: JSON.parse(row.bases) as Based[], local: row.local, stamp: row.stamp, sent: row.sent
       })
     }
     for (const row of this.stmt('SELECT id, ref, missing FROM pictures').all() as Array<{ id: string; ref: string; missing: number }>) {
@@ -157,6 +160,11 @@ export class Versions {
     return `${this.run}.${++this.last}`
   }
 
+  /** Whether another computer can have this one: it was sent, or it is from before the app was started, and the profile was copied since. */
+  mayBeThere(known: Kept): boolean {
+    return known.sent === known.v || !known.v.startsWith(`${this.run}.`)
+  }
+
   get<T>(key: string): T | undefined {
     const row = this.stmt('SELECT value FROM meta WHERE key = ?').get(key) as { value: string } | undefined
     return row ? (JSON.parse(row.value) as T) : undefined
@@ -171,27 +179,42 @@ export class Versions {
     return (this.stmt('SELECT value FROM items WHERE key = ?').get(key) as { value: string | null } | undefined)?.value ?? null
   }
 
-  baseValue(key: ItemKey): string | null {
-    return (this.stmt('SELECT IFNULL(base, CASE WHEN base_h = h THEN value END) AS base FROM items WHERE key = ?').get(key) as { base: string | null } | undefined)?.base ?? null
+  /** The values of the bases of an item, in their order; null for one that says what the item says. */
+  baseValues(key: ItemKey): unknown[] {
+    const text = (this.stmt('SELECT base FROM items WHERE key = ?').get(key) as { base: string | null } | undefined)?.base
+    return text ? (JSON.parse(text) as unknown[]) : []
   }
 
   write(changes: ReadonlyMap<ItemKey, Change>): void {
     if (changes.size === 0) return
     this.together(() => {
       const put = this.stmt(
-        `INSERT INTO items (${COLUMNS}, value, base) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO items (${COLUMNS}, value, base) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (key) DO UPDATE SET v = excluded.v, h = excluded.h, at = excluded.at, seen = excluded.seen, gone = excluded.gone, binned = excluded.binned,
-           base_v = excluded.base_v, base_h = excluded.base_h, base_at = excluded.base_at, base_seen = excluded.base_seen, local = excluded.local, stamp = excluded.stamp, sent = excluded.sent, value = excluded.value, base = excluded.base`
+           bases = excluded.bases, local = excluded.local, stamp = excluded.stamp, sent = excluded.sent, value = excluded.value, base = excluded.base`
       )
       for (const [key, change] of changes) {
         const value = change.gone ? null : change.value !== undefined ? change.value : this.value(key)
-        // The base stays what it was when its item goes on without it.
-        let base = change.baseValue !== undefined ? change.baseValue : this.baseValue(key)
-        if (!change.base || change.base.h === change.h) base = null
-        put.run(key, change.v, change.h, change.at, JSON.stringify(change.seen), Number(change.gone), Number(change.binned), change.base?.v ?? null, change.base?.h ?? null, change.base?.at ?? null, change.base ? JSON.stringify(change.base.seen) : null, change.local, change.stamp, change.sent, value, base)
+        const bases = change.bases.map(({ value: _value, ...base }) => base)
+        put.run(key, change.v, change.h, change.at, JSON.stringify(change.seen), Number(change.gone), Number(change.binned), JSON.stringify(bases), change.local, change.stamp, change.sent, value, this.baseText(key, change))
       }
     })
-    for (const [key, { value: _value, baseValue: _baseValue, ...kept }] of changes) this.items.set(key, kept)
+    for (const [key, { value: _value, ...kept }] of changes) this.items.set(key, { ...kept, bases: kept.bases.map(({ value: _said, ...base }) => base) })
+  }
+
+  /** The values of the bases as they are kept: those that are not here yet, and the others from where they are. */
+  private baseText(key: ItemKey, change: Change): string | null {
+    if (change.bases.every((base) => base.h === change.h)) return null
+    const old = this.items.get(key)
+    let there: unknown[] | null = null
+    const texts = change.bases.map((base) => {
+      if (base.h === change.h) return 'null'
+      if (base.value !== undefined) return base.value ?? 'null'
+      const nth = old?.bases.findIndex((one) => one.v === base.v) ?? -1
+      if (base.h === old?.h) return this.value(key) ?? 'null'
+      return nth < 0 ? 'null' : JSON.stringify((there ??= this.baseValues(key))[nth] ?? null)
+    })
+    return `[${texts.join(',')}]`
   }
 
   /** The version every item has now is with the others. */
@@ -249,7 +272,7 @@ function prepared(file: string): DatabaseSync {
       CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS items (
         key TEXT PRIMARY KEY, v TEXT NOT NULL, h TEXT NOT NULL, at INTEGER NOT NULL, seen TEXT NOT NULL,
-        gone INTEGER NOT NULL, binned INTEGER NOT NULL, base_v TEXT, base_h TEXT, base_at INTEGER, base_seen TEXT, local TEXT, stamp TEXT NOT NULL, sent TEXT,
+        gone INTEGER NOT NULL, binned INTEGER NOT NULL, bases TEXT NOT NULL, local TEXT, stamp TEXT NOT NULL, sent TEXT,
         value TEXT, base TEXT
       );
       CREATE TABLE IF NOT EXISTS pictures (id TEXT PRIMARY KEY, ref TEXT NOT NULL, missing INTEGER NOT NULL DEFAULT 0);`)
