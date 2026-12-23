@@ -556,9 +556,14 @@ describe('the cloud folder', () => {
       expect(wordsIn(text(mac, id))).toEqual(wordsIn(text(pc, id)))
       expect(mac.sync!.state()).toMatchObject({ pictures: coming })
       expect(mac.sync!.state().waiting).toBe(undefined)
-      // None for an hour: the other computer has lost them as well, and nothing is on its way.
+      // None for an hour: the other computer has lost them as well, and nothing is on its way. While it sleeps none can come.
       world.clock.now += 61 * 60 * SECOND
       await rounds(world, mac, 1)
+      expect(mac.sync!.state()).toMatchObject({ pictures: coming })
+      for (let minute = 0; minute < 31; minute++) {
+        world.clock.now += 50 * SECOND
+        await rounds(world, mac, 1)
+      }
       expect(mac.sync!.state().pictures).toBe(undefined)
       for (const [path, bytes] of kept) disk.writeFileSync(path, bytes)
       await rounds(world, mac, 3)

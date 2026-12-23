@@ -413,7 +413,7 @@ export function mergeBlocks(base: readonly RichNode[] | null, older: readonly Ri
     upTo(restA.length, restB.length, anchor.a < a.length ? { nodes: anchor.nodes, a: a[anchor.a]!, b: b[anchor.b]! } : null)
     ;[fromA, fromB] = [anchor.a + 1, anchor.b + 1]
   }
-  const once = withoutMoved(out, a, b, movedAndChanged(o, inA, inB, a, b))
+  const once = withoutMoved(out, o, a, b, movedAndChanged(o, inA, inB, a, b))
   return asOneSideHasIt(top ? withWordsApart(once) : once.flatMap((placed) => placed.nodes), o, a, b)
 }
 
@@ -570,7 +570,7 @@ function movedAndChanged(o: Block[], inA: number[], inB: number[], a: Block[], b
 }
 
 /** A block that stands in two places because one side moved it, or both did: once, where the later side has it. */
-function withoutMoved(out: Placed[], a: Block[], b: Block[], moved: ReadonlySet<Block>): Placed[] {
+function withoutMoved(out: Placed[], o: Block[], a: Block[], b: Block[], moved: ReadonlySet<Block>): Placed[] {
   const name = (block: Block): string | null => (isPicture(block) ? pictureOf(block.node) : block.blank || block.node.type === 'horizontalRule' ? null : block.key)
   const count = (blocks: readonly Block[]): Map<string, number> => {
     const by = new Map<string, number>()
@@ -593,7 +593,7 @@ function withoutMoved(out: Placed[], a: Block[], b: Block[], moved: ReadonlySet<
       const other = items.find((there) => there.b && !there.a && !drop.has(there) && (isPicture(item.a!) || (oneLineOf(item.a!, there.b) && oneOfBoth(item.a!, there.b))))
       if (!other) continue
       if (isPicture(item.a)) {
-        const one = onePicture(null, item.a, other.b!)
+        const one = onePicture(o.find((block) => name(block) === key) ?? null, item.a, other.b!)
         if (!one) continue
         other.nodes = [one]
         if (item.a.set >= 0) nowAt.set(item.a.set, other)

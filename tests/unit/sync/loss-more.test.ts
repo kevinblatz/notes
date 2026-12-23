@@ -103,7 +103,7 @@ describe('a picture in the cloud folder', () => {
       expect(readdirSync(mac.library.attachments.dir).filter((name) => name.startsWith(id))).toHaveLength(1)
     }))
 
-  it('that never answers does not keep every note away for ever', { timeout: 20_000 }, () =>
+  it('that never answers does not keep every note away for ever', () =>
     two(() => undefined, async ({ pc, mac, clock, write }) => {
       withPicture(pc, 'note-1-here')
       write(pc, 'note-2-here', 'line 2', 'words with no picture')
@@ -158,7 +158,7 @@ describe('merging', () => {
 })
 
 describe('turned out well', () => {
-  it('quitting while the folder hangs takes no longer than it may', { timeout: 20_000 }, () =>
+  it('quitting while the folder hangs takes no longer than it may', () =>
     two(() => undefined, async ({ pc, write }) => {
       write(pc, 'note-1-here', 'line 1', 'last words')
       pc.cloud.fault = 'hung'

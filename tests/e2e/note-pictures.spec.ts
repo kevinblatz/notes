@@ -115,18 +115,22 @@ test('Backspace held down stops at a chart; pressed again it takes it', async ()
 
 test('paste a chart and log the note, leave it or quit at once: the chart is in it', async () => {
   const { app, page } = ctx
+  /** A card grows when its chart is in: a click meant for the space below it would land on it. */
+  const drawn = (count: number): Promise<void> => expect(notes(page).locator('.note-image img')).toHaveCount(count)
   await chart(app, 2560, 1440)
   await clickEmptySpace(page)
   await page.keyboard.type('logged at once')
   await page.keyboard.press('Control+v')
   await page.keyboard.press('Control+Enter')
   await expect(focusView(page)).toBeHidden()
+  await drawn(1)
   // Only a chart, and Esc.
   await clickEmptySpace(page)
   await page.keyboard.press('Control+v')
   await page.keyboard.press('Escape')
   await expect(focusView(page)).toBeHidden()
   await expect.poll(async () => (await stored(app)).map((note) => note.filter(Boolean)).sort()).toEqual([['[2560]'], ['logged at once', '[2560]']])
+  await drawn(2)
 
   await clickEmptySpace(page)
   await page.keyboard.type('and quit')

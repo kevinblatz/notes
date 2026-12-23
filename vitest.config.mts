@@ -24,7 +24,9 @@ export default defineConfig({
   define: { __Q_CLOUD__: 'true' },
   test: {
     environment: 'node',
-    testTimeout: 20000,
+    // The notes files of a test are flushed to the disk as his are, and there are days when a Windows machine on GitHub
+    // takes four times as long over that as on others: one test in 20 seconds, the next in 5.
+    testTimeout: process.platform === 'win32' ? 90_000 : 20_000,
     projects: [
       { extends: true, test: { name: 'unit', include: [`${unit}/**/*.test.ts`], exclude: [...configDefaults.exclude, ...alone] } },
       { extends: true, test: { name: 'alone', include: alone, maxWorkers: 1, sequence: { groupOrder: 1 } } }

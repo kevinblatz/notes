@@ -49,6 +49,10 @@ const SLOW_MS = 5 * 60 * 1000
 const NOT_ARRIVING_MS = 24 * 60 * 60 * 1000
 /** When none has come for this long, those that are missing are not on their way: the other computer has lost them too. */
 const PICTURES_COME_MS = 60 * 60 * 1000
+/** Nothing was looked at for this long: the computer slept or the app was closed. */
+const AWAY_MS = 5 * 60 * 1000
+/** A picture whose own file is held goes with one of the next rounds, this many times. */
+const HELD_TIMES = 3
 /** Beside its states: he pressed "Stop syncing" there. */
 const STOPPED = 'stopped'
 /** A round longer than this is said to be under way. */
@@ -152,8 +156,12 @@ class Engine implements Sync {
   private readonly asked = new Set<string>()
   /** Pictures that something in the folder waits for before it comes in. */
   private awaited = 0
-  /** Pictures that are missing here: when one of them last came or was found missing, and those given up by then. */
+  /** Pictures that are missing here: when one of them last came or was found missing, and those given up since. */
   private late: { at: number; lost: string[] }
+  /** When they were last looked for. */
+  private lateLookedAt = 0
+  /** Pictures whose file here could not be read when they were to go, and how many times. */
+  private readonly held = new Map<string, number>()
   private swept = false
   /** The cloud folders have been looked for since the start. */
   private looked = false
@@ -215,18 +223,28 @@ class Engine implements Sync {
   private picturesToCome(): number {
     if (!this.place) return 0
     let count = this.awaited
-    if (!this.areGivenUp()) for (const [id, picture] of this.versions.pictures) if (picture.missing && !this.late.lost.includes(id) && this.host.library.db.isAttachmentReferenced(id)) count++
+    const lost = new Set(this.late.lost)
+    for (const [id, picture] of this.versions.pictures) if (picture.missing && !lost.has(id) && this.host.library.db.isAttachmentReferenced(id)) count++
     return count
   }
 
-  private areGivenUp(): boolean {
-    return Math.abs(this.host.now() - this.late.at) > PICTURES_COME_MS
+  /** Something came in without these. */
+  private areLate(ids: ReadonlySet<string>): void {
+    this.versions.set('late', (this.late = { at: this.host.now(), lost: this.late.lost.filter((id) => !ids.has(id)) }))
   }
 
-  /** Something came in without these. Those that were missing for an hour by then are lost, not late. */
-  private areLate(ids: ReadonlySet<string>): void {
-    const lost = this.areGivenUp() ? [...this.versions.pictures].flatMap(([id, picture]) => (picture.missing && !ids.has(id) ? [id] : [])) : this.late.lost
-    this.versions.set('late', (this.late = { at: this.host.now(), lost }))
+  /**
+   * These are looked for now and may not have come. An hour without any of them, and they are lost, not late. But not when
+   * the computer slept in that hour or the app was closed: nothing could come then, and they get another half of it.
+   */
+  private areAwaited(missing: string[]): void {
+    const now = this.host.now()
+    const wasAway = Math.abs(now - this.lateLookedAt) > AWAY_MS
+    this.lateLookedAt = now
+    if (Math.abs(now - this.late.at) <= PICTURES_COME_MS) return
+    const lost = new Set(this.late.lost)
+    if (missing.every((id) => lost.has(id))) return
+    this.versions.set('late', (this.late = wasAway ? { at: now - PICTURES_COME_MS / 2, lost: this.late.lost } : { at: this.late.at, lost: missing }))
   }
 
   /** One that was missing has come: was it given up, the others may come too. */
@@ -1017,6 +1035,7 @@ class Engine implements Sync {
     if (missing.length === 0) return false
     const { db } = this.host.library
     const names = new Set(await this.wait(folder.list('pictures')))
+    this.areAwaited(missing.map(([id]) => id))
     const until = performance.now() + PICTURE_ROUND_MS
     for (const [id, { ref }] of missing) {
       if (performance.now() > until) return true
@@ -1448,15 +1467,19 @@ class Engine implements Sync {
     }
     this.tellBad = false
     const bytes = await this.wait(packState(head, pictures, this.all()))
+    const home = join('computers', this.computer)
+    const old = own.filter((number) => number <= counter - KEEP_STATES).sort((a, b) => a - b)
+    // The oldest one is the same as the last time: it was not to be written over, or it never opened, and the app has
+    // been started again since. A new file goes then.
+    const isStuck = old.length > 0 && old[0] === versions.get<number | null>('oldest')
     // Known as ours before it is there: a crash in between never makes it a stranger's.
     versions.together(() => {
       this.counter = counter
       versions.set('counter', counter)
       versions.set('written', { counter, size: bytes.length })
+      versions.set('oldest', old[0] ?? null)
     })
-    const home = join('computers', this.computer)
-    const old = own.filter((number) => number <= counter - KEEP_STATES).sort((a, b) => a - b)
-    const over = old.length > 0 && (await this.wait(folder.writeOver(home, stateName(old[0]!), stateName(counter), bytes)))
+    const over = old.length > 0 && !isStuck && (await this.wait(folder.writeOver(home, stateName(old[0]!), stateName(counter), bytes)))
     if (over) old.shift()
     else await this.wait(folder.write(home, stateName(counter), bytes))
     const sent = [...names]
@@ -1465,7 +1488,7 @@ class Engine implements Sync {
       versions.allSent(sent.slice(from, from + 4 * BREATH_ITEMS))
     }
     if (!versions.get('unheard')) versions.set('unheard', { counter, at: now })
-    this.unsent = [...versions.items].some(([key, item]) => names.get(key) !== item.v)
+    this.unsent = this.again.size > 0 || [...versions.items].some(([key, item]) => names.get(key) !== item.v)
     this.dirtyAt = this.unsent ? now : null
     // One at a time as new ones come: OneDrive has something to say when many files go at once.
     for (const number of old.slice(0, 2)) await this.wait(folder.remove('computers', this.computer, stateName(number)))
@@ -1490,6 +1513,7 @@ class Engine implements Sync {
   private async sendPictures(folder: CloudFolder): Promise<string[] | null> {
     const { db, attachments } = this.host.library
     const needed: string[] = []
+    const held: string[] = []
     const files = new Map<string, string>()
     for (const [id, { ref, missing }] of this.versions.pictures) {
       const row = db.getAttachment(id)
@@ -1509,8 +1533,7 @@ class Engine implements Sync {
         this.at('out', null, left--)
         const bytes = await this.wait(
           readFile(path).catch((error: unknown) => {
-            // Only held just now (a virus scanner): the next time somebody asks for it, it is sent.
-            if (!isGone(error)) for (const asked of this.asked) if (asked.endsWith(` ${sha}`)) this.asked.delete(asked)
+            if (!isGone(error)) held.push(sha)
             return null
           })
         )
@@ -1522,6 +1545,12 @@ class Engine implements Sync {
     }
     // The others are not whole here either.
     this.again.clear()
+    // Only held just now (a virus scanner): it goes with the next round. Not for ever, for every time a whole state goes with it.
+    for (const sha of held) {
+      const times = (this.held.get(sha) ?? 0) + 1
+      this.held.set(sha, times)
+      if (times <= HELD_TIMES) this.again.add(sha)
+    }
     return [...new Set(needed)]
   }
 }

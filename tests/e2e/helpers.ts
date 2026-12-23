@@ -18,17 +18,24 @@ export const RESTORE_WAIT = 60_000
 /**
  * A point in the open space below the last note (board coordinates). It is measured once the cards
  * have come to rest: one just drawn has only a guess of its height until the first picture is painted
- * (`contain-intrinsic-size`), and a click under that guess went into the long note above it.
+ * (`contain-intrinsic-size`), and a click under that guess went into the long note above it. A busy
+ * machine paints late, so the cards in sight are asked whether their inside is drawn (two seconds at most).
  */
 export async function emptyPointBelow(page: Page): Promise<{ x: number; y: number }> {
   return page.evaluate(async () => {
     const element = document.querySelector<HTMLElement>('[data-testid="board"]')!
-    const foot = (): number => Array.from(element.querySelectorAll<HTMLElement>(':scope > .note')).reduce((max, card) => Math.max(max, card.offsetTop + card.offsetHeight), 0)
+    const cards = (): HTMLElement[] => [...element.querySelectorAll<HTMLElement>(':scope > .note')]
+    const foot = (): number => cards().reduce((max, card) => Math.max(max, card.offsetTop + card.offsetHeight), 0)
+    const isGuess = (card: HTMLElement): boolean => {
+      const { top, bottom } = card.getBoundingClientRect()
+      return top < innerHeight && bottom > 0 && card.firstElementChild?.checkVisibility({ contentVisibilityAuto: true }) === false
+    }
+    const until = performance.now() + 2000
     let bottom = foot()
     for (let same = 0; same < 2; ) {
       await new Promise((resolve) => requestAnimationFrame(resolve))
       const now = foot()
-      same = now === bottom ? same + 1 : 0
+      same = now === bottom && (performance.now() > until || !cards().some(isGuess)) ? same + 1 : 0
       bottom = now
     }
     return { x: Math.round(element.clientWidth / 2), y: bottom + 90 }

@@ -20,7 +20,7 @@ interface Job {
   needs?: string | string[]
   if?: string
   permissions?: Record<string, string>
-  strategy?: { matrix?: { part?: number[] } }
+  strategy?: { matrix?: { part?: number[]; include?: Array<Record<string, string>> } }
   steps: Step[]
 }
 
@@ -46,7 +46,7 @@ describe('the build on GitHub', () => {
 
   it('puts the Mac’s two up only after all of its jobs have passed, and neither side waits for the other', () => {
     const tried = Object.keys(jobs).filter((name) => name.startsWith('mac') && !/offer|release/.test(name))
-    expect(tried).toEqual(['mac', 'mac-chip'])
+    expect(tried).toEqual(['mac'])
     expect(needs(jobs['mac-offer'])).toEqual(tried)
     expect(jobs['mac-offer']!.if).toBe(undefined)
     expect(uploads(jobs['mac-offer']!).map((step) => [step.with?.name, step.with?.path])).toEqual([
@@ -67,18 +67,20 @@ describe('the build on GitHub', () => {
     expect(steps.slice(order.at(-1)).map((step) => step.if)).toEqual([undefined, undefined])
   })
 
-  it('starts each Mac download on its own kind of Mac: the one for an Apple chip is the very file the other job made', () => {
-    expect([jobs.mac!['runs-on'], jobs['mac-chip']!['runs-on']]).toEqual(['macos-15-intel', 'macos-latest'])
-    expect(needs(jobs['mac-chip'])).toEqual(['mac'])
-    const steps = jobs['mac-chip']!.steps
-    const [fetched, named, started] = [
-      steps.findIndex((step) => step.uses?.startsWith('actions/download-artifact@') && step.with?.name === 'untested-mac' && step.with.path === 'release'),
-      steps.findIndex((step) => step.run?.includes('-apple-chip.dmg.untested') && step.run.includes('-arm64.dmg')),
-      steps.findIndex((step) => step.run?.includes('packed.spec.ts'))
-    ]
-    expect(fetched).toBeGreaterThan(0)
-    expect([named, started]).toEqual([fetched + 1, fetched + 2])
-    expect(steps[started]!.if).toBe(undefined)
+  it('starts each Mac download on its own kind of Mac, and puts up the very file that was started there', () => {
+    const { strategy, steps } = jobs.mac!
+    expect(jobs.mac!['runs-on']).toBe('${{ matrix.machine }}')
+    expect(strategy!.matrix!.include).toEqual([
+      { chip: 'Intel', machine: 'macos-15-intel' },
+      { chip: 'Apple', machine: 'macos-latest' }
+    ])
+    // packed.spec.ts takes the one for the chip it runs on.
+    expect(readFileSync('tests/mac/packed.spec.ts', 'utf8')).toContain("process.arch === 'arm64' ? '-arm64.dmg' : '-x64.dmg'")
+    expect(uploads(jobs.mac!).at(-1)!.with!.name).toBe('untested-mac-${{ matrix.chip }}')
+    expect(steps.find((step) => step.run?.includes('.untested'))!.run).toMatch(/-arm64\.dmg" "untested\/\S+-apple-chip\.dmg\.untested"[^]*-x64\.dmg" "untested\/\S+-intel\.dmg\.untested"/)
+    const offer = jobs['mac-offer']!.steps
+    expect(offer[0]!.with).toEqual({ pattern: 'untested-mac-*', path: 'each' })
+    expect(offer[1]!.run).toBe('mkdir files\nmv each/untested-mac-Apple/*-apple-chip.dmg.untested each/untested-mac-Intel/*-intel.dmg.untested files/\n')
   })
 
   it('hands over the very files that were looked into, installed, started and uninstalled', () => {

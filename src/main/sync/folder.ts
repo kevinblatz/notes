@@ -105,8 +105,6 @@ export function countersIn(names: readonly string[]): { here: number[]; away: nu
 
 export class CloudFolder {
   readonly root: string
-  /** States of ours that did not let themselves be written over in time: they are left alone. */
-  private readonly stuck = new Set<string>()
 
   /** `path`: the folder he chose, or the one of ours in it. */
   constructor(private readonly path: string) {
@@ -216,8 +214,8 @@ export class CloudFolder {
    * is the matter with this one file: a new one is written then, and what is in the old one is nothing.
    */
   async writeOver(dir: string, old: string, name: string, bytes: Uint8Array): Promise<boolean> {
-    if (this.stuck.has(old) || !(await this.stampOf(dir, old))) return false
     try {
+      if (!(await this.stampOf(dir, old))) return false
       await limited(async () => {
         const file = await open(this.at(dir, old), 'w')
         try {
@@ -230,7 +228,6 @@ export class CloudFolder {
       await this.rename(dir, this.at(dir, old), name)
       return true
     } catch (error) {
-      if (error instanceof TooSlow) this.stuck.add(old)
       if (error instanceof TooSlow || isFull(error)) throw error
       return false
     }

@@ -4,8 +4,9 @@
  * his. It is no step of his own: Ctrl+Z never takes the other computer's words out.
  */
 import type { Editor } from '@tiptap/core'
+import { redo, undo } from '@tiptap/pm/history'
 import type { Node as PMNode } from '@tiptap/pm/model'
-import { EditorState, TextSelection, type Transaction } from '@tiptap/pm/state'
+import { EditorState, TextSelection, type Plugin, type Transaction } from '@tiptap/pm/state'
 import { Transform } from '@tiptap/pm/transform'
 import { KEEP_TIMES } from './entryTimes'
 import { freeSpan, standAt } from './freeLine'
@@ -143,7 +144,7 @@ function takenLine(state: EditorState, came: PMNode): Line | null {
   const change = changeTo(state, came)
   if (!change) return null
   const place = change.doc.resolve(placeAfter(state, change, $from.pos))
-  return isEmptyLine(place.depth === 0 ? place.nodeAfter : place.parent) ? null : { from: $from.before(), to: $from.after() }
+  return isEmptyLine(place.parent) ? null : { from: $from.before(), to: $from.after() }
 }
 
 /**
@@ -168,6 +169,44 @@ function placeFor(note: PMNode, pos: number, came: PMNode): number {
   // They stand the other way round there: nothing to go by.
   if (above && below && above.to > below.from) return at
   return below?.from ?? Math.max(above?.to ?? 0, at)
+}
+
+const stepsOf = (state: EditorState): Plugin | undefined => state.plugins.find((plugin) => (plugin as unknown as { key: string }).key === 'history$')
+/** `state` with these steps to take back and do again, and no others. */
+const withSteps = (state: EditorState, history: Plugin, steps: unknown): Transaction => state.tr.setMeta(history, { redo: false, historyState: steps }).setMeta('addToHistory', false)
+
+/**
+ * Whether Ctrl+Z or Ctrl+Y, pressed on and on, would take out something of what `tr` puts in: he pressed Enter, and what
+ * came stands between the two halves of his line now. Tried on the words alone, without the page.
+ */
+function wouldTakeOut(state: EditorState, tr: Transaction, history: Plugin): boolean {
+  let start = EditorState.create({ doc: state.doc, plugins: [history] })
+  start = start.apply(withSteps(start, history, history.getState(state)))
+  const change = start.tr.setMeta('addToHistory', false)
+  let came: Line[] = []
+  for (const step of tr.steps) {
+    const map = step.getMap()
+    came = came.map(({ from, to }) => ({ from: map.map(from, -1), to: map.map(to, 1) }))
+    map.forEach((_oldFrom, _oldTo, from, to) => void (to > from && came.push({ from, to })))
+    change.step(step)
+  }
+  start = start.apply(change)
+  return [undo, redo].some((press) => {
+    let [now, places] = [start, came]
+    for (;;) {
+      let next: Transaction | null = null
+      press(now, (one) => (next = one))
+      if (!next) return false
+      const { mapping } = next as Transaction
+      for (const map of mapping.maps) {
+        let takes = false
+        map.forEach((from, to) => void (takes ||= places.some((place) => from < place.to && to > place.from)))
+        if (takes) return true
+        places = places.map(({ from, to }) => ({ from: map.map(from, 1), to: map.map(to, -1) }))
+      }
+      now = now.apply(next)
+    }
+  })
 }
 
 /** Put `content` in the open note, the caret and what he sees staying where they are. */
@@ -195,7 +234,11 @@ export function putInPlace(editor: Editor, content: unknown): void {
   const anchor = scroller && scroller.scrollTop > 0 ? firstInSight(scroller, view.dom) : null
   const block = anchor && blockAt(state.doc, view.posAtDOM(anchor.element, 0))
   const put = block === null ? null : blockAt(tr.doc, placeAfter(state, tr, Math.min(block + 1, state.doc.content.size)))
+  const history = stepsOf(state)
+  const startsAnew = history && wouldTakeOut(state, tr, history)
   view.dispatch(tr)
+  // He can take back what he writes from now on.
+  if (startsAnew) view.dispatch(withSteps(editor.state, history, history.spec.state!.init({}, state)))
   if (!scroller || !anchor) return
   // What he reads stays where it is on the screen. By its place in the note: the editor may have put
   // another line into the very element it was in.

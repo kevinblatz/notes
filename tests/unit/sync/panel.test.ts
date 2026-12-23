@@ -109,7 +109,7 @@ describe('how it stands, from the engine', () => {
     }
   })
 
-  it('while the Mac still asks him about the folder it is being looked for, not missing', { timeout: 20_000 }, async () => {
+  it('while the Mac still asks him about the folder it is being looked for, not missing', async () => {
     const home = realpathSync.native(tempDir())
     const oneDrive = join(home, 'Library', 'CloudStorage', 'OneDrive-Personal')
     mkdirSync(oneDrive, { recursive: true })
