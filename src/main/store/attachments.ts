@@ -9,7 +9,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { open, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { AttachmentRow } from './db'
 import { renameRetrying } from './rename'
@@ -102,6 +102,35 @@ export class AttachmentStore {
       sha256: sha256Hex(input.bytes),
       createdAt: input.createdAt ?? Date.now()
     }
+  }
+
+  /** `store` for a picture of another computer, whose bytes are known to be what they should: nothing waits for the disk. */
+  async bring(input: StoreImageInput & { id: string; sha256: string; createdAt: number }): Promise<AttachmentRow | null> {
+    const kind = sniffImage(input.bytes)
+    if (!kind || input.bytes.byteLength > MAX_IMAGE_BYTES) return null
+    this.removeSmall(input.id)
+    const fileName = `${input.id}${kind.ext}`
+    await this.writeSoftly(fileName, input.bytes)
+    const previewKind = input.preview && input.preview.bytes.byteLength <= MAX_PREVIEW_BYTES ? sniffImage(input.preview.bytes) : null
+    const previewName = previewKind ? `${input.id}.preview${previewKind.ext}` : null
+    if (previewName) await this.writeSoftly(previewName, input.preview!.bytes)
+    return {
+      id: input.id, fileName, previewName, originalName: cleanName(input.name), mime: kind.mime, byteSize: input.bytes.byteLength,
+      width: positiveInt(input.width), height: positiveInt(input.height), sha256: input.sha256, createdAt: input.createdAt
+    }
+  }
+
+  private async writeSoftly(fileName: string, bytes: Uint8Array): Promise<void> {
+    const target = join(this.dir, fileName)
+    const temp = `${target}.${process.pid}.tmp`
+    const file = await open(temp, 'w')
+    try {
+      await file.writeFile(bytes)
+      await file.sync()
+    } finally {
+      await file.close()
+    }
+    renameRetrying(temp, target)
   }
 
   private writeAtomic(fileName: string, bytes: Uint8Array): void {

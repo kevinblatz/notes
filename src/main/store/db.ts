@@ -255,6 +255,9 @@ const RUNNING_BUSY_MS = 250
 /** Another program holds the notes file at this moment. Nothing was written; the same call can be made again. */
 export const isHeldElsewhere = (error: unknown): boolean => error instanceof Error && ((error as { errcode?: number }).errcode === 5 || error.message.includes('database is locked'))
 
+/** What changes with every change to a note or a trade. */
+const STAMP = `revision || '.' || updated_at || '.' || created_at || '.' || IFNULL(deleted_at, '')`
+
 export const newRowId = (): string => randomUUID()
 
 export class NotesDb {
@@ -1470,6 +1473,98 @@ export class NotesDb {
     // Always reconciled: a Replace leaves the row in place, so a restored entry may reuse an id it lists.
     this.keepFunded(entry.id, data, 'listed')
     return 'in'
+  }
+
+  // ---------------------------------------------------------------- the other computer's versions (main/sync)
+
+  /** Moves with everything that is written here, by whoever: whether it is worth looking again. */
+  writes(): string {
+    const row = this.stmt('SELECT total_changes() AS n').get() as { n: number }
+    return `${row.n}.${(this.stmt('PRAGMA data_version').get() as { data_version: number }).data_version}`
+  }
+
+  /** What changes with every change to one of them, by its id. */
+  stamps(table: 'notes' | 'trades'): Map<string, string> {
+    return new Map((this.stmt(`SELECT id, ${STAMP} AS stamp FROM ${table}`).all() as Array<{ id: string; stamp: string }>).map((row) => [row.id, row.stamp]))
+  }
+
+  /** The same of one; null when it is not here. */
+  stampOf(table: 'notes' | 'trades', id: string): string | null {
+    return (this.stmt(`SELECT ${STAMP} AS stamp FROM ${table} WHERE id = ?`).get(id) as { stamp: string } | undefined)?.stamp ?? null
+  }
+
+  /** A setting as it is stored, not read. */
+  settingText(key: string): string | null {
+    return (this.stmt('SELECT value_json FROM settings WHERE key = ?').get(key) as { value_json: string } | undefined)?.value_json ?? null
+  }
+
+  /**
+   * A note as another computer has it: over the one here, or new. Its revision goes up, so a copy
+   * open in the window saves on top of it. The board is put right by whoever calls (`saveLayout`),
+   * once for all of them.
+   */
+  putNote(note: Pick<NoteRecord, 'id' | 'kind' | 'title' | 'content' | 'tags' | 'createdAt' | 'updatedAt' | 'deletedAt' | 'trashOrigin' | 'extra'>): void {
+    if (!isValidId(note.id)) throw new Error('Invalid note ID.')
+    const here = this.getNote(note.id)
+    if (!here) return this.insertImportedNote({ ...note, plainText: '', captions: '', collapsed: false, revision: 1 })
+    const content = sanitizeDoc(note.content)
+    this.stmt(
+      `UPDATE notes SET kind = ?, title = ?, content_json = ?, plain_text = ?, captions_text = ?, tags_json = ?, created_at = ?, updated_at = ?,
+         deleted_at = ?, trash_origin_json = ?, extra_json = ?, revision = revision + 1 WHERE id = ?`
+    ).run(
+      typeof note.kind === 'string' && note.kind ? note.kind.slice(0, 40) : 'note',
+      sanitizeTitle(note.title),
+      JSON.stringify(content),
+      extractPlainText(content),
+      extractCaptions(content),
+      JSON.stringify(sanitizeTags(note.tags)),
+      note.createdAt,
+      note.updatedAt,
+      note.deletedAt,
+      note.trashOrigin ? JSON.stringify(note.trashOrigin) : null,
+      JSON.stringify(note.extra ?? {}),
+      note.id
+    )
+    this.keepTimes(note.id, content, here.revision + 1)
+    this.linkAttachments(note.id, content)
+  }
+
+  /**
+   * An entry as another computer has it: over the one here, or new. A trade of a file may be on two
+   * live entries after it, one from each computer: whoever calls puts the two together
+   * (`sameTradeAs`) in the same transaction.
+   */
+  putEntry(entry: Omit<Entry, 'revision'>): void {
+    if (!isRowId(entry.id)) throw new Error('Invalid entry ID.')
+    const data = sanitizeEntryData(entry.data, entry.createdAt)
+    const here = this.getEntry(entry.id)
+    if (here) {
+      this.writeEntry(here, data, entry.updatedAt)
+      this.stmt('UPDATE trades SET created_at = ?, deleted_at = ? WHERE id = ?').run(entry.createdAt, entry.deletedAt, entry.id)
+      return
+    }
+    this.stmt('INSERT INTO trades (id, data_json, created_at, updated_at, deleted_at, revision) VALUES (?, ?, ?, ?, ?, 1)').run(entry.id, JSON.stringify(data), entry.createdAt, entry.updatedAt, entry.deletedAt)
+    this.linkEntry(entry.id, data)
+    this.keepSaidMark(entry.id, data.said, null)
+    this.keepFunded(entry.id, data, 'listed')
+  }
+
+  /** The other live entries that hold a trade of a file this one holds too. */
+  sameTradeAs(entry: Pick<Entry, 'id' | 'data'>): Entry[] {
+    return this.holdersOf(entry.id, entry.data)
+  }
+
+  /** The live records of a trading day (DAY.md 3): one in each calendar, unless two computers made theirs. */
+  dayRecords(day: string): Entry[] {
+    return (
+      this.stmt(`SELECT * FROM trades WHERE deleted_at IS NULL AND CASE WHEN json_valid(data_json) THEN json_extract(data_json, '$.kind') = 'day' AND json_extract(data_json, '$.day') = ? ELSE 0 END ORDER BY id`).all(day) as unknown as TradeRow[]
+    ).map((row) => this.toEntry(row))
+  }
+
+  /** The live notes whose extra field `key` holds `value`. */
+  liveWithExtra(key: string, value: string): NoteRecord[] {
+    const rows = this.stmt(`SELECT * FROM notes WHERE deleted_at IS NULL AND json_valid(extra_json) AND json_extract(extra_json, '$.' || ?) = ? ORDER BY id`).all(key, value) as unknown as NoteRow[]
+    return rows.map((row) => this.toNote(row))
   }
 
   /** Put a whole config in place (used by import). Unlike a save from the window, nothing is held back. */
