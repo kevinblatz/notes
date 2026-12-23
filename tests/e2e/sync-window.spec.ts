@@ -3,13 +3,15 @@
  * notes file is changed behind the window as the sync engine changes it, and the window is told.
  * With two real computers and a folder between them: sync.spec.ts.
  */
+import { readdirSync, renameSync, statSync } from 'node:fs'
+import { join } from 'node:path'
 import type { ElectronApplication, Page } from '@playwright/test'
-import type { SyncApplied, SyncPage, SyncSettled } from '@shared/sync/types'
+import type { SyncApplied, SyncPage, SyncSettled, SyncState } from '@shared/sync/types'
 import type { EntryData } from '@shared/trades/types'
 import type { Note, RichDoc } from '@shared/types'
-import { board, editorBody, focusView, notes, writeNote } from './helpers'
+import { board, editorBody, focusView, makePng, notes, writeNote } from './helpers'
 import { expect, test } from './fixtures'
-import { launch } from './launch'
+import { expectWindowError, launch } from './launch'
 import { blankEntry, openTrades, seedJournal } from './trades-helpers'
 
 type Change = { note?: { id: string; title?: string | null; lines?: string[] }; trash?: string; entry?: { id: string; data: Partial<EntryData> } }
@@ -219,5 +221,90 @@ test('Q: a rule taken away there is gone here, and the chat has the new lines', 
   expect((JSON.parse(kept['tn.q.coach.1']!) as { facts: Array<{ text: string }> }).facts.map((one) => one.text)).toEqual(['Two losses and done.'])
   await page.getByTestId('tab-q').click()
   await expect(page.getByText('How was my week?')).toBeVisible()
+  await quit()
+})
+
+test('the panel says how it stands, in each state', async () => {
+  const { app, page, quit } = await launch()
+  const say = (patch: Partial<SyncState>): Promise<void> =>
+    app.evaluate((_electron, patch) => {
+      const off = { on: false, place: null, places: [], peers: [], working: null, trouble: null }
+      ;(globalThis as unknown as { __tnTest: { windows: { send: (name: string, payload: unknown) => void } } }).__tnTest.windows.send('sync-state', { ...off, ...patch })
+    }, patch)
+  await expect(page.getByTestId('bring-here')).toHaveText('Your notes are on another computer? Bring them here')
+  await page.getByTestId('bring-here').getByRole('button').click()
+  const panel = page.getByTestId('sync')
+  await expect(panel).toContainText('Install OneDrive, iCloud Drive, Google Drive or Dropbox on both computers and sign in, then come back here.')
+  const found = (name: string, holds: string | null = null) => ({ id: name.toLowerCase().replace(/ /g, '-'), name, path: `/${name}`, holds })
+
+  await say({ places: [found('OneDrive'), found('iCloud Drive')] })
+  await expect(panel.getByRole('button', { name: 'Use OneDrive' })).toBeVisible()
+  await expect(panel.getByRole('button', { name: 'Use iCloud Drive' })).toBeVisible()
+  await expect(panel.getByRole('button', { name: 'Choose another folder…' })).toBeVisible()
+  await expect(panel).toContainText('Keep your PC and your Mac the same')
+
+  await say({ places: [found('OneDrive', 'PC'), found('Dropbox')] })
+  await expect(panel).toContainText("Your PC's notes are in OneDrive.")
+  await expect(panel.getByRole('button', { name: 'Bring them here' })).toBeVisible()
+
+  const on = { on: true, place: { name: 'OneDrive', path: '/OneDrive' } }
+  const status = panel.getByTestId('sync-status')
+  await say(on)
+  await expect(status).toHaveText('Your notes are in OneDrive now. On your other computer: gear, Sync computers, Use OneDrive.')
+  await expect(page.getByTestId('bring-here')).toHaveCount(0)
+  await say({ on: true, place: { name: 'My share', path: '/My share' } })
+  await expect(status).toContainText('Choose another folder, and pick this same one')
+  const at = new Date()
+  at.setHours(0, 5, 0, 0)
+  await say({ ...on, peers: [{ id: 'mac', name: 'Mac', lastTakenAt: at.getTime() }] })
+  await expect(status).toHaveText('Same as your Mac.Last change from it: 12:05 AM.')
+  await expect(panel).toContainText('Each computer keeps its own size, colors and hotkeys.')
+  await say({ ...on, working: { way: 'in', from: 'PC', pictures: 180 } })
+  await expect(status).toHaveText("Bringing in your PC's notes: 180 pictures to go.")
+  await say({ ...on, working: { way: 'out', from: null, pictures: 1 } })
+  await expect(status).toHaveText('Putting your notes in OneDrive: 1 picture to go.')
+  await say({ ...on, trouble: 'unreachable' })
+  await expect(panel.getByRole('alert')).toHaveText("OneDrive can't be reached. What you write is safe on this computer and goes over when it's back.")
+  await say({ ...on, trouble: 'full' })
+  await expect(panel.getByRole('alert')).toContainText('OneDrive is full.')
+  await say({ ...on, trouble: 'older-app' })
+  await expect(panel.getByRole('alert')).toContainText('Update Trading Notes on this computer.')
+  await expect(panel).toContainText('Stopping deletes nothing')
+  await expect(panel.getByRole('button', { name: 'Stop syncing on this computer' })).toBeVisible()
+  if (process.env.TN_SHOTS) {
+    await say({ places: [found('OneDrive', 'PC'), found('iCloud Drive'), found('Dropbox')] })
+    await page.screenshot({ path: `${process.env.TN_SHOTS}/off.png` })
+    await say({ ...on, peers: [{ id: 'mac', name: 'Mac', lastTakenAt: at.getTime() }], trouble: 'unreachable' })
+    await page.screenshot({ path: `${process.env.TN_SHOTS}/on.png` })
+    await say({})
+    await page.getByRole('button', { name: 'Close' }).click()
+    await page.screenshot({ path: `${process.env.TN_SHOTS}/empty.png` })
+  }
+  await quit()
+})
+
+test('a picture that came late is drawn once it is here', async () => {
+  const { app, page, dataDir, quit } = await launch()
+  expectWindowError(/Failed to load resource/)
+  const png = makePng(320, 180, [40, 120, 200]).toString('base64')
+  const hidden = await app.evaluate((_electron, png) => {
+    const { library } = (globalThis as unknown as { __tnTest: { library: { importImage: (input: object) => { id: string }; createNote: (input: object) => unknown } } }).__tnTest
+    const { id } = library.importImage({ bytes: new Uint8Array(Buffer.from(png, 'base64')), name: 'chart.png', width: 320, height: 180, preview: null })
+    const content = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'With a chart' }] }, { type: 'noteImage', attrs: { attachmentId: id, width: 100, naturalWidth: 320, naturalHeight: 180 } }] }
+    library.createNote({ id: 'note-with-chart', title: null, content, tags: [], placement: { kind: 'row', index: 0 } })
+    return id
+  }, png)
+  // Its file is still on its way.
+  const files = readdirSync(dataDir, { recursive: true, encoding: 'utf8' }).filter((path) => path.includes(hidden) && statSync(join(dataDir, path)).isFile())
+  expect(files.length).toBeGreaterThan(0)
+  for (const path of files) renameSync(join(dataDir, path), join(dataDir, `${path}.away`))
+  const said = (what: SyncApplied) => app.evaluate((_electron, what) => (globalThis as unknown as { __tnTest: { windows: { send: (name: string, payload: unknown) => void } } }).__tnTest.windows.send('sync-applied', what), what)
+  const nothing = { notes: [], notesGone: [], board: false, pins: false, journal: false }
+  await said({ ...nothing, notes: ['note-with-chart'], board: true })
+  await expect(page.locator('.board figure[data-missing]')).toHaveCount(1)
+  for (const path of files) renameSync(join(dataDir, `${path}.away`), join(dataDir, path))
+  await said(nothing)
+  await expect(page.locator('.board figure[data-missing]')).toHaveCount(0)
+  await expect.poll(() => page.locator('.board figure img').evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
   await quit()
 })

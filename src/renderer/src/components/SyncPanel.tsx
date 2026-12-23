@@ -36,8 +36,9 @@ export function syncWords(state: SyncState, now: number): string[] {
   const said: string[] = []
   const working = state.working
   if (state.peers.length > 0) {
-    const last = (peer: SyncPeer): string => `Last change from ${state.peers.length === 1 ? 'it' : `your ${peer.name}`}: ${lastChange(peer.lastTakenAt!, now)}.`
-    if (!working && !state.trouble) said.push(`Same as your ${list(state.peers.map((peer) => peer.name))}.`)
+    const same = !working && !state.trouble
+    const last = (peer: SyncPeer): string => `Last change from ${state.peers.length === 1 && same ? 'it' : `your ${peer.name}`}: ${lastChange(peer.lastTakenAt!, now)}.`
+    if (same) said.push(`Same as your ${list(state.peers.map((peer) => peer.name))}.`)
     if (working?.way !== 'in') said.push(...state.peers.filter((peer) => peer.lastTakenAt !== null).map(last))
   } else if (!working && !state.trouble) {
     said.push(`Your notes are in ${place} now. On your other computer: gear, Sync computers, ${isKnown(place) ? `Use ${place}` : 'Choose another folder, and pick this same one'}.`)
