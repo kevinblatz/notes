@@ -40,7 +40,7 @@ const topics = {
   },
   size: { label: 'Size per account', ask: /\b(sizing|size|sizes|bigger|larger|oversized|contract count)\b/i },
   fees: { label: 'Fees', ask: /\b(fee|fees|commissions?|transaction cost[s]?)\b/i },
-  hold: { label: 'Time in a trade', ask: /\b(?:holding|holds?|held)\b(?!(?: \w+){1,3} back\b)|\b(?:duration|how long|time in (?:a |my )?trades?)\b/i },
+  hold: { label: 'Time in a trade', ask: /\b(holding|hold|held|duration|how long|time in (a |my )?trades?)\b/i },
   side: { label: 'Long or short', ask: /\b(direction|long vs short|long or short|longs vs shorts|longs or shorts)\b/i }
 }
 type Topic = keyof typeof topics
