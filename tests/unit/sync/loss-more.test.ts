@@ -3,6 +3,7 @@ import { copyFileSync, readdirSync, rmSync, truncateSync, writeFileSync } from '
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { IMAGE_NODE } from '@shared/content'
+import { mergeEntry } from '@shared/sync/mergeEntry'
 import { mergeNote } from '@shared/sync/mergeNote'
 import type { NoteValue } from '@shared/sync/values'
 import { sanitizeEntryData } from '@shared/trades/sanitize'
@@ -124,6 +125,17 @@ describe('merging', () => {
     const tags = (from: string): string[] => Array.from({ length: 8 }, (_, n) => `${from}${n}`)
     const { value: out } = mergeNote({ base: value([], 'x'), here: value(tags('pc'), 'x'), hereAt: 1, theirs: value(tags('mac'), 'x'), theirsAt: 2 })
     expect(out.tags).toHaveLength(16)
+  })
+  it('a number he put right on one, with Enter after it, stays when the line went on after the old one on the other (SYNC_SEED=70052)', () => {
+    const { value: out } = mergeNote({ base: value([], 'risk 15'), here: { ...value([]), content: { type: 'doc', content: [...doc('risk 1').content, { type: 'paragraph' }] } as never }, hereAt: 1, theirs: value([], 'risk 15 on MES'), theirsAt: 2 })
+    const said = JSON.stringify(out.content)
+    expect([/risk 1"/.test(said), said.includes('risk 15 on MES')], said).toEqual([true, true])
+  })
+  it('the words of a trade written anew on both: "1 contract" is not in "11 contracts"', () => {
+    const now = Date.UTC(2026, 10, 16, 15)
+    const side = (rawText: string) => ({ data: sanitizeEntryData({ kind: 'trade', day: '2026-11-16', loggedAt: now, rawText } as never, now), createdAt: 1, deletedAt: null, pictures: {} })
+    const { value: out, spare } = mergeEntry({ base: side('size open'), here: side('1 contract'), hereAt: 1, theirs: side('11 contracts'), theirsAt: 2 })
+    expect(`${out.data.rawText} | ${spare?.data.rawText ?? 'nothing in Trash'}`).toMatch(/(^|\| )1 contract( \||$)/)
   })
   it('of two long notes does not hold the app for seconds', { timeout: 60_000 }, () => {
     const lines = (from: string): string[] => Array.from({ length: 8000 }, (_, n) => `${from} line ${n} swept the low and went`)
