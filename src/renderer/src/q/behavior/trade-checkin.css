@@ -1,0 +1,123 @@
+.trade-checkin {
+  min-width: 0;
+  font-size: 13px;
+  color: var(--ink);
+  container-type: inline-size;
+}
+.trade-checkin summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  cursor: var(--cursor-pointer);
+  gap: 4px 8px;
+  color: var(--ink-soft);
+  list-style: none;
+  padding: 4px 0;
+}
+.trade-checkin summary b {
+  color: var(--ink);
+  font-weight: 570;
+}
+.trade-checkin summary span {
+  flex: 1 1 185px;
+}
+.trade-checkin summary:hover b {
+  color: var(--accent);
+}
+.trade-checkin:not([open]) summary svg {
+  transform: rotate(-90deg);
+}
+.trade-checkin [role='alert'] {
+  color: var(--danger);
+}
+.trade-checkin .qbh-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr));
+  gap: 12px;
+  padding: 12px 0 0;
+}
+.trade-checkin .qbh-wide {
+  grid-column: 1/-1;
+}
+.trade-checkin .qbh-scale,
+.trade-checkin .qbh-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.trade-checkin .qbh-row {
+  flex-wrap: wrap;
+}
+.trade-checkin .qbh-scale {
+  margin-top: 6px;
+}
+.trade-checkin .qbh-scale span,
+.trade-checkin small {
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+.trade-checkin strong {
+  font-weight: 550;
+}
+.trade-checkin label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  color: var(--ink-soft);
+}
+.trade-checkin select,
+.trade-checkin button {
+  background: var(--sheet);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  cursor: var(--cursor-pointer);
+  padding: 5px 9px;
+  font: inherit;
+  min-height: 31px;
+  min-width: 0;
+}
+.trade-checkin button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+.trade-checkin .qbh-scale button {
+  flex: 1 1 26px;
+  max-width: 37px;
+  padding: 4px;
+}
+.trade-checkin button:hover,
+.trade-checkin select:hover {
+  border-color: var(--accent);
+}
+.trade-checkin button[aria-pressed='true'] {
+  background: var(--accent-wash);
+  color: var(--accent);
+  border-color: var(--accent);
+  font-weight: 650;
+}
+.trade-checkin button.qbh-main {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+.trade-checkin :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@container (max-width: 250px) {
+  .trade-checkin .qbh-scale span {
+    display: none;
+  }
+}
+.trade-checkin-differs {
+  margin: 4px 0 8px;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+  color: var(--ink);
+  font-size: 12.5px;
+}

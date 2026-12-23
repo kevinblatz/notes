@@ -1,0 +1,107 @@
+# Packaging. For Windows:  npm run package:win   For the Mac, on a Mac:  npm run package:mac
+appId: com.tradingnotes.app
+productName: Trading Notes
+copyright: Trading Notes
+directories:
+  output: release
+  buildResources: build
+files:
+  - out/**/*
+  - "!out/**/*.map"
+  - resources/**/*
+  - "!resources/q-dictation/**"
+  - "!resources/q-local/**"
+  - package.json
+  # koffi is the one runtime dependency shipped in node_modules (see electron.vite.config.mts).
+  # Its C++ sources, headers and documentation are not needed to run it.
+  - "!**/node_modules/koffi/src/**/*.{cc,hh,h,asm,S,def,txt}"
+  - "!**/node_modules/koffi/{vendor,lib,doc}/**"
+  - "!**/node_modules/koffi/{cnoke.cjs,CHANGELOG.md,README.md}"
+  - "!**/node_modules/@koromix/*/*.{lib,md}"
+extraResources:
+  - from: resources/q-dictation
+    to: q-dictation
+  - from: resources/q-local
+    to: q-local
+    filter: ["Q-Local-Setup.exe"]
+asar: true
+asarUnpack:
+  # The tray and window icons are read by Windows from a real file path.
+  - resources/**
+  # A native module is loaded by Windows from a real file path.
+  - "**/node_modules/@koromix/**/*.node"
+# Everything else the app needs is bundled into out/. Nothing native is rebuilt: SQLite is built
+# into Electron and koffi ships a prebuilt Node-API module.
+npmRebuild: false
+# Hardening: the packaged executable cannot be turned into a general-purpose Node runtime or
+# be attached to with a debugger from the command line, and it only loads its own code.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: true
+win:
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: portable
+      arch: [x64]
+nsis:
+  include: build/installer.nsh
+  oneClick: false
+  perMachine: false
+  # An update goes into the folder it is in already. With the folder question on, the template takes
+  # every update for a new installation: it unpins the notes from the taskbar and puts back a desktop
+  # icon that was deleted.
+  allowToChangeInstallationDirectory: false
+  # For an updater this app does not have. Without it the setup is some 13 MB smaller, and it shares
+  # its archive with the portable app.
+  differentialPackage: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Trading Notes
+  uninstallDisplayName: Trading Notes
+  runAfterFinish: true
+  # Uninstalling the app must never delete the notes.
+  deleteAppDataOnUninstall: false
+  artifactName: Trading-Notes-Setup-${version}.${ext}
+portable:
+  artifactName: Trading-Notes-Portable-${version}.${ext}
+mac:
+  category: public.app-category.productivity
+  icon: build/icon-mac.png
+  # A download for each kind of Mac: one that fits both is as big as the two together.
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+  files:
+    # A list of nothing but exceptions would bring in the whole folder.
+    - package.json
+    # koffi speaks to Windows only (src/main/foreground.ts).
+    - "!**/node_modules/koffi/**"
+    - "!**/node_modules/@koromix/**"
+  electronLanguages: [en]
+  # Signed by nobody ("ad hoc"): an Apple chip runs nothing without a signature, and one in a name
+  # costs money. With the hardened runtime such an app would refuse its own Electron.
+  identity: "-"
+  hardenedRuntime: false
+  notarize: false
+  extendInfo:
+    # macOS puts what cannot be seen to sleep; the candle timer and the banner go on while the notes are hidden.
+    LSAppNapIsDisabled: true
+    # Said once by macOS before the app may open his cloud folder ("Sync computers").
+    NSFileProviderDomainUsageDescription: Sync computers keeps your notes the same on your PC and this Mac, through a folder of yours here.
+    NSDocumentsFolderUsageDescription: Sync computers uses the folder you chose here to keep your PC and this Mac the same.
+    NSDesktopFolderUsageDescription: Sync computers uses the folder you chose here to keep your PC and this Mac the same.
+    NSRemovableVolumesUsageDescription: Sync computers uses the folder you chose here to keep your PC and this Mac the same.
+    NSNetworkVolumesUsageDescription: Sync computers uses the folder you chose here to keep your PC and this Mac the same.
+    NSScreenCaptureUsageDescription: Snapshot puts a picture of your chart in today's log. It stays on this Mac.
+dmg:
+  title: Trading Notes ${version}
+  # The build on GitHub names the two for people: apple-chip and intel.
+  artifactName: Trading-Notes-Mac-${version}-${arch}.${ext}
+  writeUpdateInfo: false
+publish: null

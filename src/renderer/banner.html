@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en" data-theme="charcoal">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Trading Notes reminder</title>
+    <link rel="stylesheet" href="/src/styles/banner.css" />
+  </head>
+  <body>
+    <!--
+      The daily banner (src/main/bannerWindow.ts). No script: the main process writes the words and
+      the theme in, and the X is a link whose address ("#closed") is how it hears of the click.
+    -->
+    <div id="banner" class="banner" role="status">
+      <div class="banner-words">
+        <p id="banner-title" class="banner-title"></p>
+        <p id="banner-text" class="banner-text"></p>
+      </div>
+      <a id="banner-close" class="banner-close" href="#closed" role="button" aria-label="Close" title="Close" draggable="false">
+        <svg viewBox="0 0 24 24" width="34" height="34" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+      </a>
+    </div>
+  </body>
+</html>

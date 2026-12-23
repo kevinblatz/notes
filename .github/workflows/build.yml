@@ -1,0 +1,396 @@
+name: Build and test
+
+# On Windows machines, side by side:
+#   package   types, unit tests, the setup and the portable app; then both of them tried as he uses
+#             them (installed over the version released last, started, uninstalled), and the window
+#             driven with real keys and clicks
+#   desktop   the desktop tests, in four parts, each on a machine of its own: two parts on one screen
+#             would take the keyboard from each other
+# Only when all of it passed does "offer" put the two files up to be downloaded, each by itself.
+#
+# On Macs, beside them; neither side waits for the other:
+#   mac       types, unit tests, what only a Mac has (menu bar, Dock, keyboard), the desktop tests marked
+#             @mac, both downloads; the app copied out of the one for this Mac's chip and started twice.
+#             On both kinds of chip, each with the two newest macOS
+# Only when both passed does "mac-offer" put the two up: Trading-Notes-Mac-Apple-chip and -Intel.
+# "mac-release" adds them to a release.
+#
+# The actions are named by their commit: a tag can be moved to other code, a commit cannot. One is
+# still named by its tag, download-artifact: no run had used it yet when this was written, so its
+# commit was not known. The log of the first run of "offer" shows it ("Download action repository
+# ... (SHA:...)"); put it here from there.
+#
+# To publish downloadable files: run this workflow by hand with "Create a release" ticked
+# (Actions tab, Build and test, Run workflow), or push a tag such as v0.1.0. The release is
+# a draft unless "Publish" is ticked as well.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      draft_release:
+        description: Create a release with the installer and portable app
+        type: boolean
+        default: false
+      publish:
+        description: Publish the release straight away (otherwise it stays a draft)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: The setup and the portable app, built and tried
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Use a full-size desktop
+        shell: pwsh
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host "Could not change resolution: $_" }
+          Add-Type -AssemblyName System.Windows.Forms
+          [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          # Out of the way, on the taskbar: the notes count a mouse resting on their frame as being used.
+          [System.Windows.Forms.Cursor]::Position = [System.Drawing.Point]::new(960, 1075)
+          [System.Windows.Forms.Cursor]::Position
+
+      - name: Install dependencies
+        run: npm ci
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Production build
+        run: npm run build
+
+      - name: Package the setup and the portable app
+        id: package
+        run: npx electron-builder --win --x64 --publish never
+
+      - name: The packed app has its locks, and no key or address that is not its own
+        run: node scripts/check-package.cjs release/win-unpacked
+
+      - name: Fetch the setup that was released last, to update from it
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download --repo "$GITHUB_REPOSITORY" --pattern 'Trading-Notes-Setup-*.exe' --dir last-release
+
+      - name: Install, update, start and uninstall
+        run: npx playwright test -c playwright.install.config.ts
+
+      # Also when the setup failed its check: one run then says all there is to say.
+      - name: Native window checks (always-on-top, focus, hotkeys)
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/windows-native-check.ps1 -AppExe "release/win-unpacked/Trading Notes.exe" -OutDir native-check
+
+      - name: Keep what the two checks saw
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: windows-checks
+          path: |
+            native-check/
+            install-check/
+          if-no-files-found: warn
+          retention-days: 30
+
+      # For "offer", and for nobody else: under these names Windows does not run them.
+      - name: Hand the files over
+        shell: bash
+        run: |
+          mkdir untested
+          for file in release/Trading-Notes-*.exe; do mv "$file" "untested/$(basename "$file").untested"; done
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: untested
+          path: untested/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  desktop:
+    name: Desktop tests, part ${{ matrix.part }} of 4
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Use a full-size desktop
+        shell: pwsh
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host "Could not change resolution: $_" }
+          Add-Type -AssemblyName System.Windows.Forms
+          [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          # Out of the way, on the taskbar: the notes count a mouse resting on their frame as being used.
+          [System.Windows.Forms.Cursor]::Position = [System.Drawing.Point]::new(960, 1075)
+          [System.Windows.Forms.Cursor]::Position
+
+      - name: Install dependencies
+        run: npm ci
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+
+      # Fetched and unpacked here, long before the first test and not during it.
+      - name: Fetch the Electron binary
+        run: node node_modules/electron/install.js
+
+      # Without the speech engine and its model (npm run build fetches them): no desktop test uses them.
+      - name: Build
+        run: npx electron-vite build
+
+      - name: Desktop tests
+        run: npx playwright test --shard=${{ matrix.part }}/4
+
+      - name: Upload failed desktop test output
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: desktop-test-results-${{ matrix.part }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  offer:
+    name: The download, tested
+    needs: [package, desktop]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: untested
+          path: files
+
+      - name: Give the files their names back
+        run: for file in files/*.untested; do mv "$file" "${file%.untested}"; done
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Trading-Notes-Setup
+          path: files/Trading-Notes-Setup-*.exe
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Trading-Notes-Portable
+          path: files/Trading-Notes-Portable-*.exe
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+  release:
+    name: Release
+    needs: offer
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.draft_release)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Trading-Notes-*
+          merge-multiple: true
+          path: release
+
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then tag="$GITHUB_REF_NAME"; else tag="v$version"; fi
+          notes="Windows builds of Trading Notes $version. Use the Setup file for a normal install, or the Portable file to run without installing. The app is not code-signed, so Windows SmartScreen may ask for confirmation: choose More info, then Run anyway."
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Trading Notes $version" --notes "$notes"
+          fi
+          gh release upload "$tag" release/*.exe --clobber
+          if [[ "$PUBLISH" == "true" ]]; then gh release edit "$tag" --draft=false --latest; fi
+
+  # On both kinds of chip, for an app starts only on its own (an Intel one on both). Each makes both downloads: GitHub
+  # often has a single Mac free and drops a job that found none for a quarter of an hour, and one of the four is then
+  # enough to go on with ("untested-mac-..." of that run).
+  mac:
+    name: The Mac downloads, built and tried (${{ matrix.machine }})
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [macos-26-intel, macos-15-intel, macos-26, macos-15]
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # The temporary folder of a Mac is behind a link; the one of the build is not.
+      - name: Use a temporary folder with a plain path
+        run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+
+      - name: Install dependencies
+        run: npm ci
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Production build
+        run: npx electron-vite build
+
+      - name: Fetch the Electron binary
+        run: node node_modules/electron/install.js
+
+      - name: What only a Mac has
+        run: npx playwright test -c playwright.mac.config.ts native.spec.ts
+
+      # Also when the one before failed: one run then says all there is to say.
+      - name: The desktop tests marked for the Mac
+        if: ${{ !cancelled() }}
+        run: npx playwright test --grep @mac
+
+      - name: Package both downloads
+        run: npx electron-builder --mac --publish never
+        env:
+          # electron-builder signs nothing in a pull request, for a certificate could leak there. This one has
+          # none: the signature is the nameless one (electron-builder.yml), and an Apple chip starts nothing without.
+          CSC_FOR_PULL_REQUEST: 'true'
+
+      - name: Both apps are signed whole
+        run: |
+          codesign --verify --deep --strict --verbose=2 "release/mac-arm64/Trading Notes.app"
+          codesign --verify --deep --strict --verbose=2 "release/mac/Trading Notes.app"
+
+      - name: Both apps have their locks, no key or address that is not their own, and nothing of Windows
+        run: node scripts/check-package.cjs "release/mac-arm64/Trading Notes.app" "release/mac/Trading Notes.app"
+
+      - name: Copy the app out of its download, start it twice, keep a note
+        run: npx playwright test -c playwright.mac.config.ts packed.spec.ts
+
+      - name: Keep what the checks saw
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mac-checks-${{ matrix.machine }}
+          path: |
+            test-results/
+            mac-check/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      # For "mac-offer", and for nobody else.
+      - name: Hand the files over
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          mkdir untested
+          mv "release/Trading-Notes-Mac-$version-arm64.dmg" "untested/Trading-Notes-Mac-$version-apple-chip.dmg.untested"
+          mv "release/Trading-Notes-Mac-$version-x64.dmg" "untested/Trading-Notes-Mac-$version-intel.dmg.untested"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: untested-mac-${{ matrix.machine }}
+          path: untested/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  mac-offer:
+    name: The Mac downloads, tested
+    needs: mac
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: untested-mac-*
+          path: each
+
+      # From each kind of chip the one that was started on it.
+      - name: Take the two that were tried
+        run: |
+          mkdir files
+          mv each/untested-mac-macos-26/*-apple-chip.dmg.untested each/untested-mac-macos-26-intel/*-intel.dmg.untested files/
+
+      - name: Give the files their names back
+        run: for file in files/*.untested; do mv "$file" "${file%.untested}"; done
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Trading-Notes-Mac-Apple-chip
+          path: files/Trading-Notes-Mac-*-apple-chip.dmg
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Trading-Notes-Mac-Intel
+          path: files/Trading-Notes-Mac-*-intel.dmg
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+  mac-release:
+    name: The Mac downloads, added to the release
+    needs: [mac-offer, release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Trading-Notes-Mac-*
+          merge-multiple: true
+          path: release
+
+      - name: Add them
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then tag="$GITHUB_REF_NAME"; else tag="v$(node -p "require('./package.json').version")"; fi
+          gh release upload "$tag" release/*.dmg --clobber

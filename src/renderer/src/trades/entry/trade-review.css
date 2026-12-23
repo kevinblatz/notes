@@ -1,0 +1,38 @@
+.trade-review {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.trade-review-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  /* Their words start where his do. */
+  margin-left: -8px;
+}
+.trade-review-media {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.trade-review-media:empty {
+  display: none;
+}
+.trade-review-media .qv-links {
+  border: 0;
+}
+.trade-review-media .entry-section-head {
+  padding: 8px 15px;
+  margin: 0;
+}
+.trade-review-media .qv-links + .entry-section-head {
+  border-top: 1px solid var(--line);
+}
+.trade-review-media .entry-section-title {
+  font-size: 12px;
+  font-weight: 400;
+}

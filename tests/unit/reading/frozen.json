@@ -1,0 +1,1330 @@
+{
+ "quick box: R1 the sample day note": [
+  "took 6 trades x5 from 9:35 to 10:20 +1275 dollars on 2026-11-24 | tags fvg@5m | asks instrument:MES|MNQ, newRule:no trading the first 15 min"
+ ],
+ "quick box: R1b the sample day note, with his accounts and rules": [
+  "took 6 trades x5 from 9:35 to 10:20 +1275 dollars on 2026-11-24 | tags fvg@5m | asks instrument:MES|MNQ, newRule:no trading the first 15 min"
+ ],
+ "quick box: T1 clean single trade": [
+  "took ES long x2 in 6104.25 stop 6096 target 6130 won +2R | tags fvg@5m, mss, sweep | felt calm | rules no-move-stop followed, sweep-first followed"
+ ],
+ "quick box: T2 prices typed short": [
+  "took ES long x3 in 6104 stop 6096 target 6130 won +450 dollars"
+ ],
+ "quick box: T3 a short number with two readings": [
+  "took NQ long in 21450 target 21520 won +2.3R | tags ob@15m, pdh | asks stopPrice:2143000|distance:3000"
+ ],
+ "quick box: T4 a short number on the wrong side": [
+  "took NQ short in 21450 lost −1R | tags ob@15m | asks stopDistance:3000:points"
+ ],
+ "quick box: T5 negation": [
+  "took ES short in 6128.5 target 6110 lost −1R −300 dollars | rules sweep-first broken | asks stopPrice:613400|distance:3400"
+ ],
+ "quick box: T6 regret": [
+  "took MES? short in 6128 lost −600 dollars | felt angry | asks mistake:moved-stop, rule:no-move-stop:broken, rule:sweep-first:broken"
+ ],
+ "quick box: T7 a plan that never became a trade": [
+  "passed | felt frustrated"
+ ],
+ "quick box: R2 a run with winners and losers": [
+  "took MNQ 6 trades 4 won 2 lost x5 from 9:30 to 10:15 +820 dollars | tags fvg@1m, sweep | rules sweep-first followed"
+ ],
+ "quick box: R3 won and lost as counts": [
+  "took ES 5 trades 3 won 2 lost x1 +2.5R | asks pnl:60000/account"
+ ],
+ "quick box: R4 two trades told in order": [
+  "took MES? 2 trades | asks losers:1, r:200, winners:1"
+ ],
+ "quick box: T8 sizes per account": [
+  "took MES long in 6090.5 out 6102 won"
+ ],
+ "quick box: T9 the same trade on every account of a firm": [
+  "took MNQ short x2 won +450 dollars | tags ifvg@5m"
+ ],
+ "quick box: T10 clock times without a colon": [
+  "took ES long x4 from 9:42 to 10:05 won +2R | tags sweep | rules sweep-first followed"
+ ],
+ "quick box: T11 yesterday, and a bias he traded against": [
+  "took MES? long out 6132 lost on 2026-12-03 bias bearish | tags ob@15m | mistakes against-bias | rules htf-bias broken | asks entryPrice:614000, rule:htf-bias:broken"
+ ],
+ "quick box: T12 hedged": [
+  "words MES? | felt anxious | asks confluence:ob, direction:long, r:200, timeframe:15m"
+ ],
+ "quick box: T13 mindset before, during, after": [
+  "took MES? won | felt anxious, anxious, calm, proud, tired | rules no-move-stop followed"
+ ],
+ "quick box: T14 the market is not the trader": [
+  "passed MES? | asks confluence:nwog"
+ ],
+ "quick box: T15 long and short that are not directions": [
+  "words MES? | tags fvg"
+ ],
+ "quick box: T16 dollars that are not a result": [
+  "passed"
+ ],
+ "quick box: T17 numbers that are not prices or times": [
+  "took MES? won"
+ ],
+ "quick box: T18 typed fast": [
+  "took NQ short in 21480 lost −1R bias bearish | tags session-hl, sweep | mistakes chased | rules htf-bias followed, sweep-first followed | asks rule:htf-bias:followed"
+ ],
+ "quick box: T19 breakeven and partials": [
+  "took NQ long won +1R | tags fvg@5m | asks outcome:win"
+ ],
+ "quick box: R5 a string of mistakes": [
+  "took MES? 3 lost −900 dollars | felt angry | mistakes chased, fomo-entry, oversized, revenge | asks entryPrice:614200, rule:risk-planned:broken"
+ ],
+ "quick box: T20 rules and lessons are not what happened": [
+  "words | asks newRule:max 2 trades a day, newRule:no trades before 945"
+ ],
+ "quick box: T21 only how he felt": [
+  "words | felt impatient"
+ ],
+ "quick box: T22 nothing to read": [
+  "words"
+ ],
+ "quick box: T23 levels are not the entry": [
+  "took MES? short in 6138 stop 6146 target 6110 to 11:15 won +3.5R | tags fvg@15m, nwog, pdh"
+ ],
+ "quick box: R6 a long, then a short": [
+  "words MES? | tags session-hl, sweep | rules sweep-first followed | asks kind:run, losers:1, r:200, tradeCount:2-2, winners:1"
+ ],
+ "quick box: T24 a day without a trade": [
+  "passed | felt fomo"
+ ],
+ "quick box: R7 micros of the family named": [
+  "took 4 trades 3 won x5 +2R | tags mss@5m | asks instrument:MNQ"
+ ],
+ "quick box: T25 points": [
+  "took NQ x2 won +22 pts | asks r:200"
+ ],
+ "quick box: T26 bought and sold": [
+  "took ES x1 in 6088 out 6101 won | tags breaker, fvg, killzone | felt patient | asks direction:long, pnl:65000"
+ ],
+ "quick box: T27 a group and a named account": [
+  "took ES long x1 | asks accounts:count:?:topstep:100k"
+ ],
+ "quick box: T28 times with a colon and am": [
+  "took MES short x3 from 10:07 to 10:31 won +14 pts"
+ ],
+ "quick box: R8 a loss, then another": [
+  "words MES | mistakes revenge | asks kind:run, losers:2, pnl:-50000, tradeCount:2-2"
+ ],
+ "quick box: T29 short prices against the chart": [
+  "took long x5 | asks instrument:MES|MNQ"
+ ],
+ "quick box: T30 prices with a comma and an @": [
+  "took ES long x1 in 6123.25 stop 6118 target 6140 even"
+ ],
+ "quick box: T31 next time against this time": [
+  "took MES? short in 6077 won +1.5R | mistakes no-stop"
+ ],
+ "quick box: T32 his own lists": [
+  "took MES? short in 6122 lost −1R | tags nwog"
+ ],
+ "quick box: R9 this or that": [
+  "took MES? 2 trades | asks pnl:30000|40000"
+ ],
+ "quick box: R10 scalping both ways": [
+  "took MNQ +310 dollars | mistakes overtraded | asks tradeCount:8-9"
+ ],
+ "quick box: R11 three losers": [
+  "took NQ 3 trades 3 lost −1200 dollars | mistakes fomo-entry, revenge"
+ ],
+ "quick box: T33 a winner closed early": [
+  "took MNQ long x2 won +2R | tags fvg@D | felt calm, patient"
+ ],
+ "quick box: T34 targets by number and partials": [
+  "took ES long in 6088 stop 6082 won +125 dollars | tags nwog | asks outcome:win, targetPrice:609600|610400"
+ ],
+ "quick box: T35 a day he hates": [
+  "words"
+ ],
+ "quick box: T36 in and out without \"at\"": [
+  "took short x3 in 21455 out 21431 won | tags fvg@1m, macro, ob@1h | felt focused | asks instrument:MNQ"
+ ],
+ "quick box: T37 a trade he should not have taken": [
+  "took ES long lost −75 dollars | mistakes no-plan"
+ ],
+ "quick box: R12 two for two": [
+  "took MES? short 2 trades 2 won +3R on 2026-12-03 | tags ifvg@5m, session-hl, sweep | rules no-move-stop followed, sweep-first followed | asks rulesAll:followed"
+ ],
+ "quick box: T38 a late entry that still paid": [
+  "took NQ long won +1.8R | tags mss | mistakes late-entry"
+ ],
+ "quick box: T39 a blown account": [
+  "took MES? x15 | felt angry | mistakes broke-limit, oversized | asks pnl:-40000|-210000, rule:risk-planned:broken"
+ ],
+ "quick box: T40 a trade still open": [
+  "words | asks date:2026-12-03, instrument:MES, r:200, targetPrice:612000|613500"
+ ],
+ "quick box: T41 a setup by the clock": [
+  "took MES short x4 in 6142.75 stop 6147 target 6130 from 10:00 lost −340 dollars"
+ ],
+ "quick box: T42 study is not a trade": [
+  "words"
+ ],
+ "quick box: T43 a stop near a level": [
+  "took NQ short won +2.5R | tags ob@15m | asks stopPrice:2151000"
+ ],
+ "quick box: T44 the market moved, he did not": [
+  "passed"
+ ],
+ "quick box: T45 paid for it": [
+  "took ES short x2 in 6101 out 6105.5 lost −1R | mistakes against-bias | asks rule:htf-bias:broken"
+ ],
+ "quick box: T46 a note to himself": [
+  "words"
+ ],
+ "quick box: R13 an R for each trade": [
+  "took MNQ long 3 trades | tags fvg@5m | asks losers:1, r:150, winners:2"
+ ],
+ "quick box: R14 up, gave back, ended": [
+  "took MES? 6 trades | asks pnl:30000"
+ ],
+ "quick box: T47 out too early": [
+  "took MES? short | felt fearful | mistakes cut-early"
+ ],
+ "quick box: T48 a backtest": [
+  "passed"
+ ],
+ "quick box: H1 a short with its prices and R": [
+  "took NQ short x2 in 21612 stop 21630 won +2.3R | tags ifvg@1m, session-hl, sweep | rules sweep-first followed | asks entryTime:09:50, exitPrice:2157000, pnl:190000"
+ ],
+ "quick box: H2 three tries at one idea": [
+  "took ES long 3 trades | tags fvg | felt frustrated | asks losers:2, r:0, winners:1"
+ ],
+ "quick box: H3 a morning missed": [
+  "passed | felt frustrated"
+ ],
+ "quick box: H4 long from one price to another": [
+  "took MNQ long x3 in 21340 out 21388 won +288 dollars | tags pdl, sweep | felt focused | rules sweep-first followed"
+ ],
+ "quick box: H5 a red day in counts": [
+  "took 4 trades 1 won 3 lost −450 dollars on 2026-12-01 | mistakes revenge | asks instrument:MES"
+ ],
+ "quick box: H6 entry, stop near a level, target at a level": [
+  "took MES long x5 in 6078 target 6095 won | tags ndog, nwog | asks r:240, stopPrice:607100"
+ ],
+ "quick box: H7 which is a win": [
+  "took MNQ x10 won +4 pts | felt distracted, tired | asks pnl:8000"
+ ],
+ "quick box: H8 stopped, then back in": [
+  "took short x2 | tags mss@5m, ob | asks instrument:NQ, kind:run, losers:1, r:300, tradeCount:2-2, winners:1"
+ ],
+ "quick box: H9 two longs, both stopped": [
+  "took MES? long 2 trades 2 lost −600 dollars | tags pdh, session-hl"
+ ],
+ "quick box: H10 a stop at breakeven on an open trade": [
+  "took ES long in 6055"
+ ],
+ "quick box: H11 exit, size and money on each account": [
+  "took MNQ x4 out 21390 won +120 dollars | tags fvg@1h | asks setup:silver-bullet"
+ ],
+ "quick box: H12 a trash day": [
+  "took MES? 3 trades 3 lost −3R −750 dollars | felt tired | mistakes no-plan | rules killzone broken"
+ ],
+ "quick box: V1 stop now at breakeven": [
+  "took NQ short in 21450 won | tags fvg@5m"
+ ],
+ "quick box: V2 stopped at breakeven": [
+  "took ES long in 6104 even | asks mindset:frustrated"
+ ],
+ "quick box: V3 up in R and in dollars": [
+  "took MES 3 trades +2R +600 dollars"
+ ],
+ "quick box: V4 call it a win": [
+  "took MES? long in 6110 even"
+ ],
+ "quick box: V5 it was a win": [
+  "took MES long won +1.5R | tags sweep | rules sweep-first followed"
+ ],
+ "quick box: V6 three shorts all stopped": [
+  "took NQ short 3 trades 3 lost −900 dollars"
+ ],
+ "quick box: V7 two shorts both winners": [
+  "took MES? short 2 trades 2 won"
+ ],
+ "quick box: V8 short from one price to another": [
+  "took ES short in 6130 out 6112 won | felt calm"
+ ],
+ "quick box: V9 from a price to a worse one": [
+  "took NQ long in 21500 | asks exitPrice:2146000"
+ ],
+ "quick box: V10 hours of sleep": [
+  "took ES long lost | felt tired | mistakes chased"
+ ],
+ "quick box: V11 a full night": [
+  "took ES long in 6104 won | felt focused"
+ ],
+ "quick box: V12 forcing entries": [
+  "took MES? 2 lost | felt bored | mistakes no-plan | asks pnl:-30000"
+ ],
+ "quick box: V13 almost forced one": [
+  "passed"
+ ],
+ "quick box: V14 ignored a rule": [
+  "took ES long lost −1R | rules no-move-stop broken"
+ ],
+ "quick box: V15 kept a rule": [
+  "took NQ long won +2R | rules sweep-first followed"
+ ],
+ "quick box: V16 did not break a rule": [
+  "took ES short won +1R | rules killzone followed"
+ ],
+ "quick box: V17 saw it, did not take it": [
+  "passed | asks instrument:NQ, setup:unicorn"
+ ],
+ "quick box: V18 missed one, took the next": [
+  "took MES? long in 6104 won | tags fvg"
+ ],
+ "quick box: V19 sat out": [
+  "passed"
+ ],
+ "quick box: V20 \"miss\" as longing": [
+  "words | asks newRule:no trades before 945"
+ ],
+ "quick box: N1 a short told from the overnight story": [
+  "took NQ short x1 in 21684 stop 21702 target 21610 won +4.1R | tags fvg@5m, session-hl, sweep | felt anxious | rules sweep-first followed | asks session:ny-am"
+ ],
+ "quick box: N2 a chased long": [
+  "took MNQ long x5 in 21455 out 21440 lost −600 dollars | felt fomo | mistakes chased | rules sweep-first broken"
+ ],
+ "quick box: N3 three trades told one by one": [
+  "took ES 3 trades 2 lost +0.5R +125 dollars | tags ob@15m | asks winners:1"
+ ],
+ "quick box: N4 a day he stayed out": [
+  "passed MES? | felt frustrated, proud | asks confluence:fvg, timeframe:4h"
+ ],
+ "quick box: N5 a silver bullet with every price": [
+  "took ES short x3 in 6118.5 out 6108 target 6102 from 10:12 won +1575 dollars | tags ifvg@1m, sweep | asks stopPrice:612400"
+ ],
+ "quick box: N6 a long, then a revenge short": [
+  "took MES lost −2R | felt angry, frustrated | mistakes moved-stop, no-plan, revenge | rules no-move-stop broken | asks entryPrice:609000, kind:run, losers:2, tradeCount:2-2"
+ ],
+ "quick box: N7 a planned short on all accounts": [
+  "took MNQ short x4 in 21390 stop 21412 target 21300 won +4R bias bearish | tags breaker@15m, killzone, mss@2m, pdl, smt | felt calm | rules htf-bias followed, killzone followed | asks rule:htf-bias:followed, setup:judas"
+ ],
+ "quick box: N8 two longs, told by their results": [
+  "took MES? long | tags nwog | asks breakevens:1, kind:run, losers:1, tradeCount:2-2"
+ ],
+ "quick box: N9 the week, then today by account": [
+  "took MES? won"
+ ],
+ "quick box: N10 a late log": [
+  "took NQ short x2 won +2.2R on 2026-11-24 | tags fvg@5m, sweep | felt patient | rules sweep-first followed | asks entryTime:13:45, session:ny-pm"
+ ],
+ "quick box: N11 a morning of scalps, some given back": [
+  "took MNQ 6 trades x10 +580 dollars | asks session:ny-am|ny-lunch"
+ ],
+ "quick box: N12 an entry missed by two ticks": [
+  "passed | mistakes missed-entry | asks instrument:ES"
+ ],
+ "quick box: N13 a long from one price to another": [
+  "took MES long x2 in 6077.25 out 6089 won | tags fvg@5m, onl, sweep | rules sweep-first followed"
+ ],
+ "quick box: N14 stopped, sized up, stopped again": [
+  "took MES? x6 lost −900 dollars | mistakes revenge | asks kind:run, losers:2, mistake:oversized, r:-100, rule:risk-planned:broken, tradeCount:2-2"
+ ],
+ "quick box: N15 a lunch trade against his own rule": [
+  "took MES? long from 12:15 lost −1R | tags fvg@1m | asks newRule:no trades 12 to 130, session:ny-lunch"
+ ],
+ "quick box: N16 profit taken too early": [
+  "took NQ short x2 in 21540 out 21522 target 21480 won +0.9R | mistakes cut-early"
+ ],
+ "quick box: M1 shorthand prices and an unsure setup": [
+  "took MES long x2 in 6104 stop 6096 target 6120 from 9:42 won +2R | tags fvg@5m, mss, sweep | felt calm | rules no-move-stop followed, sweep-first followed | asks setup:silver-bullet"
+ ],
+ "quick box: M2 prices with a comma, and a feeling that was not there": [
+  "took NQ short in 21650.25 stop 21668 target 21600 lost −1R | tags ob@15m"
+ ],
+ "quick box: M3 points caught, points risked": [
+  "took NQ x1 won +22 pts | tags fvg@5m | asks r:200"
+ ],
+ "quick box: M4 a stop in ticks, accounts by number": [
+  "took ES long x3 in 6088.75 out 6094.75 won | asks leg:copier-missed:sample"
+ ],
+ "quick box: M5 the day in k, the week in k": [
+  "took NQ short 2 trades +1200 dollars | tags fvg@5m, sweep | rules sweep-first followed | asks r:350, winners:2"
+ ],
+ "quick box: M6 half off, the rest ran": [
+  "took MNQ long x4 in 21480 won | tags fvg, mss@1m, sweep | rules sweep-first followed | asks r:200"
+ ],
+ "quick box: M7 what it would have been": [
+  "took ES short in 6131.5 even bias bearish | tags fvg@1h | felt fearful | rules htf-bias followed | asks mistake:cut-early, rule:htf-bias:followed"
+ ],
+ "quick box: M8 logged a day late, time before the word entry": [
+  "took MNQ short x2 in 21705 stop 21725 from 13:45 won +40 pts on 2026-12-03 | felt patient | asks session:ny-pm"
+ ],
+ "quick box: M9 three charts, stopped by ticks": [
+  "took NQ long x1 in 21390 stop 21375 target 21460 lost bias bullish | tags fvg@4h, ifvg@1m, mss@15m, pdh | felt frustrated | rules htf-bias followed | asks rule:htf-bias:followed"
+ ],
+ "quick box: M10 no trade, and proud of it": [
+  "passed | felt bored, proud"
+ ],
+ "quick box: M11 news trade, seconds and sizes": [
+  "took ES long lost −2R | mistakes traded-news"
+ ],
+ "quick box: M12 a payout is not a result": [
+  "took MNQ long won +310 dollars | tags fvg@5m | asks accounts:count:1:evaluation:apex, mindset:euphoric"
+ ],
+ "quick box: M13 distance to the drawdown": [
+  "took MNQ short x1 in 21555 out 21530 won | felt calm"
+ ],
+ "quick box: M14 two for three": [
+  "took ES long 3 trades 2 won +1.5R | tags nwog, sweep | asks losers:1, rule:sweep-first:broken"
+ ],
+ "quick box: M15 the plan as a ratio, and he got it": [
+  "took NQ short x3 in 21620 stop 21640 target 21560 | tags fvg@5m, smt | asks outcome:win, r:300"
+ ],
+ "quick box: M16 two markets, each loss, the day": [
+  "took 6 trades 2 lost +85 dollars | mistakes overtraded | asks instrument:MNQ|ES"
+ ],
+ "quick box: M17 not revenge, each trade and the day": [
+  "took MNQ short won +225 dollars | tags fvg, mss@5m | asks kind:run, losers:1, r:250, tradeCount:2-2, winners:1"
+ ],
+ "quick box: M18 a London trade logged late": [
+  "took NQ long x1 won +1.8R on 2026-11-20 | tags fvg@5m, ob@15m | felt tired | asks entryTime:03:30, mindset:proud"
+ ],
+ "quick box: MV1 shorthand after a price with a comma": [
+  "took NQ short in 21650 stop 21668 target 21600"
+ ],
+ "quick box: MV2 a payout said after its amount": [
+  "took ES long in 6104 stop 6096"
+ ],
+ "quick box: MV3 dollars from the drawdown": [
+  "took NQ short in 21650 lost −200 dollars"
+ ],
+ "quick box: MV4 the week said before its total": [
+  "took NQ long | asks pnl:35000"
+ ],
+ "quick box: MV5 a count of trades in words": [
+  "took NQ long 2 trades 2 lost"
+ ],
+ "quick box: MV6 three for four with a loss told": [
+  "took NQ 4 trades 3 won +2R | asks losers:1"
+ ],
+ "quick box: MV7 each of the losses": [
+  "took MNQ 2 lost"
+ ],
+ "quick box: MV8 half and the runner": [
+  "took MES? won | asks r:300"
+ ],
+ "quick box: MV9 half off, the rest at breakeven": [
+  "took NQ long in 21480 | asks outcome:win, r:50"
+ ],
+ "quick box: MV10 the ratio written with a colon": [
+  "took ES long in 6100 stop 6096 | asks outcome:win, r:300"
+ ],
+ "quick box: MV11 the ratio that did not come in": [
+  "took MES? lost"
+ ],
+ "quick box: MV12 a price range that was the plan": [
+  "took ES long in 6100 lost"
+ ],
+ "quick box: MV13 numbered accounts that are not on his list": [
+  "took MES long in 6104"
+ ],
+ "quick box: MV14 a size on each numbered account": [
+  "took MES?"
+ ],
+ "quick box: MV15 a withdrawal": [
+  "took ES short in 6130 | asks pnl:-20000"
+ ],
+ "quick box: MV16 risk said in points": [
+  "took NQ won +22 pts"
+ ],
+ "quick box: MV17 a small risk beside a points result": [
+  "took ES won +40 pts | asks stopDistance:1500:points"
+ ],
+ "quick box: MV18 a 24-hour time before the word entry": [
+  "took MES long in 6101 from 9:35"
+ ],
+ "quick box: MV19 a setup he is not sure of": [
+  "words MES? | asks setup:unicorn"
+ ],
+ "quick box: MV20 the level the target was at": [
+  "took ES long in 6100 | tags sweep | rules sweep-first followed"
+ ],
+ "quick box: MV21 wishing he had let it run": [
+  "took ES long in 6100 out 6104 won | asks mistake:cut-early"
+ ],
+ "quick box: MV22 the price of an account": [
+  "took ES short lost −1R | asks accounts:count:?:evaluation:100k"
+ ],
+ "quick box: MV23 what it could have made": [
+  "took ES long in 6100 | asks r:100"
+ ],
+ "quick box: MV24 points he could have had": [
+  "took NQ won +12 pts"
+ ],
+ "quick box: MV25 an account that is gone": [
+  "took ES short lost −1200 dollars | asks accounts:ids:sample"
+ ],
+ "quick box: MV26 a time with am after a space": [
+  "took NQ long x1 in 21480 from 3:30"
+ ],
+ "quick box: MV27 an account name does not run across a comma": [
+  "took MES? x2 | asks leg:kind=funded::, leg:sample::"
+ ],
+ "quick box: MV28 the risk said after its points": [
+  "took ES long in 6100 won +6 pts"
+ ],
+ "quick box: MV29 setups seen are not trades taken": [
+  "took ES long in 6100 won"
+ ],
+ "quick box: PV1 an account skipped by name": [
+  "took NQ short x2 in 21500"
+ ],
+ "quick box: PV2 accounts left out, told by a firm or a kind": [
+  "took ES long in 6100 | asks leg:skipped:firm=topstep, leg:skipped:kind=personal"
+ ],
+ "quick box: PV3 the copier missed, by name and by number": [
+  "words MES? | asks leg:copier-missed:sample"
+ ],
+ "quick box: PV4 the copier missed one, another took it": [
+  "words MES? | asks pnl:30000"
+ ],
+ "quick box: PV5 no account left out": [
+  "took ES long in 6100"
+ ],
+ "quick box: P1 times and prices typed together, an account skipped": [
+  "took NQ long x2 in 21504 out 21546 from 10:05 to 10:22 won +2.1R | tags fvg@1m, session-hl, sweep | rules sweep-first followed | asks setup:silver-bullet"
+ ],
+ "quick box: P2 slang for a loss and a win, two trades": [
+  "took ES short won +180 dollars | tags breaker@15m | asks kind:run, losers:1, tradeCount:2-2, winners:1"
+ ],
+ "quick box: P3 donated, revenge misspelled": [
+  "took MNQ long x5 lost −400 dollars | mistakes revenge | rules sweep-first broken"
+ ],
+ "quick box: P4 a market that is none of his": [
+  "took long x1 in 2650 out 2658 won"
+ ],
+ "quick box: P5 half off, the rest at entry": [
+  "took ES short x2 in 6128.25 stop 6132.25 | tags nwog | asks outcome:win, r:50"
+ ],
+ "quick box: P6 a stop trailed to breakeven": [
+  "took NQ short x1 in 21733 even on 2026-11-30 | tags macro | asks entryTime:09:50, mindset:frustrated"
+ ],
+ "quick box: P7 three losses and the day at its limit": [
+  "took MES? 3 lost −1800 dollars | tags ob@4h | mistakes overtraded | asks direction:long, session:ny-am"
+ ],
+ "quick box: P8 ym, not his market": [
+  "took short in 44210 won +30 pts"
+ ],
+ "quick box: P9 an account's standing beside the trade's result": [
+  "took ES long x1 in 6100 out 6108 won +400 dollars | tags fvg, mss@5m, pdl, sweep | felt focused | rules sweep-first followed"
+ ],
+ "quick box: P10 one eval and one PA, one L one W": [
+  "took MES long 1 won 1 lost x2 | asks entryPrice:609000, leg:kind=funded::, leg:sample::"
+ ],
+ "quick box: P11 a sweep after the exit, the copier missed": [
+  "took MNQ short x3 | tags ifvg@5m, ndog, sweep | rules sweep-first followed | asks kind:run, leg:copier-missed:sample, losers:1, r:200, tradeCount:2-2, winners:1"
+ ],
+ "quick box: P12 the first win this week": [
+  "took ES long x1 won +300 dollars | tags fvg@1h, killzone | asks entryTime:04:00"
+ ],
+ "quick box: P13 risk and result in percent": [
+  "took NQ long | felt patient | asks outcome:win, r:250"
+ ],
+ "quick box: P14 tp1 then breakeven on the runner": [
+  "took ES short x2 in 6142.5 stop 6146.5 | asks outcome:win, targetPrice:613450|612650"
+ ],
+ "quick box: P15 bagged, one result per kind of account": [
+  "took NQ short won | tags fvg@5m, hod, sweep | rules sweep-first followed | asks entryTime:14:15, session:ny-pm"
+ ],
+ "quick box: P16 entered before the mss printed, added to a loser": [
+  "took MES long in 6071 lost −2.4R | felt impatient | mistakes early-entry | asks contracts:3, setup:model-2022"
+ ],
+ "quick box: P17 the one trade of the week": [
+  "took NQ short x2 | tags fvg@4h, mss@15m | asks date:2026-12-02, entryPrice:2181000, exitPrice:2177000, pnl:160000"
+ ],
+ "quick box: P18 zen, an arrow, an R without its sign": [
+  "took ES long x1 in 6119 out 6131 won +3R | tags fvg@1m, ssl | felt calm | asks setup:silver-bullet"
+ ],
+ "quick box: PV6 a time after each price": [
+  "took ES long in 6100 out 6112 from 9:45 to 10:02 won"
+ ],
+ "quick box: PV7 times and prices interleaved, no market named": [
+  "took MES? in 6104 out 6110 from 10:05 to 10:22"
+ ],
+ "quick box: PV8 an arrow typed as two characters": [
+  "took NQ short in 21810 out 21770 won"
+ ],
+ "quick box: PV9 half off, the rest stopped out": [
+  "words"
+ ],
+ "quick box: PV10 partials, then the runner at entry": [
+  "took ES long in 6100 | asks outcome:win"
+ ],
+ "quick box: PV11 the stop moved to entry at 1r": [
+  "took ES long in 6100 even"
+ ],
+ "quick box: PV12 an account's standing, then the trade's result": [
+  "took MES? won +500 dollars"
+ ],
+ "quick box: PV13 a bare amount after one said on an account": [
+  "took MES? won +300 dollars | asks accounts:ids:sample, contracts:150"
+ ],
+ "quick box: PV14 a structure the entry came before": [
+  "took ES long in 6100 | mistakes early-entry"
+ ],
+ "quick box: PV15 a sweep before a structure": [
+  "took ES long in 6100 | tags mss, sweep | rules sweep-first followed"
+ ],
+ "quick box: PV16 a loss in percent": [
+  "took NQ short | asks outcome:loss, r:-200"
+ ],
+ "quick box: PV17 a size typed as a word": [
+  "took MES long x3 in 6100"
+ ],
+ "quick box: PV18 his market, then one that is not": [
+  "took ES long in 6100"
+ ],
+ "quick box: PV19 one W, two Ls": [
+  "took NQ 1 won 2 lost"
+ ],
+ "quick box: PV20 the weekly open, and how long": [
+  "took NQ long"
+ ],
+ "quick box: PV21 this month only says which trade": [
+  "took MES? won +450 dollars"
+ ],
+ "quick box: PV22 long es 6100 to 6120, nothing else": [
+  "took ES long in 6100 | asks exitPrice:612000"
+ ],
+ "quick box: PV23 three losses of 150 each on four accounts": [
+  "took MES? 3 lost"
+ ],
+ "quick box: Q1 a setup he only thinks it was": [
+  "took MES long x2 won +1.5R | tags fvg@1m, sweep | asks setup:silver-bullet"
+ ],
+ "quick box: Q2 a direction and a price he only thinks": [
+  "took ES x1 stop 6106 lost | asks direction:short, entryPrice:610000"
+ ],
+ "quick box: Q3 a price taken back": [
+  "took NQ long x1 in 21414 stop 21397 target 21460 won"
+ ],
+ "quick box: Q4 a size taken back": [
+  "took MNQ short x3 won +2R | tags ifvg@5m, ob@15m | asks mistake:oversized, rule:risk-planned:broken"
+ ],
+ "quick box: Q5 a trade still open": [
+  "took ES long x1 in 6122.75 target 6140 | tags pdh"
+ ],
+ "quick box: Q6 scratched it": [
+  "took NQ short x2 in 21530 out 21528 even"
+ ],
+ "quick box: Q7 points and a stop in points": [
+  "took MNQ x4 won +18 pts | tags nwog | asks r:200"
+ ],
+ "quick box: Q8 the same loss told twice": [
+  "took ES x2 | asks direction:long, exitPrice:608800, kind:run, losers:1, r:200, tradeCount:2-2, winners:1"
+ ],
+ "quick box: Q9 a question he asks himself": [
+  "took MES long x3 out 6074 | felt impatient | asks confluence:breaker, entryPrice:606600"
+ ],
+ "quick box: Q10 percent lost, two losers": [
+  "took ES short 2 trades 2 lost"
+ ],
+ "quick box: Q11 the copier missed one of a set": [
+  "took MNQ long x3 won +40 pts | asks leg:copier-missed:sample"
+ ],
+ "quick box: Q12 the copier far from its verb": [
+  "took ES short x1 in 6131 out 6124 won | asks leg:copier-missed:sample"
+ ],
+ "quick box: Q13 where he stands is no result": [
+  "took MNQ long x2 in 21470 out 21495 won +100 dollars"
+ ],
+ "quick box: Q14 nervous before, tp1 then the rest at be": [
+  "took NQ short x1 target 21610 | tags fvg@5m, macro, sweep | felt anxious | rules sweep-first followed | asks outcome:win"
+ ],
+ "quick box: Q15 a feeling denied": [
+  "took ES long x2 in 6090 stop 6086 target 6102 won"
+ ],
+ "quick box: Q16 sat out, plans for tomorrow": [
+  "passed"
+ ],
+ "quick box: Q17 prices before their words": [
+  "took ES long x1 in 6104.5 stop 6098.5 target 6116.5 won"
+ ],
+ "quick box: Q18 like a price, no reason": [
+  "took MES short x4 lost −40 dollars | asks entryPrice:607500, mistake:no-plan"
+ ],
+ "quick box: QV1 pretty sure of a setup": [
+  "took NQ short in 21500 | asks setup:unicorn"
+ ],
+ "quick box: QV2 prob a setup": [
+  "took ES long in 6100 | asks setup:judas"
+ ],
+ "quick box: QV3 i think, then direction and price": [
+  "words ES | asks direction:long, entryPrice:609500"
+ ],
+ "quick box: QV4 kinda looked like": [
+  "took MES long in 6070 | asks confluence:breaker"
+ ],
+ "quick box: QV5 a price with ish": [
+  "took ES long stop 6094 | asks entryPrice:610000"
+ ],
+ "quick box: QV6 rough in and out": [
+  "took ES long | asks entryPrice:609000, exitPrice:610500"
+ ],
+ "quick box: QV7 a rough time": [
+  "took ES long in 6100 | asks entryTime:09:45"
+ ],
+ "quick box: QV8 wait no, a price": [
+  "took ES short in 6122 stop 6128"
+ ],
+ "quick box: QV9 actually no, a size": [
+  "took MES long x4"
+ ],
+ "quick box: QV10 i mean, a stop": [
+  "took NQ short in 21500 stop 21525"
+ ],
+ "quick box: QV11 wait no, a time": [
+  "took ES long in 6100 from 10:15"
+ ],
+ "quick box: QV12 open now, stop at be": [
+  "took ES short in 6110"
+ ],
+ "quick box: QV13 a question, then either way": [
+  "took NQ short in 21500 | asks confluence:fvg, confluence:ob"
+ ],
+ "quick box: QV14 the first one told twice": [
+  "words ES | asks direction:long, kind:run, losers:1, r:-100, tradeCount:2-2, winners:1"
+ ],
+ "quick box: QV15 a feeling denied": [
+  "took ES long in 6100 won"
+ ],
+ "quick box: QV16 sitting at, then the trade": [
+  "took ES short in 6110 out 6100 won | asks pnl:20000"
+ ],
+ "quick box: QV17 that puts me at": [
+  "took MES? won +300 dollars"
+ ],
+ "quick box: QV18 the words after each price": [
+  "took NQ long in 21500 stop 21480 target 21550"
+ ],
+ "quick box: QV19 the copier, its act denied in a later clause": [
+  "took ES long in 6100"
+ ],
+ "quick box: QV20 a question at the very end": [
+  "took ES long in 6100 | asks confluence:breaker"
+ ],
+ "quick box: F1 the copier missed one of the copy group": [
+  "took ES long in 6118 out 6126 won +1.5R | asks accounts:ids:sample, leg:copier-missed:kind=funded&firm=apex"
+ ],
+ "quick box: F2 the copier missed the PA, said by kind": [
+  "took NQ short in 21480 out 21460 won | asks leg:copier-missed:kind=funded"
+ ],
+ "quick box: F3 the copier did not copy, first": [
+  "took MES long in 6070 | asks exitPrice:608000, leg:copier-missed:kind=funded&firm=apex"
+ ],
+ "quick box: F4 skipped one account": [
+  "took ES long in 6100 won | asks leg:skipped:kind=funded"
+ ],
+ "quick box: F5 a trade he did not take": [
+  "passed MES? | felt hesitant | asks confluence:bsl, confluence:mss, confluence:sweep, timeframe:1m"
+ ],
+ "quick box: F6 seen, then passed on it": [
+  "passed"
+ ],
+ "quick box: F7 what it would have been": [
+  "passed MES? | asks confluence:fvg, confluence:ssl, confluence:sweep, setup:silver-bullet, timeframe:5m"
+ ],
+ "quick box: F8 did not take the trade, sat it out": [
+  "passed"
+ ],
+ "quick box: F9 a trade not taken on one account only": [
+  "took ES long in 6100 | asks leg:skipped:kind=personal"
+ ],
+ "quick box: F10 took it, did not hold it": [
+  "took MES? in 6100 out 6108"
+ ],
+ "quick box: F11 forgot to log a weekday": [
+  "took ES short in 6095 out 6085 from 10:15 won +2R on 2026-12-02 | tags bsl, sweep | rules sweep-first followed"
+ ],
+ "quick box: F12 forgot to add it yesterday": [
+  "took NQ long in 21400 on 2026-12-03 | asks entryTime:09:50, exitPrice:2144000"
+ ],
+ "quick box: F13 a late log from a weekday": [
+  "took MES long in 6050 stop 6045 won on 2026-12-01"
+ ],
+ "quick box: F14 did not log it yesterday": [
+  "took ES short in 6110 out 6100 won on 2026-12-03"
+ ],
+ "quick box: F15 his shorthand for two evals": [
+  "took MES long x2 in 6070 won +1R | asks accounts:ids:sample"
+ ],
+ "quick box: F16 shorthand for an account he does not have": [
+  "took ES long x2 in 6100 won"
+ ],
+ "quick box: F17 shorthand that fits two accounts": [
+  "took ES long in 6100 won +1R"
+ ],
+ "quick box: F18 his own words for accounts": [
+  "took NQ short in 21500"
+ ],
+ "quick box: F19 an alias shaped like shorthand": [
+  "took ES long in 6100"
+ ],
+ "quick box: F20 the copier missed two, one took it": [
+  "words MES? | asks accounts:ids:sample"
+ ],
+ "quick box: F21 the copier missed one, the others took it": [
+  "words MES? | asks accounts:ids:sample"
+ ],
+ "quick box: F22 how he feels, no trade": [
+  "words | felt anxious, tired"
+ ],
+ "quick box: F23 a rough day in the head": [
+  "words | felt frustrated, hesitant"
+ ],
+ "quick box: F24 a note to himself": [
+  "words"
+ ],
+ "quick box: F25 before the open": [
+  "words"
+ ],
+ "quick box: F26 a direction taken back": [
+  "took ES short in 6100 out 6090 won"
+ ],
+ "quick box: F27 a direction taken back straight away": [
+  "took ES short in 6120"
+ ],
+ "quick box: F28 an account taken back": [
+  "took ES long in 6100 | asks accounts:ids:sample"
+ ],
+ "quick box: F29 a setup taken back": [
+  "took ES long in 6100 | asks setup:judas"
+ ],
+ "quick box: F30 a question with no question mark": [
+  "took NQ long in 21500 | asks confluence:breaker, confluence:ob"
+ ],
+ "quick box: F31 a setup asked about": [
+  "took ES short in 6110 won | asks setup:silver-bullet"
+ ],
+ "quick box: F32 is that a judas swing lol": [
+  "took MES long in 6080 | asks setup:judas"
+ ],
+ "quick box: F33 did i move my stop": [
+  "took ES long in 6100 out 6104 won | asks mistake:moved-stop, rule:no-move-stop:broken"
+ ],
+ "day reader: a paragraph, every trade in the file, a line about the day at both ends": [
+  "clock -360, silent none",
+  "day: slept ok but was up early.",
+  "a1: first trade 8:47 saw sweep of asia lows and a 1 min fvg so i bought 6 contracts at 6884.25, sold at 6889.50 8:52 into the 8:30 highs.",
+  "a2: then i got greedy and shorted 6 at 6891 thinking we reverse, stopped out 6893.75 at 9:01 for a loss.",
+  "a3: re entered short 9:04 at 6892.50 bc we swept the high again, this time held it and bought back 6885.25 at 9:15.",
+  "a4: after that i took a long 4 contracts 6881.75 at 9:31 and got spooked and closed at 6881.75 breakeven.",
+  "a5: last one long again 4 at 6883 9:40 after displacement, sold 6896.50 at 9:58.",
+  "day: overall good day but need to stop the revenge entries"
+ ],
+ "day reader: no file at all: one numbered line per trade, NQ prices": [
+  "clock null, silent none",
+  "made 0: 1. 9:32 short 2 nq at 25412.50 out 25398.25 9:36 nice quick one",
+  "made 1: 2. 9:41 long 2 at 25401 stopped 25389.75 9:43, chased it",
+  "made 2: 3. 9:50 short 2 25395.50, covered 25371 at 10:04 bc we were in the 15 min fvg",
+  "made 3: 4. 10:12 long 3 contracts 25368.25 sold 25381.75 10:20 took 50 ticks and done",
+  "made 0: short x2 in 25412.5 out 25398.25 from 572 to 576 null",
+  "made 1: long x2 in 25401 out 25389.75 from 581 to 583 null",
+  "made 2: short x2 in 25395.5 out 25371 from 590 to 604 null",
+  "made 3: long x3 in 25368.25 out 25381.75 from 612 to 620 null"
+ ],
+ "day reader: the file was cut: the first two trades are told but not in it": [
+  "clock -360, silent none",
+  "day: woke up late again and rushed to the desk.",
+  "made 0: First trade 8:33 right at the open, sold 5 contracts at 6712.25 and bought at 6716.00 for a loss, no plan.",
+  "made 1: second trade 8:36 long 5 at 6716.50 bc of the displacement, sold 6721.75 8:41.",
+  "c3: then 8:44 i entered again long 5 contracts at 6722.00 and got stopped at 6719.25 8:46.",
+  "c4: re entered long 9:02 at 6718.50 out of the 5 min fvg, sold at 6727.00 9:11 at equal highs.",
+  "c5: yet another long 9:13 6727.50, stopped out 6725.00 at 9:14 chasing.",
+  "c6: last trade shorted 3 at 6729.75 9:25 after the sweep, bought back 6722.25 9:38.",
+  "made 0: short x5 in 6712.25 out 6716 from 513 to null loss",
+  "made 1: long x5 in 6716.5 out 6721.75 from 516 to 521 null"
+ ],
+ "day reader: a trade told out of order: the third before the second": [
+  "clock -360, silent none",
+  "d1: opened with a short 8:35 at 6951.50 4 contracts, covered 6947.25 8:39.",
+  "d3: later took a long 4 at 6944.00 9:20 off the lows and sold 6952.75 at 9:34, best trade of the day.",
+  "d2: forgot one in between, 8:50 i shorted 4 at 6949.25 and got stopped 6951.00 8:52, dumb"
+ ],
+ "day reader: two trades at the same prices one minute apart, told without times": [
+  "clock -360, silent none",
+  "e1 (not sure): took a long 6 at 7021 and sold 7023.50 quick scalp.",
+  "e2 (not sure): then did the exact same thing again long 6 at 7021 sold at 7023.50.",
+  "e3: after that flipped short 9:08 at 7024.25 bc of the rejection and covered 7020 at 9:12"
+ ],
+ "day reader: numbers that are no price and no time of a trade": [
+  "clock null, silent none",
+  "day: slept 5 hours. plan was to wait for the 9am highs to get taken. at 10 i was still flat.",
+  "made 0: first trade 10:07 long 3 contracts at 6650.25 off the 30s fvg, wanted a 15 min candle close above 6655 but sold at 6653.00 for 11 ticks.",
+  "made 1: 2 minutes later re entered long 3 at 6654, it ran 50 ticks to 6666.50 and i sold there 10:31.",
+  "day: made about $340 on the day. 2022 model played out",
+  "made 0: long x3 in 6650.25 out 6653 from 607 to null null",
+  "made 1: long x3 in 6654 out 6666.5 from 609 to 631 null"
+ ],
+ "day reader: \"trade 1:\" style with no number of a trade at all: the ordinals name the known trades": [
+  "clock null, silent none",
+  "g1: trade 1: short off the open, rushed it and got stopped.",
+  "g2: trade 2: waited for the sweep this time, long, held to target.",
+  "g3: trade 3: revenge long right after, no reason, gave half back"
+ ],
+ "day reader: \"first\", \"second\", \"third\" with a paragraph about the day before and a lesson after, NQ, no file": [
+  "clock null, silent none",
+  "day: today i was tired, barely slept and almost didnt trade. plan was only A+ setups in the first hour.",
+  "made 0: first one was a short at 24885.50, 3 micros, covered 24861.25.",
+  "made 1: second i went long 24858 right after the sweep of the lows but it kept dumping and i stopped out 24841.50.",
+  "made 2: third was a short again 2 micros at 24836.75 out at 24810.",
+  "day: lesson for tomorrow: one and done after a loss",
+  "made 0: short x3 in 24885.5 out 24861.25 from null to null null",
+  "made 1: long xnull in 24858 out 24841.5 from null to null null",
+  "made 2: short x2 in 24836.75 out 24810 from null to null null"
+ ],
+ "day reader: he writes Chicago times, the journal runs on New York time; the first trade is not in the file": [
+  "clock -360, silent none",
+  "made 0: 8:55 short 5 at 6805.75 out 6801.50 at 8:59 clean.",
+  "i2: then 9:12 long 5 at 6800.25 stopped 6797.00 9:14.",
+  "i3: 9:30 long again 5 contracts 6798.50 sold 6809.25 at 9:52",
+  "made 0: short x5 in 6805.75 out 6801.5 from 595 to 599 null"
+ ],
+ "day reader: everything in one line with no punctuation at all, no file": [
+  "clock null, silent none",
+  "made 0: woke up early felt good took a long 4 contracts at 6933.25 sold 6937",
+  "made 1: then shorted 4 at 6938.50 covered 6935.75",
+  "made 2: then another short 4 at 6936 got stopped 6939.25",
+  "made 3: then long 2 at 6940 held it sold 6951.75 done for the day",
+  "made 0: long x4 in 6933.25 out 6937 from null to null null",
+  "made 1: short x4 in 6938.5 out 6935.75 from null to null null",
+  "made 2: short x4 in 6936 out 6939.25 from null to null null",
+  "made 3: long x2 in 6940 out 6951.75 from null to null null"
+ ],
+ "day reader: six trades in the file, he writes about two of them": [
+  "clock -360, silent k1, k2, k4, k5",
+  "day: only want to note two today.",
+  "k3: the 9:41 short at 6772.50 was the best one, waited for the sweep and the 5 min fvg, covered 6764.25.",
+  "k6: and the last long 6761 to 6768.75 at 10:20 i sold too early bc i was scared to give it back"
+ ],
+ "day reader: afternoon times written without pm, \"on the same minute\", no file": [
+  "clock null, silent none",
+  "day: afternoon session.",
+  "made 0: 1:15 short 3 at 6690.50 covered 6686.25 1:22.",
+  "made 1: on the same minute re entered short 3 at 6686, stopped 6688.50 at 1:25pm.",
+  "made 2: 2:05 long 3 at 6684.75 sold 6692 2:31",
+  "made 0: short x3 in 6690.5 out 6686.25 from 795 to 802 null",
+  "made 1: short x3 in 6686 out 6688.5 from 802 to 805 null",
+  "made 2: long x3 in 6684.75 out 6692 from 845 to 871 null"
+ ],
+ "day reader: words for one of two equal trades, when the other already has words": [
+  "clock null, silent m1",
+  "m2 (not sure): that long at 6841.50 to 6845 i should have held, target was 6852"
+ ],
+ "day reader: all capitals, no price at all: the times and a side place the words": [
+  "clock -360, silent none",
+  "n1: FIRST ONE 9:31 WAS FINE.",
+  "n2: THEN I TILTED. 9:40 REVENGE SHORT STOPPED INSTANTLY.",
+  "n3: 9:42 SHORT AGAIN STOPPED AGAIN. DONE"
+ ],
+ "day reader: a trade told from its end: stopped at one price after shorting another": [
+  "clock null, silent none",
+  "made 0: lost on the first one, stopped at 6790.25 after shorting 6787 at 8:40.",
+  "made 1: second was better, bought 6785.50 9:02 and rode it to 6799, sold there",
+  "made 0: short xnull in 6787 out 6790.25 from 520 to null loss",
+  "made 1: long xnull in 6785.5 out 6799 from 542 to null null"
+ ],
+ "day reader: he comes back to a trade by its number after the last one": [
+  "clock null, silent none",
+  "made 0: first trade long 6750.25 at 9:35 sold 6756.",
+  "made 1: second trade short 6757.50 9:41 covered 6752.25. looking back the second trade was the only one with a real setup, sweep then mss.",
+  "made 2: third long 6751 10:02 stopped 6748.50. the third was pure boredom",
+  "made 0: long xnull in 6750.25 out 6756 from 575 to null null",
+  "made 1: short xnull in 6757.5 out 6752.25 from 581 to null null",
+  "made 2: long xnull in 6751 out 6748.5 from 602 to null null"
+ ],
+ "day reader: a trade he only thought of taking is no trade": [
+  "clock null, silent none",
+  "day: wanted to short 6890 but didnt take it.",
+  "made 0: finally took a long at 6884.50 9:50, sold 6889.25. should have just shorted 6890 like i planned",
+  "made 0: long xnull in 6884.5 out 6889.25 from 590 to null null"
+ ],
+ "day reader: three trades with no word of a new start between them, the next In at the last Out": [
+  "clock -360, silent none",
+  "p1: 11:21 short 6512.25 out 6515.50 11:23",
+  "p2: 11:25 long 6515.50 out 6518 11:31",
+  "p3: short 6518.25 out 6518.25 11:34"
+ ],
+ "day reader: a rant, three trades run together, a count of the day and a time that is tomorrow's plan": [
+  "clock null, silent none",
+  "day: i hate this. cant believe i did it again after saying yesterday i wouldnt. anyway.",
+  "made 0: sold 3 at 6655.50 no reason no setup just bored,stopped 6658.25.",
+  "made 1: then AGAIN sold 3 6657 stopped 6660.50.",
+  "made 2: then again 6659.75 and finally it dropped and i covered 6651 like an idiot who got lucky.",
+  "day: 3 trades 2 losses 1 win net basically zero. tomorrow i sit on my hands till 9:45",
+  "made 0: short x3 in 6655.5 out 6658.25 from null to null null",
+  "made 1: short x3 in 6657 out 6660.5 from null to null null",
+  "made 2: null xnull in 6659.75 out 6651 from null to null null"
+ ],
+ "day reader: words and numbers glued together, a size in letters": [
+  "clock null, silent none",
+  "made 0: sold8 at 6471.50bought 6474.25.",
+  "made 1: then long eight contracts 6473,sold6476.50",
+  "made 0: short x8 in 6471.5 out 6474.25 from null to null null",
+  "made 1: long x8 in 6473 out 6476.5 from null to null null"
+ ],
+ "day reader: a target that is a later trade's price, and a trade closed in two parts": [
+  "clock null, silent none",
+  "q1: long 4 at 6820, target was 6835 but i took half off at 6826 and the rest 6831.50.",
+  "q2: then short at 6835 stopped 6837.25.",
+  "q3: last long from 6831.50 to 6840 held the whole way"
+ ],
+ "day reader: he writes New York times on a Chicago journal: the clock is found, a trade made from words is moved onto the journal's": [
+  "clock -300, silent none",
+  "r1: first one 10:14 long 6563.75 sold 6571.25 10:22.",
+  "r2: then 10:25 short 6572.50 and it ripped on me.",
+  "made 0: last one 11:02 long 3 at 6569 out 6566.50 11:05 not in the file yet",
+  "made 0: long x3 in 6569 out 6566.5 from 602 to 605 null"
+ ],
+ "day reader: how he slept and his bias first, a level said as a bias, then the trades, no file": [
+  "clock null, silent none",
+  "day: slept ok, bias was long above 6650.",
+  "made 0: woke up late, first trade 9:20 short 8 at 6640.75 stopped 6645.50 at 9:24 rushed it.",
+  "made 1: then 9:31 long 8 6644 sold 6649.25 9:36 nice",
+  "made 0: short x8 in 6640.75 out 6645.5 from 560 to 564 null",
+  "made 1: long x8 in 6644 out 6649.25 from 571 to 576 null"
+ ],
+ "day reader: his bias below the open before the trades, the file holds them": [
+  "clock -360, silent none",
+  "day: tired today. bias short below the open 6702.50 and under the asia high.",
+  "b1: 9:40 shorted 6 at 6698.25 bought back 6690 9:47 clean,",
+  "b2: then 9:55 short again 6 at 6693.75 stopped out 6697.00 at 9:58"
+ ],
+ "day reader: times written without their colon": [
+  "clock null, silent none",
+  "made 0: at 930 took a short 6701.75, out at 935 6698.",
+  "made 1: around 10:15ish long 6695.50 stopped 6693.25 by 1020",
+  "made 0: short xnull in 6701.75 out 6698 from 570 to 575 null",
+  "made 1: long xnull in 6695.5 out 6693.25 from 615 to 620 null"
+ ],
+ "day box: a paragraph, every trade in the file, a line about the day at both ends": [
+  "took MES long x6 in 6884.25 out 6889.5 from 8:47 to 8:52 won | tags fvg@1m, session-hl, sweep | rules sweep-first followed",
+  "took MES short x6 in 6891 out 6893.75 to 9:01 lost | felt greedy",
+  "took MES short in 6892.5 out 6885.25 from 9:04 to 9:15 won | tags sweep | rules sweep-first followed",
+  "took MES long x4 in 6881.75 out 6881.75 from 9:31 even | felt fearful",
+  "took MES long in 6883 out 6896.5 from 9:40 to 9:58 won | tags displacement"
+ ],
+ "day box: no file at all: one numbered line per trade, NQ prices": [
+  "took MES short x2 out 25398.25 from 9:32 to 9:36",
+  "took MES long x2 out 25389.75 from 9:41 to 9:43 | mistakes chased",
+  "took MES short x2 out 25371 from 9:50 to 10:04 | tags fvg@15m",
+  "took MES long x3 in 25381.75 from 10:12 to 10:20 won +12.5 pts"
+ ],
+ "day box: the file was cut: the first two trades are told but not in it": [
+  "took MES short x5 in 6712.25 out 6716 from 8:33 lost | mistakes no-plan",
+  "took MES long x5 in 6716.5 out 6721.75 from 8:36 to 8:41 won | tags displacement",
+  "took MES long x5 in 6722 out 6719.25 from 8:44 to 8:46 lost",
+  "took MES long in 6718.5 out 6727 from 9:02 to 9:11 won | tags eqh, fvg@5m",
+  "took MES long in 6727.5 out 6725 from 9:13 to 9:14 lost | mistakes chased",
+  "took MES short x3 in 6729.75 out 6722.25 from 9:25 to 9:38 won | tags sweep | rules sweep-first followed"
+ ],
+ "day box: a trade told out of order: the third before the second": [
+  "took MES short x4 in 6951.5 out 6947.25 from 8:35 to 8:39 won",
+  "took MES long x4 in 6944 out 6952.75 from 9:20 to 9:34 won",
+  "took MES short x4 in 6949.25 out 6951 from 8:50 to 8:52 lost"
+ ],
+ "day box: two trades at the same prices one minute apart, told without times": [
+  "took MES long x6 in 7021 out 7023.5 won",
+  "took MES long x6 in 7021 out 7023.5 won",
+  "took MES short in 7024.25 out 7020 from 9:08 to 9:12 won"
+ ],
+ "day box: numbers that are no price and no time of a trade": [
+  "took MES long x3 in 6650.25 out 6653 from 10:07 won +2.75 pts | tags fvg",
+  "took MES long x3 in 6654 out 6666.5 from 10:09 to 10:31 won",
+  "day slept 5"
+ ],
+ "day box: \"trade 1:\" style with no number of a trade at all: the ordinals name the known trades": [
+  "took MES short lost",
+  "took MES long | tags sweep | rules sweep-first followed",
+  "took MES long | mistakes revenge"
+ ],
+ "day box: \"first\", \"second\", \"third\" with a paragraph about the day before and a lesson after, NQ, no file": [
+  "took MES short x3 in 24885.5 out 24861.25 won",
+  "took MES long in 24858 out 24841.5 lost | tags sweep | rules sweep-first followed",
+  "took MES short x2 out 24810"
+ ],
+ "day box: he writes Chicago times, the journal runs on New York time; the first trade is not in the file": [
+  "took MES short x5 in 6805.75 out 6801.5 from 8:55 to 8:59 won",
+  "took MES long x5 in 6800.25 out 6797 from 9:12 to 9:14 lost",
+  "took MES long x5 in 6798.5 out 6809.25 from 9:30 to 9:52 won"
+ ],
+ "day box: everything in one line with no punctuation at all, no file": [
+  "took MES long x4 in 6933.25 out 6937 won",
+  "took MES short x4 in 6938.5 out 6935.75 won",
+  "took MES short x4 in 6936 out 6939.25 lost",
+  "took MES long x2 in 6940 out 6951.75 won"
+ ],
+ "day box: six trades in the file, he writes about two of them": [
+  "took MES short in 6772.5 out 6764.25 from 9:41 won | tags fvg@5m, sweep | rules sweep-first followed",
+  "took MES long in 6761 out 6768.75 to 10:20 won | felt fearful | mistakes early-entry"
+ ],
+ "day box: afternoon times written without pm, \"on the same minute\", no file": [
+  "took MES short x3 in 6690.5 out 6686.25 from 13:15 to 13:22 won",
+  "took MES short x3 in 6686 out 6688.5 from 13:22 to 13:25 lost",
+  "took MES long x3 in 6684.75 out 6692 from 14:05 to 14:31 won"
+ ],
+ "day box: words for one of two equal trades, when the other already has words": [
+  "took MES in 6841.5 out 6845 target 6852"
+ ],
+ "day box: all capitals, no price at all: the times and a side place the words": [
+  "took MES from 9:31",
+  "took MES short from 9:40 to 9:42 | felt angry | mistakes revenge"
+ ],
+ "day box: a trade told from its end: stopped at one price after shorting another": [
+  "took MES short in 6787 out 6790.25 from 8:40 lost",
+  "took MES long in 6785.5 out 6799 from 9:02 won"
+ ],
+ "day box: he comes back to a trade by its number after the last one": [
+  "took MES long in 6750.25 out 6756 from 9:35 won",
+  "took MES short in 6757.5 out 6752.25 from 9:41 won | tags mss, sweep | rules sweep-first followed",
+  "took MES long in 6751 out 6748.5 from 10:02 lost | felt bored"
+ ],
+ "day box: a trade he only thought of taking is no trade": [
+  "took MES long in 6884.5 out 6889.25 from 9:50 won"
+ ],
+ "day box: three trades with no word of a new start between them, the next In at the last Out": [
+  "took MES short in 6512.25 out 6515.5 from 11:21 to 11:23 lost",
+  "took MES long in 6515.5 out 6518 from 11:25 to 11:31 won",
+  "took MES short in 6518.25 out 6518.25 to 11:34 even"
+ ],
+ "day box: a rant, three trades run together, a count of the day and a time that is tomorrow's plan": [
+  "took MES short x3 in 6655.5 out 6658.25 lost",
+  "took MES short x3 in 6657 out 6660.5 lost",
+  "took MES in 6659.75 out 6651"
+ ],
+ "day box: words and numbers glued together, a size in letters": [
+  "took MES short x8 in 6471.5 out 6474.25 lost",
+  "took MES long x8 in 6473 out 6476.5 won"
+ ],
+ "day box: a target that is a later trade's price, and a trade closed in two parts": [
+  "took MES long x4 in 6820 out 6831.5 target 6835 won",
+  "took MES short in 6835 out 6837.25 lost",
+  "took MES long in 6831.5 out 6840 won"
+ ],
+ "day box: he writes New York times on a Chicago journal: the clock is found, a trade made from words is moved onto the journal's": [
+  "took MES long in 6563.75 out 6571.25 from 10:14 to 10:22 won",
+  "took MES short in 6572.5 from 10:25",
+  "took MES long x3 in 6569 out 6566.5 from 11:02 to 11:05 lost"
+ ],
+ "day box: how he slept and his bias first, a level said as a bias, then the trades, no file": [
+  "took MES short x8 in 6640.75 out 6645.5 from 9:20 to 9:24 lost | felt impatient",
+  "took MES long x8 in 6644 out 6649.25 from 9:31 to 9:36 won"
+ ],
+ "day box: his bias below the open before the trades, the file holds them": [
+  "took MES short x6 in 6698.25 out 6690 from 9:40 to 9:47 won",
+  "took MES short in 6693.75 out 6697 from 9:55 to 9:58 lost"
+ ],
+ "day box: times written without their colon": [
+  "took MES short in 6701.75 out 6698 from 9:30 to 9:35 won",
+  "took MES long in 6695.5 out 6693.25 from 10:15 to 10:20 lost"
+ ],
+ "note: Drew the range off the overnight high, and the 4 hour candle traded down into it, yet closed over the 0.79.": [
+  "reads range, level:onh, tf:4h, candle@4h:dip-into:range, candle@4h:close-above:fib:0.79, candle@4h:close-above:ote, fib:0.79, ote"
+ ],
+ "note: Either price rips from here or it runs the internal liquidity first and heads lower.": [
+  "reads expect:up (expects), sweep (expects), sweep:liq:internal (expects), liq:internal (expects), expect:down (expects)"
+ ],
+ "note: Spotted a triple top, a 4H fair value gap, and a close over the OTE zone.": [
+  "reads triple-top, eqh, tf:4h, fvg@4h, candle:close-above:ote, ote"
+ ],
+ "note: Triple top on the 15m right under the high, 4H FVG below.": [
+  "reads triple-top@15m, eqh@15m, tf:15m, tf:4h, fvg@4h, fvg@4h:below"
+ ],
+ "note: Price closed above 79% of the dealing range.": [
+  "reads candle:close-above:fib:0.79, candle:close-above:ote, fib:0.79, ote, range"
+ ],
+ "note: Closed back above .79 on the 4h.": [
+  "reads candle@4h:close-above:fib:0.79, candle@4h:close-above:ote, fib:0.79, ote, tf:4h"
+ ],
+ "note: The 4H candle traded down into the 4H FVG and closed back inside it.": [
+  "reads tf:4h, candle@4h:dip-into:fvg@4h, fvg@4h, candle@4h:close-inside:fvg@4h"
+ ],
+ "note: 4H FVG below us, overnight high above.": [
+  "reads tf:4h, fvg@4h, fvg@4h:below, level:onh"
+ ],
+ "note: NWOG below, NDOG above.": [
+  "reads nwog, nwog:below, ndog, ndog:above"
+ ],
+ "note: IFVG on the 5m held.": [
+  "reads ifvg@5m, ifvg@5m:respected, tf:5m"
+ ],
+ "note: The 15m FVG got filled.": [
+  "reads tf:15m, fvg@15m, fvg@15m:filled"
+ ],
+ "note: 4H order block respected.": [
+  "reads tf:4h, ob@4h, ob@4h:respected"
+ ],
+ "note: 15m BPR inverted.": [
+  "reads tf:15m, bpr@15m, bpr@15m:inverted"
+ ],
+ "note: Breaker block on the 1H.": [
+  "reads breaker@1h, tf:1h"
+ ],
+ "note: Bullish FVG on the 1m.": [
+  "reads fvg@1m, fvg@1m:bull, tf:1m"
+ ],
+ "note: Daily bias bullish, weekly FVG above.": [
+  "reads tf:d, tf:w, fvg@w, fvg@w:above"
+ ],
+ "note: Equal highs on the 15m above us.": [
+  "reads eqh@15m, tf:15m"
+ ],
+ "note: Double bottom on the 5m at the Asia low.": [
+  "reads double-bottom@5m, eql@5m, tf:5m, level:asia-low"
+ ],
+ "note: Swept the buy side liquidity above the Asia high.": [
+  "reads sweep, sweep:bsl, bsl, level:asia-high"
+ ],
+ "note: Took the London low and the previous day low.": [
+  "reads sweep, sweep:level:london-low, level:london-low, level:pdl"
+ ],
+ "note: Ran the highs into the 4H FVG.": [
+  "reads sweep, sweep:bsl, tf:4h, fvg@4h"
+ ],
+ "note: Asia low got swept, waiting for NY.": [
+  "reads level:asia-low, sweep, sweep:level:asia-low"
+ ],
+ "note: Sweep of the Asia high then a 1H close below the midnight open.": [
+  "reads sweep, sweep:level:asia-high, level:asia-high, tf:1h, candle@1h:close-below:level:midnight-open, level:midnight-open"
+ ],
+ "note: Range from the overnight high to the London low.": [
+  "reads range, range:from-onh-to-london-low, level:onh, level:london-low"
+ ],
+ "note: Overnight high to London low range again.": [
+  "reads level:onh, level:london-low, range, range:from-onh-to-london-low"
+ ],
+ "note: Price swept above the NY open and rejected.": [
+  "reads sweep, sweep:level:ny-open, level:ny-open"
+ ],
+ "note: Midnight open is the line in the sand.": [
+  "reads level:midnight-open"
+ ],
+ "note: Price is in premium, above equilibrium.": [
+  "reads premium, equilibrium"
+ ],
+ "note: Bought the discount array at the 62% retracement.": [
+  "reads discount, fib:0.62, ote"
+ ],
+ "note: Closed above the 0.5 of the range.": [
+  "reads candle:close-above:fib:0.5, fib:0.5, equilibrium, range"
+ ],
+ "note: The 4H closed inside the range.": [
+  "reads tf:4h, candle@4h:close-inside:range, range"
+ ],
+ "note: 1H candle closed below the PDL.": [
+  "reads tf:1h, candle@1h:close-below:level:pdl, level:pdl"
+ ],
+ "note: 15m candle rejected the overnight high.": [
+  "reads tf:15m, candle@15m:reject:level:onh, level:onh"
+ ],
+ "note: The 4H wicked into the 1H FVG.": [
+  "reads tf:4h, candle@4h:wick-into:fvg@1h, tf:1h, fvg@1h"
+ ],
+ "note: 4 hour candle closed in discount.": [
+  "reads tf:4h, candle@4h:close-inside:discount, discount"
+ ],
+ "note: Waited 15 minutes for the 5m close above the London high.": [
+  "reads tf:5m, candle@5m:close-above:level:london-high, level:london-high"
+ ],
+ "note: Price traded into the 1H FVG, then displaced through the ONH.": [
+  "reads candle:dip-into:fvg@1h, tf:1h, fvg@1h, candle:displace-through:level:onh, displacement, level:onh"
+ ],
+ "note: 5m MSS after the sweep of the London low.": [
+  "reads tf:5m, mss@5m, sweep, sweep:level:london-low, level:london-low"
+ ],
+ "note: 1m displaced through the 15m FVG.": [
+  "reads tf:1m, candle@1m:displace-through:fvg@15m, displacement@1m, tf:15m, fvg@15m"
+ ],
+ "note: SMT with NQ at the London high.": [
+  "reads smt, level:london-high"
+ ],
+ "note: CHoCH on the 15m, then BOS on the 1h.": [
+  "reads choch@15m, tf:15m, bos@1h, tf:1h"
+ ],
+ "note: CISD at the NY open.": [
+  "reads cisd"
+ ],
+ "note: Expecting a run on the overnight high.": [
+  "reads sweep (expects), sweep:level:onh (expects), level:onh (expects)"
+ ],
+ "note: If we sweep the lows then we rip.": [
+  "reads sweep (expects), sweep:ssl (expects), expect:up (expects)"
+ ],
+ "note: I expected a pump but we dumped.": [
+  "reads expect:up (expects)"
+ ],
+ "note: Looking for a sell off into the PDL.": [
+  "reads expect:down (expects), level:pdl (expects)"
+ ],
+ "note: Should melt up to the PWH.": [
+  "reads expect:up (expects), level:pwh (expects)"
+ ],
+ "note: We’ll probably wick into the NWOG.": [
+  "reads candle:wick-into:nwog (expects), nwog (expects)"
+ ],
+ "note: Next time I see a 4h close above the OTE, wait for the sweep.": [
+  "reads tf:4h (expects), candle@4h:close-above:ote (expects), ote (expects), sweep (expects)"
+ ],
+ "note: We could pump or dump from here, but the 15m triple top says down.": [
+  "reads expect:up (expects), expect:down (expects), tf:15m, triple-top@15m, eqh@15m"
+ ],
+ "note: The 4H didn’t close above the 0.79.": [
+  "reads tf:4h, fib:0.79, ote"
+ ],
+ "note: Felt tired today, slept badly.": [],
+ "note: Lunch with the family, back at 2.": [],
+ "note: Call the broker about the margin email.": [],
+ "note: Lecture notes: a fair value gap is three candles with a gap between the wicks.": [],
+ "note: Order blocks are the last opposing candle before a displacement.": [],
+ "note: An FVG is a three candle pattern.": [],
+ "note: Took the long at 9:42, out at break even.": [],
+ "note: Watched the open from the gym.": [],
+ "note: No sweep yet.": [],
+ "note: Risked 0.5 R on it.": [],
+ "note: Should drop the kids off at 3.": [],
+ "note: We should drop the kids off at 3.": [],
+ "note: Might go for a run after the close.": [],
+ "note: We might go for a run after the close.": [],
+ "note: Gonna squeeze in a workout before the open.": [],
+ "note: Need to crash early tonight.": [],
+ "note: I swept the kitchen floor before the open.": [],
+ "note: My range of emotions today was wide.": [],
+ "note: 4H FVG below.\nShould rip from here.": [
+  "reads tf:4h, fvg@4h, fvg@4h:below, expect:up (expects)"
+ ],
+ "note: Price could rip from here.": [
+  "reads expect:up (expects)"
+ ],
+ "note: Triple top on the 15m. Should drop the kids off at 3.": [
+  "reads triple-top@15m, eqh@15m, tf:15m"
+ ],
+ "note: Price could squeeze the shorts.": [
+  "reads expect:up (expects)"
+ ],
+ "note: Should flush the longs into the PDL.": [
+  "reads expect:down (expects), level:pdl (expects)"
+ ],
+ "note: 4H FVG below, gonna squeeze the bears out.": [
+  "reads tf:4h, fvg@4h, fvg@4h:below, expect:up (expects)"
+ ],
+ "note: Triple top on the 15m, expecting it to dump the open.": [
+  "reads triple-top@15m, eqh@15m, tf:15m, expect:down (expects)"
+ ],
+ "note: NQ could tank the whole session.": [
+  "reads expect:down (expects)"
+ ],
+ "note: Could drop off a cliff after the sweep of the lows.": [
+  "reads expect:down (expects), sweep (expects), sweep:ssl (expects)"
+ ],
+ "note: Swept the high of the day.": [
+  "reads sweep"
+ ],
+ "note: We should drop the kids off at 3 and swing by the store.": []
+}

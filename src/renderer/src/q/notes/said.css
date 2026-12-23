@@ -1,0 +1,39 @@
+/* What he told Q at the chart, among his notes (SaidToQ.tsx): on the day's page and on a trade's. */
+.said {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px 12px;
+  min-width: 0;
+}
+.said-words {
+  min-width: 0;
+  color: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: var(--cursor-pointer);
+}
+.said-words:hover {
+  color: var(--ink);
+}
+.said-to {
+  margin-left: 4px;
+  color: var(--ink-faint);
+  font-size: 12px;
+}
+.said-frame {
+  flex: none;
+  width: 120px;
+  overflow: hidden;
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--line);
+  cursor: var(--cursor-pointer);
+}
+.said-frame.is-large {
+  width: 100%;
+}
+.said-frame img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
