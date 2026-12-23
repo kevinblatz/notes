@@ -15,7 +15,7 @@ import type { Moment } from '../../src/renderer/src/q/research/decisions'
 const store = vi.hoisted(() => ({ state: { notes: {} as Record<string, unknown> } }))
 vi.mock('../../src/renderer/src/state/store', () => ({ getState: () => store.state, useStore: () => undefined, appNow: () => Date.now() }))
 
-const { dayItems, daysWritten, partsOf } = await vi.importActual<typeof import('../../src/renderer/src/q/notes/dayNotes')>('../../src/renderer/src/q/notes/dayNotes')
+const { dayItems, daysWritten, laterOf, partsOf } = await vi.importActual<typeof import('../../src/renderer/src/q/notes/dayNotes')>('../../src/renderer/src/q/notes/dayNotes')
 const { wroteWord } = await import('../../src/renderer/src/trades/calendar/month')
 
 const zone = process.env.TZ
@@ -121,18 +121,29 @@ describe('what stands on a day’s page', () => {
     expect(new Set(items.map((item) => item.key)).size).toBe(5)
   })
 
-  it('what he told Q stands in the same list; a pass or a bookmark once, not again beside what it is on', () => {
+  it('what he told Q stands in the same list, by its time', () => {
     keep('n1', docOf(p('displacement', ct(16, '08:50'))))
     const moments = [
       told('m1', 'idea', ct(16, '08:44'), 'Looking at an MES long'),
       told('m2', 'entry', ct(16, '08:52'), 'I’m in', { entryId: 't1' }),
-      told('m3', 'pass', ct(16, '09:30'), 'I’m passing on the short', { entryId: 'missed' }),
-      told('m4', 'pass', ct(16, '09:40'), 'I’m passing'),
-      told('m5', 'note', ct(16, '09:50'), 'Bookmark this', { entryId: 't1' }),
       told('m6', 'note', ct(16, '09:55'), 'Bookmark this'),
       told('m7', 'idea', ct(17, '08:44'), 'Tomorrow')
     ]
-    expect(said(dayItems('2026-12-16', moments))).toEqual(['Q: Looking at an MES long', 'displacement', 'Q: I’m in', 'Q: I’m passing', 'Q: Bookmark this'])
+    expect(said(dayItems('2026-12-16', moments))).toEqual(['Q: Looking at an MES long', 'displacement', 'Q: I’m in', 'Q: Bookmark this'])
+  })
+
+  it('a bookmark he makes in the replay stands at the moment it is of, says that it was written later, and is no plan from before the open', () => {
+    keep('n1', docOf({ ...p('bias long', ct(16, '08:05')), attrs: { writtenAt: ct(16, '08:05'), editedAt: ct(16, '14:14') } }, p('in off the retest', ct(16, '08:53'))))
+    const items = dayItems('2026-12-16', [
+      told('m1', 'idea', ct(16, '08:10'), 'Looking at an MES long'),
+      told('m2', 'note', ct(16, '08:20'), 'the sweep was right here', { writtenAt: ct(16, '16:12') }),
+      told('m3', 'note', ct(16, '08:25'), 'and this is where I froze', { writtenAt: ct(19, '10:00') }),
+      told('m4', 'note', ct(16, '08:26'), 'from an old version', { writtenAt: undefined })
+    ])
+    expect(items.map(laterOf)).toEqual(['written later, 2:14 PM CT', '', 'written later, 4:12 PM CT', 'written later, Dec 19, 10:00 AM CT', 'written time unknown', ''])
+    const parts = partsOf(items, { open: OPEN, held: none })
+    expect(said(parts.early)).toEqual(['bias long', 'Q: Looking at an MES long'])
+    expect(said(parts.rest)).toEqual(['Q: the sweep was right here', 'Q: and this is where I froze', 'Q: from an old version', 'in off the retest'])
   })
 
   it('from before the open they stand for a plan he did not type; those on his trades’ pages are apart', () => {

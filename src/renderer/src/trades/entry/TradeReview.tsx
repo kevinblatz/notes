@@ -1,19 +1,17 @@
 /**
  * Under his words: the one "Q" button with what Q can do with this trade (add context, similar
  * setups, a review), and "Add a video" beside it. The rest is drawn only when there is something to
- * see: a check-in he wrote before, what he told Q at the chart, his videos, a recording of the
- * trade. Every action goes by the trade's own id, never by a second draft.
+ * see: a check-in he wrote before, his videos, a recording of the trade. What he told Q at the chart
+ * stands with his notes around the trade (q/notes/AroundTrade.tsx). Every action goes by the trade's
+ * own id, never by a second draft.
  */
-import { useMemo, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import type { Entry } from '@shared/trades/types'
-import { ctClockSeconds } from '@shared/bias/clock'
 import { MenuList, Popover } from '../../components/ui'
 import { TradeCheckin } from '../../q/behavior/TradeCheckin'
 import { TradeVideos, useTradeVideos } from '../../q/clip/TradeVideos'
-import { names, receiptOf, receiptText } from '../../q/research/decisions'
-import { useMoments } from '../../q/research/moments'
-import { inspectTrade, reviewWithQ, replayInLab } from '../../q/review'
+import { replayInLab, reviewWithQ, similarTo } from '../../q/review'
 import { ReplayCoverage } from '../../q/tape/ReplayCoverage'
 import './trade-review.css'
 
@@ -22,8 +20,6 @@ export default function TradeReview({ entry }: { entry: Entry }) {
   const [open, setOpen] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
   const videos = useTradeVideos(id)
-  const moments = useMoments()
-  const marks = useMemo(() => moments.filter((m) => m.entryId === id && m.kind !== 'note'), [moments, id])
   return (
     <section className="trade-review" aria-label="Q and videos">
       <div className="trade-review-actions">
@@ -36,7 +32,7 @@ export default function TradeReview({ entry }: { entry: Entry }) {
             onDone={() => setOpen(false)}
             entries={[
               { label: 'Add context with Q', onSelect: () => void reviewWithQ(id, 'append') },
-              { label: 'Similar setups', onSelect: () => void inspectTrade(id, 'matches') },
+              { label: 'Similar setups', onSelect: () => void similarTo(id) },
               { label: 'Review with Q', onSelect: () => void reviewWithQ(id) }
             ]}
           />
@@ -48,24 +44,6 @@ export default function TradeReview({ entry }: { entry: Entry }) {
         ) : null}
       </div>
       <TradeCheckin entry={entry} />
-      {marks.length > 0 && (
-        <details className="trade-marks">
-          <summary>
-            {marks.length} linked {marks.length === 1 ? 'bookmark' : 'bookmarks'} · Chicago time
-          </summary>
-          {marks.map((m) => (
-            <div className="trade-mark" key={m.id}>
-              <time>{ctClockSeconds(m.at)} CT</time>
-              <b>{names[m.kind]}</b>
-              <span>{m.text}</span>
-              {receiptOf(m) !== 'live' && <small>{receiptText(m)}</small>}
-            </div>
-          ))}
-          <button type="button" className="link-button" onClick={() => void inspectTrade(id, 'moments')}>
-            Check bookmark links ↗
-          </button>
-        </details>
-      )}
       <div className="trade-review-media">
         <TradeVideos videos={videos} />
         <ReplayCoverage entry={entry} onWatch={(tradeId) => void replayInLab(tradeId)} />

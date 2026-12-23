@@ -96,7 +96,7 @@ export async function openJournal() {
   }
 }
 
-export async function inspectTrade(entryId: string, panel: 'matches' | 'moments') {
+export async function similarTo(entryId: string) {
   const { goLab } = await import('./research/routes')
-  if (await switchTab('q')) goLab(panel, { entryId })
+  if (await switchTab('q')) goLab('matches', { entryId })
 }

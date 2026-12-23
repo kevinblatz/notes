@@ -4,7 +4,7 @@
  * (memory.ts); its card reads the words again each time it is shown (NoteCards.tsx).
  *
  *   timelineAnswer(window)              what happened in a window: what he wrote and the pictures he
- *                                       put in (shared notes only), his trades, his Lab decisions
+ *                                       put in (shared notes only), his trades, what he told Q
  *   readsAnswer(question, lastLine)     the earlier reads like "this" (the note he had open, else his
  *                                       last message), or the reads that name what he asks about
  *
@@ -22,6 +22,7 @@ import type { Entry } from '@shared/trades/types'
 import { allEntries } from '../../trades/select'
 import { getTrades } from '../../trades/store'
 import type { ReadsAnswer, TimelineAnswer } from '../memory'
+import { toldApart } from './around'
 import { allReads, besideQ, entriesBetween, noteShared, readsIn, sharedCount } from './collect'
 import { count, journalWords, tally, tradeMoment } from './journal'
 import { askedLabels, latestRead, readsAbout, similarReads, writtenWhen, type MarketReadItem, type ReadMatch } from './reads'
@@ -61,7 +62,7 @@ export async function timelineAnswer(window: TimeWindow | WindowRefusal): Promis
       items.push({ kind: 'entry', at: entry.at, noteId, ...twin })
     }
   }
-  const { loaded: journalRead, config } = getTrades()
+  const { loaded: journalRead, config, entries: stored } = getTrades()
   const zone = config.profile.timeZone
   const trades: Entry[] = []
   // One trade, one row, also when his Eval and Funded calendars each hold it.
@@ -71,25 +72,25 @@ export async function timelineAnswer(window: TimeWindow | WindowRefusal): Promis
     trades.push(entry)
     items.push({ kind: 'trade', at, entryId: entry.id })
   }
-  let decisions = 0
-  let decisionsRead = true
+  let told = 0
+  let toldRead = true
   try {
     const { loadMoments, readMoments } = await import('../research/moments')
     await loadMoments()
-    for (const moment of readMoments()) {
+    for (const moment of toldApart(readMoments(), (id) => stored[id]?.data.rawText ?? '')) {
       if (moment.at < window.from || moment.at >= window.to) continue
-      decisions++
+      told++
       items.push({ kind: 'moment', at: moment.at, momentId: moment.id })
     }
   } catch {
-    decisionsRead = false
+    toldRead = false
   }
   items.sort((a, b) => a.at - b.at)
-  const found = [entries > 0 && count(entries, 'note entry', 'note entries'), pictures > 0 && count(pictures, 'picture'), ...journalWords(tally(trades, decisions))].filter(Boolean)
+  const found = [entries > 0 && count(entries, 'note entry', 'note entries'), pictures > 0 && count(pictures, 'picture'), ...journalWords(tally(trades, told))].filter(Boolean)
   const lines = [found.length ? `${window.label} · ${found.join(', ')}` : `${window.label} · Nothing written, pictured or logged in this window. ${notesSearched()}`]
   if (items.length > MAX_ROWS) lines.push(`Showing the first ${MAX_ROWS} of ${items.length}.`)
   if (!journalRead) lines.push('I couldn’t read your journal this time.')
-  if (!decisionsRead) lines.push('I couldn’t read your Lab decisions this time.')
+  if (!toldRead) lines.push('I couldn’t read what you told Q this time.')
   const timeline: TimelineAnswer = { from: window.from, to: window.to, label: window.label, items: items.slice(0, MAX_ROWS) }
   return { text: lines.join('\n'), ...(items.length ? { timeline } : {}) }
 }

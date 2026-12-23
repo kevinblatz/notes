@@ -16,8 +16,8 @@ import type { NoteEntry } from '@shared/noteEntries'
 import { dayOfWriting, writingSpan } from '@shared/sessionLog'
 import { saysNoTrades } from '@shared/trades/noTrades'
 import type { DayKey } from '@shared/trades/types'
-import type { Moment } from '../research/decisions'
-import { rowKey } from './around'
+import { receiptOf, type Moment } from '../research/decisions'
+import { rowKey, toldLater, writtenLater } from './around'
 import { entriesBetween, entriesIn, sharedSince, useShared, type SharedNote } from './collect'
 
 /** By day: true when a line of that day says he took no trade. */
@@ -80,10 +80,16 @@ export type DayItem = { key: string; /** Where it stands in the day. */ order: n
   | { moment: Moment; at: number }
 )
 
+/** "written later, 2:14 PM CT" on a row whose words are not all from its time: changed since, or a bookmark in the replay. '' for any other. */
+export function laterOf(item: DayItem): string {
+  if (item.moment) return toldLater(item.moment)
+  const changed = item.entries.flatMap((entry) => entry.editedAt ?? [])
+  return item.at === null || changed.length === 0 ? '' : writtenLater(item.at, Math.max(...changed))
+}
+
 /**
  * A day's rows, the first he wrote first. An old session log's line without a time stands under the
- * line above it. What he told Q: his ideas, "I'm in" and "I'm out", and a bookmark on no trade; a pass
- * only while no setup he did not take stands on the day for it.
+ * line above it. `moments`: what he told Q that is no entry of his already (around.ts `toldApart`).
  */
 export function dayItems(day: DayKey, moments: readonly Moment[]): DayItem[] {
   const span = writingSpan(day)
@@ -97,8 +103,7 @@ export function dayItems(day: DayKey, moments: readonly Moment[]): DayItem[] {
       else order = entry.at
     }
   }
-  for (const moment of moments)
-    if (moment.at >= span.from && moment.at < span.to && !((moment.kind === 'pass' || moment.kind === 'note') && moment.entryId)) items.push({ key: `q:${moment.id}`, order: moment.at, moment, at: moment.at })
+  for (const moment of moments) if (moment.at >= span.from && moment.at < span.to) items.push({ key: `q:${moment.id}`, order: moment.at, moment, at: moment.at })
   return items.sort((a, b) => a.order - b.order)
 }
 
@@ -110,9 +115,16 @@ export interface DayParts {
   onTrades: DayItem[]
 }
 
-/** `open`: the moment of the open while no typed plan stands for what came before it, else null. `held`: the keys of the rows on his trades' pages. */
+/**
+ * `open`: the moment of the open while no typed plan stands for what came before it, else null; a
+ * bookmark he made later, of a moment before it, is none of that. `held`: the keys of the rows on his
+ * trades' pages.
+ */
 export function partsOf(items: readonly DayItem[], { open, held }: { open: number | null; held: ReadonlySet<string> }): DayParts {
   const parts: DayParts = { early: [], rest: [], onTrades: [] }
-  for (const item of items) (open !== null && item.order < open ? parts.early : held.has(item.key) ? parts.onTrades : parts.rest).push(item)
+  for (const item of items) {
+    const early = open !== null && item.order < open && !(item.moment && receiptOf(item.moment) !== 'live')
+    ;(early ? parts.early : held.has(item.key) ? parts.onTrades : parts.rest).push(item)
+  }
   return parts
 }

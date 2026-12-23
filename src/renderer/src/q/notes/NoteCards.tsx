@@ -4,13 +4,14 @@
  * are read here, each time the card is drawn, through the q switch (collect.ts), and found again
  * by when they were written. A note switched off or put in the Trash shows "This note is no longer
  * shared with Q" instead of its words, and an entry or a read no longer in the note says so. A
- * trade or a Lab decision is gone only once the journal or Lab has loaded: until then the card
- * says it is loading, and one that could not be read says that.
+ * trade, or a line he told Q at the chart, is gone only once the journal or those lines have loaded:
+ * until then the card says it is loading, and one that could not be read says that.
  */
-import { ArrowUpRight, ChevronRight } from 'lucide-react'
+import { ArrowUpRight } from 'lucide-react'
 import { useEffect } from 'react'
 import { ctParts, tradeDay } from '@shared/bias/clock'
 import type { NoteEntry } from '@shared/noteEntries'
+import { dayOfWriting } from '@shared/sessionLog'
 import { ctStamp, ctTime } from '@shared/timeWindow'
 import type { Entry } from '@shared/trades/types'
 import { attachmentUrl } from '@shared/types'
@@ -21,7 +22,7 @@ import { useTrades } from '../../trades/store'
 import type { Navigation, ReadsAnswer, TimelineAnswer } from '../memory'
 import { names, receiptText, type Moment } from '../research/decisions'
 import { loadMoments, useMomentError, useMoments, useMomentsLoaded } from '../research/moments'
-import { goLab } from '../research/routes'
+import { openDayInTrades } from '../reviewReminder'
 import { entriesIn, entryAt, noteName, noteShared, readAt, useShared } from './collect'
 import { dayInJournal, journalWords, tradeKind } from './journal'
 import { openNoteAt } from './open'
@@ -40,7 +41,7 @@ function OpenNote({ noteId, entry }: { noteId: string; entry: NoteEntry }) {
   )
 }
 
-/** Whether the journal or the Lab decisions are here yet, or could not be read. */
+/** Whether the journal, or what he told Q, is here yet, or could not be read. */
 type Loaded = 'loading' | 'ready' | 'unread'
 
 /** The journal, which Q loads when it opens. */
@@ -51,8 +52,8 @@ function useJournal(): { entries: Entry[]; loaded: Loaded } {
   return { entries, loaded: loaded ? 'ready' : error ? 'unread' : 'loading' }
 }
 
-/** Lab decisions are read from their own store; an answer shown after a restart loads them once. */
-function useDecisions(): { moments: Moment[]; loaded: Loaded } {
+/** What he told Q is read from its own store; an answer shown after a restart loads it once. */
+function useTold(): { moments: Moment[]; loaded: Loaded } {
   useEffect(() => {
     void loadMoments().catch(() => undefined)
   }, [])
@@ -63,7 +64,7 @@ function useDecisions(): { moments: Moment[]; loaded: Loaded } {
 }
 
 type Item = TimelineAnswer['items'][number]
-const KINDS: Record<Item['kind'], string> = { entry: 'Note', picture: 'Picture', trade: 'Trade', moment: 'Decision' }
+const KINDS: Record<Item['kind'], string> = { entry: 'Note', picture: 'Picture', trade: 'Trade', moment: 'To Q' }
 
 function NoteRow({ item }: { item: Item }) {
   const { noteId, at, attachmentId, n } = item
@@ -116,10 +117,11 @@ function TradeRow({ entry, loaded, nav }: { entry: Entry | undefined; loaded: Lo
   )
 }
 
-function DecisionRow({ moment, loaded }: { moment: Moment | undefined; loaded: Loaded }) {
-  if (loaded === 'loading') return <p className="q-notes-gone">Loading your Lab decisions…</p>
-  if (loaded === 'unread') return <p className="q-notes-gone">I couldn’t read your Lab decisions, so this one can’t be shown.</p>
-  if (!moment) return <p className="q-notes-gone">This decision is no longer in Lab.</p>
+function ToldRow({ moment, loaded, nav }: { moment: Moment | undefined; loaded: Loaded; nav: Navigation }) {
+  if (loaded === 'loading') return <p className="q-notes-gone">Loading what you told Q…</p>
+  if (loaded === 'unread') return <p className="q-notes-gone">I couldn’t read what you told Q, so this line can’t be shown.</p>
+  if (!moment) return <p className="q-notes-gone">This line is no longer there.</p>
+  const { at, entryId } = moment
   return (
     <>
       <p className="q-notes-words">
@@ -127,8 +129,16 @@ function DecisionRow({ moment, loaded }: { moment: Moment | undefined; loaded: L
       </p>
       <small>{receiptText(moment)}</small>
       <div className="q-row">
-        <button type="button" className="qb-action" onClick={() => goLab('moments')}>
-          Decisions <ChevronRight size={14} />
+        <button
+          type="button"
+          className="qb-action"
+          onClick={() => {
+            if (!entryId) return void openDayInTrades(() => dayOfWriting(at))
+            openEntry(entryId)
+            nav.openTrades()
+          }}
+        >
+          {entryId ? 'View trade' : 'Open the day'} <ArrowUpRight size={13} />
         </button>
       </div>
     </>
@@ -139,7 +149,7 @@ function DecisionRow({ moment, loaded }: { moment: Moment | undefined; loaded: L
 function TimelineCard({ timeline, nav }: { timeline: TimelineAnswer; nav: Navigation }) {
   useShared()
   const journal = useJournal()
-  const decisions = useDecisions()
+  const told = useTold()
   const days = ctParts(timeline.from).day !== ctParts(timeline.to - 1).day
   return (
     <ol className="q-notes-card" data-testid="q-timeline" aria-label={timeline.label}>
@@ -153,7 +163,7 @@ function TimelineCard({ timeline, nav }: { timeline: TimelineAnswer; nav: Naviga
             {item.kind === 'trade' ? (
               <TradeRow entry={journal.entries.find((entry) => entry.id === item.entryId)} loaded={journal.loaded} nav={nav} />
             ) : item.kind === 'moment' ? (
-              <DecisionRow moment={decisions.moments.find((moment) => moment.id === item.momentId)} loaded={decisions.loaded} />
+              <ToldRow moment={told.moments.find((moment) => moment.id === item.momentId)} loaded={told.loaded} nav={nav} />
             ) : (
               <NoteRow item={item} />
             )}
@@ -166,19 +176,19 @@ function TimelineCard({ timeline, nav }: { timeline: TimelineAnswer; nav: Naviga
 
 type Read = ReadsAnswer['items'][number]
 type Journal = ReturnType<typeof useJournal>
-type Decisions = ReturnType<typeof useDecisions>
+type Told = ReturnType<typeof useTold>
 
-/** That trading day's journal and Lab decisions, counted; or that they are still loading, or could not be read. */
-function dayWords(day: string, journal: Journal, decisions: Decisions): string {
-  if (journal.loaded === 'loading' || decisions.loaded === 'loading') return 'That day: loading your journal and Lab decisions…'
-  const unread = [journal.loaded === 'unread' && 'your journal', decisions.loaded === 'unread' && 'your Lab decisions'].filter(Boolean)
+/** That trading day's journal and what he told Q, counted; or that they are still loading, or could not be read. */
+function dayWords(day: string, journal: Journal, told: Told): string {
+  if (journal.loaded === 'loading' || told.loaded === 'loading') return 'That day: loading your journal…'
+  const unread = [journal.loaded === 'unread' && 'your journal', told.loaded === 'unread' && 'what you told Q'].filter(Boolean)
   if (unread.length) return `That day: I couldn’t read ${unread.join(' or ')}.`
-  const words = journalWords(dayInJournal(day, journal.entries, decisions.moments))
-  return words.length ? `That day: ${words.join(', ')}.` : 'That day: nothing in your journal or Lab decisions.'
+  const words = journalWords(dayInJournal(day, journal.entries, told.moments))
+  return words.length ? `That day: ${words.join(', ')}.` : 'That day: nothing in your journal.'
 }
 
 /** One read: when he wrote it, its words as they are now, what he wrote after it that day, and that day's journal. */
-function ReadRow({ read, journal, decisions, title }: { read: Read; journal: Journal; decisions: Decisions; title?: string }) {
+function ReadRow({ read, journal, told, title }: { read: Read; journal: Journal; told: Told; title?: string }) {
   const known = read.timeKnown !== false
   const head = (
     <div className="q-notes-when">
@@ -211,7 +221,7 @@ function ReadRow({ read, journal, decisions, title }: { read: Read; journal: Jou
           ))}
         </div>
       )}
-      {known && <small>{dayWords(tradeDay(read.at), journal, decisions)}</small>}
+      {known && <small>{dayWords(tradeDay(read.at), journal, told)}</small>}
       <div className="q-row">
         <OpenNote noteId={read.noteId} entry={live.entries[0]!} />
       </div>
@@ -223,19 +233,19 @@ function ReadRow({ read, journal, decisions, title }: { read: Read; journal: Jou
 function ReadsCard({ reads }: { reads: ReadsAnswer }) {
   useShared()
   const journal = useJournal()
-  const decisions = useDecisions()
+  const told = useTold()
   return (
     <div className="q-notes-card" data-testid="q-reads">
       {reads.target && (
         <div className="q-notes-row is-target">
-          <ReadRow read={reads.target} journal={journal} decisions={decisions} title="Your read" />
+          <ReadRow read={reads.target} journal={journal} told={told} title="Your read" />
         </div>
       )}
       {reads.items.length > 0 && (
         <ol>
           {reads.items.map((read, i) => (
             <li key={i} className="q-notes-row">
-              <ReadRow read={read} journal={journal} decisions={decisions} />
+              <ReadRow read={read} journal={journal} told={told} />
             </li>
           ))}
         </ol>

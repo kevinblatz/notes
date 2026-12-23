@@ -100,9 +100,9 @@ async function ask(question: string): Promise<{ text: string; extra: Record<stri
 }
 
 describe('what happened between X and Y: the timeline lane', () => {
-  it('lists what he wrote (shared notes only), his trades and his Lab decisions in the window, in order, with the clock named', async () => {
+  it('lists what he wrote (shared notes only), his trades and what he told Q in the window, in order, with the clock named', async () => {
     const { text, extra } = await ask('Hey Q, give me what happened between the time of 9:30 and 10:15 today')
-    expect(text).toBe('Thu Dec 17 · 9:30–10:15 AM CT · 2 note entries, 2 trades (1 said only), 1 missed setup, 1 Lab decision')
+    expect(text).toBe('Thu Dec 17 · 9:30–10:15 AM CT · 2 note entries, 2 trades (1 said only), 1 missed setup, 1 line to Q')
     expect(extra.source).toBe('Built-in')
     const timeline = extra.timeline as { label: string; items: Array<Record<string, unknown>> }
     expect(timeline.label).toBe('Thu Dec 17 · 9:30–10:15 AM CT')
@@ -127,7 +127,7 @@ describe('what happened between X and Y: the timeline lane', () => {
 
   it('a note switched off is not searched, and a refusal is told plainly', async () => {
     h.store = { ...h.store, notes: { t1: earlier, r1: { ...read, revision: 2, extra: setQ(read, false, NOW) }, l1: lecture } }
-    expect((await ask('what did I write between 9:30 and 10:15')).text).toBe('Thu Dec 17 · 9:30–10:15 AM CT · 2 trades (1 said only), 1 missed setup, 1 Lab decision')
+    expect((await ask('what did I write between 9:30 and 10:15')).text).toBe('Thu Dec 17 · 9:30–10:15 AM CT · 2 trades (1 said only), 1 missed setup, 1 line to Q')
     expect((await ask('what happened between 9:30 and 10:15 PT')).text).toMatch(/^I read times on Chicago time \(CT\)/)
     expect((await ask('what happened between 10:15 and 9:30')).text).toMatch(/comes before the start/)
     expect(h.asked).toEqual([])

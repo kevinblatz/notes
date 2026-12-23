@@ -211,10 +211,10 @@ describe('the items of a list are entries of their own', () => {
   })
 })
 
-describe('a trade or a decision still loading is not gone', () => {
+describe('a trade or a line he told Q still loading is not gone', () => {
   const trade = (id: string, patch: Partial<EntryData>): Entry => ({ id, revision: 1, createdAt: NOW, updatedAt: NOW, deletedAt: null, data: blankData({ day: '2026-12-17', loggedAt: NOW, instrument: 'MES', direction: 'long', ...patch }) })
 
-  it('after a restart the journal and Lab decisions load: until then the card says so, and a journal that cannot be read is not an empty one', async () => {
+  it('after a restart the journal and what he told Q load: until then the card says so, and a journal that cannot be read is not an empty one', async () => {
     put('n1', [p(A, ct(17, '09:30'))])
     h.entries = [trade('e1', { entryMin: 9 * 60 + 42, missed: true })]
     h.moments.visible = [{ id: 'm1', kind: 'idea', at: ct(17, '09:33'), writtenAt: ct(17, '09:33'), text: 'Looking at an MES long' }]
@@ -224,17 +224,17 @@ describe('a trade or a decision still loading is not gone', () => {
     h.entries = []
     h.moments = { visible: [], loaded: false, error: '' }
     h.trades = { ...h.trades, loaded: false }
-    expect(card({ timeline })).toEqual(expect.arrayContaining(['Loading your journal…', 'Loading your Lab decisions…']))
-    expect(card({ reads })).toContain('That day: loading your journal and Lab decisions…')
+    expect(card({ timeline })).toEqual(expect.arrayContaining(['Loading your journal…', 'Loading what you told Q…']))
+    expect(card({ reads })).toContain('That day: loading your journal…')
     expect(card({ timeline }).join(' ')).not.toMatch(/no longer/)
     // Neither could be read.
     h.trades = { ...h.trades, loadError: 'disk' }
     h.moments = { visible: [], loaded: false, error: 'Could not read the local decision log.' }
-    expect(card({ timeline })).toEqual(expect.arrayContaining(['I couldn’t read your journal, so this trade can’t be shown.', 'I couldn’t read your Lab decisions, so this one can’t be shown.']))
-    expect(card({ reads })).toContain('That day: I couldn’t read your journal or your Lab decisions.')
+    expect(card({ timeline })).toEqual(expect.arrayContaining(['I couldn’t read your journal, so this trade can’t be shown.', 'I couldn’t read what you told Q, so this line can’t be shown.']))
+    expect(card({ reads })).toContain('That day: I couldn’t read your journal or what you told Q.')
     // Loaded, and the trade deleted since: now it is gone.
     h.trades = { ...h.trades, loaded: true, loadError: null }
     h.moments = { visible: [], loaded: true, error: '' }
-    expect(card({ timeline })).toEqual(expect.arrayContaining(['This trade is no longer in the journal.', 'This decision is no longer in Lab.']))
+    expect(card({ timeline })).toEqual(expect.arrayContaining(['This trade is no longer in the journal.', 'This line is no longer there.']))
   })
 })

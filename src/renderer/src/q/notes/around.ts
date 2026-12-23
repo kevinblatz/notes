@@ -11,6 +11,8 @@
  *                                  with no exit time); for a setup he did not take, 'before the setup',
  *                                  'at the setup', 'after the setup'
  *   placed(found, span)            the found entries, placed, in time order
+ *   toldApart(moments, wordsOf)    what he told Q at the chart that no entry holds as its own words
+ *   toldAround(moments, entry, …)  what of it belongs on the trade's page
  *   pictureFor(items, span, others)  the one picture among them that stands for a trade with none of its own
  *   draftLines(items)              his words with their times, for a draft he reads before sending
  *
@@ -21,9 +23,10 @@ import { ctParts } from '@shared/bias/clock'
 import type { NoteEntry } from '@shared/noteEntries'
 import { ctStamp, ctTime } from '@shared/timeWindow'
 import { momentsOf } from '@shared/trades/import/entry'
-import type { NotesAround } from '@shared/trades/notesAround'
+import { notesAroundOf, type NotesAround } from '@shared/trades/notesAround'
 import { NOTES_AROUND_HEADER, type QUOTED_PLACES } from '@shared/trades/quotedNotes'
-import type { EntryData } from '@shared/trades/types'
+import type { Entry, EntryData, JournalConfig } from '@shared/trades/types'
+import { receiptOf, writtenTime, type Moment } from '../research/decisions'
 
 /** Where an entry falls against the trade, or against a setup he did not take. */
 export type Place = (typeof QUOTED_PLACES)[number]
@@ -92,6 +95,36 @@ export function placed(found: ReadonlyArray<{ noteId: string; entry: NoteEntry &
     .sort((a, b) => a.entry.at - b.entry.at)
 }
 
+const linesOf = (text: string): string[] => text.split('\n').map((line) => line.trim()).filter(Boolean)
+
+/**
+ * What he told Q that no entry holds as its own words. The rest is listed nowhere a second time: a
+ * trade he logged with Q, and a setup he passed on with the idea he told Q before it, which are one
+ * "Didn't take it" entry (capture/told.ts). `wordsOf`: an entry's own words, '' when it is not there.
+ */
+export function toldApart(moments: readonly Moment[], wordsOf: (entryId: string) => string): Moment[] {
+  const kept = (m: Moment): boolean => (m.kind === 'pass' && !m.manual) || (m.kind === 'note' && receiptOf(m) === 'live')
+  const passed = new Set(moments.flatMap((m) => (m.kind === 'pass' && m.entryId && kept(m) && m.group ? [m.group] : [])))
+  return moments.filter((m) => {
+    if (m.group && passed.has(m.group)) return false
+    if (!m.entryId) return true
+    if (kept(m)) return false
+    const own = linesOf(wordsOf(m.entryId))
+    return !linesOf(m.text).every((line) => own.includes(line))
+  })
+}
+
+/**
+ * What he told Q at the chart that belongs on a trade's page, beside his notes: what is linked to the
+ * trade, and from the same stretch as his notes what is linked to none, unless he said that it is not of
+ * a trade (`manual`).
+ */
+export function toldAround(moments: readonly Moment[], { id, data }: Pick<Entry, 'id' | 'data'>, profile: JournalConfig['profile']): Moment[] {
+  const span = tradeSpan(data, profile.timeZone)
+  const window = span && aroundWindow(span, notesAroundOf(profile))
+  return toldApart(moments, (entryId) => (entryId === id ? data.rawText : '')).filter((m) => (m.entryId ? m.entryId === id : !m.manual && window !== null && m.at >= window.from && m.at <= window.to))
+}
+
 /** The places in the order a trade's own picture is looked for in: while it was open, then from before it, then after. */
 const NEAREST: Readonly<Record<Place, number>> = { 'in the trade': 0, 'at entry': 0, 'at the setup': 0, 'before entry': 1, 'before the setup': 1, 'after entry': 2, 'after exit': 2, 'after the setup': 2 }
 const whileOpen = (at: number, span: TradeSpan): boolean => NEAREST[placeOf(at, span)] === 0
@@ -137,10 +170,16 @@ export function aroundTime(at: number, span: TradeSpan): string {
   return ctParts(at).day === ctParts(span.tIn).day ? ctTime(at) : ctStamp(at)
 }
 
-/** "written later, 2:14 PM CT" (with the date when on another day than he wrote the words). */
-export function laterText(item: Pick<AroundItem, 'entry' | 'later'>): string {
-  if (item.later === null) return ''
-  return `written later, ${ctParts(item.later).day === ctParts(item.entry.at).day ? ctTime(item.later) : ctStamp(item.later)}`
+/** "written later, 2:14 PM CT" (with the date when on another day than `at`). */
+export const writtenLater = (at: number, later: number): string => `written later, ${ctParts(later).day === ctParts(at).day ? ctTime(later) : ctStamp(later)}`
+
+/** The same for an entry whose words were changed well after he wrote them, else ''. */
+export const laterText = ({ entry, later }: Pick<AroundItem, 'entry' | 'later'>): string => (later === null ? '' : writtenLater(entry.at, later))
+
+/** The same for what he told Q: a bookmark made while he watched the replay stands at the moment it is of. '' when he said it then. */
+export function toldLater(moment: Moment): string {
+  const receipt = receiptOf(moment)
+  return receipt === 'live' ? '' : receipt === 'unknown' ? 'written time unknown' : writtenLater(moment.at, writtenTime(moment)!)
 }
 
 /**

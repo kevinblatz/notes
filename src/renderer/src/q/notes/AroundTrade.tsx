@@ -9,18 +9,26 @@
  * Nothing is kept here: the words are read from the notes each time it is drawn. A long stretch
  * shows its first entries (around.ts `firstShown`), and the rest on Show all.
  *
+ * What he told Q at the chart ("Looking at an MES long", "I'm in", "I'm out", a bookmark in the
+ * replay) stands among them by its time (around.ts `toldAround`, SaidToQ.tsx): what is linked to
+ * this trade, whenever it was, and what is linked to none from the same stretch.
+ *
  * The trade is the calendar's entry; these are its context. Nothing here makes or counts a trade.
  */
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ArrowUpRight } from 'lucide-react'
 import type { Entry } from '@shared/trades/types'
 import { notesAroundOf } from '@shared/trades/notesAround'
+import { ctStamp } from '@shared/timeWindow'
 import { attachmentUrl } from '@shared/types'
 import { openImagePreview } from '../../state/actions'
 import { useConfig } from '../../trades/select'
-import { aroundTime, firstShown, laterText, rowKey, tradeSpan, type AroundItem, type TradeSpan } from './around'
+import type { Moment } from '../research/decisions'
+import { loadMoments, useMoments } from '../research/moments'
+import { aroundTime, firstShown, laterText, placeOf, rowKey, toldAround, toldLater, tradeSpan, type AroundItem, type TradeSpan } from './around'
 import { noteName, notesAroundTrade, useShared } from './collect'
 import { openNoteAt } from './open'
+import { SaidToQ } from './SaidToQ'
 import './around.css'
 
 /** "From 30 min before entry to 30 min after exit"; for a setup he did not take, "From 30 min before the setup to 30 min after it". */
@@ -63,26 +71,44 @@ function Row({ item, span }: { item: AroundItem; span: TradeSpan }) {
   )
 }
 
+/** One thing he told Q. `span` is null on a trade without an entry time: only what is linked to it is there then. */
+function Told({ moment, span }: { moment: Moment; span: TradeSpan | null }) {
+  const later = toldLater(moment)
+  const place = span ? placeOf(moment.at, span) : null
+  return (
+    <li className="notes-around-row" data-testid="notes-around-row" data-place={place ?? undefined}>
+      <div className="notes-around-when">
+        <time dateTime={new Date(moment.at).toISOString()}>{span ? aroundTime(moment.at, span) : ctStamp(moment.at)}</time>
+        {place ? <span className="notes-around-place">{place}</span> : null}
+        {later ? <span className="notes-around-later">{later}</span> : null}
+      </div>
+      <SaidToQ moment={moment} trade />
+    </li>
+  )
+}
+
 export function NotesAroundTrade({ entry }: { entry: Entry }) {
   useShared()
   const config = useConfig()
+  const moments = useMoments()
+  useEffect(() => void loadMoments().catch(() => undefined), [])
+  const told = useMemo(() => toldAround(moments, entry, config.profile), [moments, entry, config.profile])
   const [all, showAll] = useState(false)
   const span = tradeSpan(entry.data, config.profile.timeZone)
-  const items = span ? notesAroundTrade(entry.data, config) : []
-  if (!span || items.length === 0) return null
+  const written = span ? notesAroundTrade(entry.data, config) : []
+  const items = [...written.map((item) => ({ at: item.entry.at, item })), ...told.map((moment) => ({ at: moment.at, moment }))].sort((a, b) => a.at - b.at)
+  if (items.length === 0) return null
   const { beforeMin, afterMin } = notesAroundOf(config.profile)
   const title = `notes-around-${entry.id}`
   const { shown, more } = firstShown(items, all)
   return (
     <section className="notes-around" data-testid="notes-around" aria-labelledby={title}>
       <h2 className="notes-around-title" id={title}>
-        {span.missed ? 'Your notes around this setup' : 'Your notes around this trade'}
+        {entry.data.missed ? 'Your notes around this setup' : 'Your notes around this trade'}
       </h2>
-      <p className="notes-around-span">{stretch(beforeMin, afterMin, span)} · Chicago time</p>
+      {span ? <p className="notes-around-span">{stretch(beforeMin, afterMin, span)} · Chicago time</p> : null}
       <ol className="notes-around-list">
-        {shown.map((item) => (
-          <Row key={rowKey(item)} item={item} span={span} />
-        ))}
+        {shown.map((one) => ('item' in one ? <Row key={rowKey(one.item)} item={one.item} span={span!} /> : <Told key={one.moment.id} moment={one.moment} span={span} />))}
       </ol>
       {more > 0 ? (
         <p className="notes-around-more" data-testid="notes-around-more">

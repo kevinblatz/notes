@@ -52,6 +52,9 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.notes-around-row .said {
+  grid-column: 1 / -1;
+}
 .notes-around-picture {
   grid-column: 1 / 2;
   margin: 0;

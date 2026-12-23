@@ -1090,6 +1090,12 @@
 .dn-words.is-name {
   color: var(--ink-faint);
 }
+.dn-later {
+  color: var(--ink-faint);
+  font-size: 12px;
+  font-style: italic;
+  line-height: 21.7px;
+}
 .dn-what .dn-shot,
 .dn-what .dn-shot img {
   display: block;

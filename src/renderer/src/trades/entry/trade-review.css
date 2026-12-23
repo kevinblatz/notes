@@ -15,27 +15,6 @@
   /* Their words start where his do. */
   margin-left: -8px;
 }
-.trade-marks, .trade-mark time {
-  color: var(--ink-soft);
-}
-.trade-marks summary {
-  cursor: var(--cursor-pointer);
-  padding-block: 4px;
-}
-.trade-mark {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  margin: 6px 0;
-  color: var(--ink);
-}
-.trade-mark time {
-  font-variant-numeric: tabular-nums;
-}
-.trade-mark span {
-  overflow-wrap: anywhere;
-  flex: 1 1 180px;
-}
 .trade-review-media {
   border: 1px solid var(--line);
   border-radius: 12px;

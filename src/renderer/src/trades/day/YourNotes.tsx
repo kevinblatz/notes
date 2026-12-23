@@ -16,15 +16,16 @@ import type { NoteEntry } from '@shared/noteEntries'
 import { LOG_LINE } from '@shared/sessionLog'
 import { journalClock } from '@shared/trades/time'
 import type { DayKey, Entry } from '@shared/trades/types'
-import { rowKey } from '../../q/notes/around'
+import { rowKey, toldApart, toldAround } from '../../q/notes/around'
 import { noteName, notesAroundTrade, useShared } from '../../q/notes/collect'
-import { dayItems, partsOf, type DayItem, type DayParts } from '../../q/notes/dayNotes'
+import { dayItems, laterOf, partsOf, type DayItem, type DayParts } from '../../q/notes/dayNotes'
 import { openNoteAt } from '../../q/notes/open'
 import { SaidToQ } from '../../q/notes/SaidToQ'
 import { loadMoments, useMoments, useMomentsLoaded } from '../../q/research/moments'
 import { openImagePreview } from '../../state/actions'
 import { clock, count } from '../format'
 import { useConfig } from '../select'
+import { entryById } from '../store'
 import { ShotImage } from '../ui/ShotImage'
 
 /** The New York open, on Chicago's clock: what he wrote before it is his plan for the day. */
@@ -41,10 +42,9 @@ export function useDayNotes(day: DayKey, trades: readonly Entry[], planned: bool
   useEffect(() => void loadMoments().catch(() => undefined), [])
   const parts = useMemo(() => {
     const filed = trades.filter((entry) => entry.data.imported)
-    const ids = new Set(filed.map((entry) => entry.id))
-    const held = new Set(filed.flatMap((entry) => notesAroundTrade(entry.data, config).map(rowKey)))
-    for (const moment of moments) if (moment.entryId && ids.has(moment.entryId)) held.add(`q:${moment.id}`)
-    return partsOf(dayItems(day, moments), { open: planned ? null : ctMoment(day, OPEN_MIN), held })
+    const held = new Set(filed.flatMap((entry) => [...notesAroundTrade(entry.data, config).map(rowKey), ...toldAround(moments, entry, config.profile).map((moment) => `q:${moment.id}`)]))
+    const told = toldApart(moments, (id) => entryById(id)?.data.rawText ?? '')
+    return partsOf(dayItems(day, told), { open: planned ? null : ctMoment(day, OPEN_MIN), held })
     // `version` stands for the notes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version, day, trades, planned, moments, config])
@@ -87,6 +87,7 @@ export function NoteRows({ items, all: showing = false }: { items: readonly DayI
         {shown.map((item) => {
           const time = item.at === null ? '' : clock(journalClock(item.at, zone).minutes)
           const again = time === said
+          const later = laterOf(item)
           if (time) said = time
           return (
             <li key={item.key} className="dn-row" data-testid="day-note">
@@ -95,7 +96,10 @@ export function NoteRows({ items, all: showing = false }: { items: readonly DayI
                   {time}
                 </time>
               ) : null}
-              <div className="dn-what">{item.moment ? <SaidToQ moment={item.moment} /> : <Written noteId={item.noteId} entries={item.entries} />}</div>
+              <div className="dn-what">
+                {item.moment ? <SaidToQ moment={item.moment} /> : <Written noteId={item.noteId} entries={item.entries} />}
+                {later ? <span className="dn-later">{later}</span> : null}
+              </div>
             </li>
           )
         })}
