@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowUpRight, ChevronDown, Clock3, Import, Search, Sparkles 
 import { clockText } from '@shared/trades/time'
 import { ensureJournalLoaded, openEntry, openImport } from '../../trades/actions'
 import { BookTag } from '../../trades/BookSwitch'
+import { zoneName } from '../../trades/format'
 import { verdict } from '../findings/level'
 import { useFindings } from '../findings/now'
 import { useAsked, useJournal } from './evidence'
@@ -187,7 +188,7 @@ function Readout({
     rules: 'Did I follow my plan?'
   }
   const notes: Record<View, string> = {
-    hours: `${clock} By entry time, in ${zone}.`.trim(),
+    hours: `${clock} By entry time in ${zoneName(zone)}.`.trim(),
     setups: 'Open a tag to see the trades. One trade can have several tags.',
     mistakes: 'One trade can have several tags. A tag alone can’t tell us why a trade lost.',
     rules: 'I count only the rules you marked. One miss puts the trade under “Rule broken”.'

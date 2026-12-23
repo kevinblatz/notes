@@ -70,6 +70,7 @@ test('what beats luck is found while he is in Trades, comes first in his pattern
   await patterns.getByRole('button', { name: /^Show \d+ more$/ }).click()
   expect((await patterns.innerText()).match(/\b(?:best|worst|so far|works? better)\b/gi)).toEqual(['work better'])
   await expect(page.getByText('How did each hour go?')).toBeVisible()
+  await expect(page.getByText('By entry time in Chicago.', { exact: true })).toBeVisible()
 
   // The best-hour reminder is gone from Q's settings, and its Memory file takes what was found along.
   await page.locator('.q-logo').click()
