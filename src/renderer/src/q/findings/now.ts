@@ -4,6 +4,7 @@
  *
  *   findingsNow(book?)       for an answer: both calendars, each trade once; `book`: one by itself
  *   useFindings(book?)       the same for a view
+ *   tableNow(book?)          the trades they are read from, and his limits
  *   findingsAt(day)          as they stood at the end of that day, for the page of an earlier week
  *   patternToTell(day)       the one pattern the line under that day's week may tell, and
  *   patternTold(finding, day)  that it did (ledger.ts)
@@ -130,6 +131,9 @@ function wordsBefore(journal: Journal): Words {
     return names
   }
 }
+
+/** The trades those patterns are read from, and his limits: for an answer that counts them itself (ask/now.ts). */
+export const tableNow = (book: Book | null = null): Pick<Job, 'table' | 'limits'> => jobOf(book)
 
 export function findingsNow(book: Book | null = null): Findings {
   const job = jobOf(book)

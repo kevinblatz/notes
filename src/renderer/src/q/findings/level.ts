@@ -19,6 +19,7 @@
  *   findingsOf(table, limits, options)  the patterns, and two ways to ask about others (Findings)
  *   reading(…)                          the same, in pieces, for the window's idle moments
  *   verdict, leader, soFar, faded       what may be said of one; '' when nothing may
+ *   tooClose                            what may be said of a kind (`rank`) that was looked at and has no best
  *   caution, onlySoFar, callsAt         the one caution it carries, or few trades do, and what a best needs
  *   one, bestWas, worstWas              one trade or one day out of some: a fact, not a pattern
  */
@@ -486,8 +487,10 @@ export function verdict(f: Finding): string {
     return f.level === 'holds' ? `${capital(name)} ${many(name) ? 'work' : 'works'} better.` : `${capital(name)}, so far.`
   }
   if (f.why === 'split') return `Fewer wins ${where(f[f.side!].name)}, but more money.`
-  return f.why === 'close' ? 'Too close to call.' : ''
+  return f.why === 'close' ? tooClose : ''
 }
+/** For "my best" when it was looked at and nothing stood out (`rank`, why: close). */
+export const tooClose = 'Too close to call.'
 
 /** The first sentence for "my best" or "my worst", from `rank`: side `a` is the one meant. */
 export function leader(f: Finding): string {
