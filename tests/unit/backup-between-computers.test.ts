@@ -86,3 +86,21 @@ it.each([
   // Once more adds nothing: the two know each other's notes again.
   expect(await on(to, () => bring(here, file, 'merge'))).toMatchObject({ added: 0, copied: 0, attachmentsImported: 0 })
 })
+
+it('added on a computer that has no journal yet, his trades keep the clock and the setup they were written with', async () => {
+  const from = filled()
+  const config = { ...defaultJournalConfig('America/Chicago'), windows: defaultJournalConfig('America/Chicago').windows.slice(0, 3) }
+  from.saveJournalConfig(config)
+  const file = join(tempDir(), 'pc.tnbackup')
+  await exportBackup(from, file, 'test')
+  const to = open()
+  await bring(to, file, 'merge')
+  // Opened there for the first time, on a computer that stands on another clock.
+  const there = to.openJournal('America/New_York').config
+  expect([there.profile.timeZone, there.windows]).toEqual(['America/Chicago', from.getJournalConfig().windows])
+  // Where a journal was started, its own setup stays.
+  const own = open()
+  own.openJournal('America/Denver')
+  await bring(own, file, 'merge')
+  expect(own.getJournalConfig().profile.timeZone).toBe('America/Denver')
+})

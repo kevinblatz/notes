@@ -601,7 +601,8 @@ function uniteById<T extends { id: string }>(current: T[], incoming: T[]): T[] {
 /**
  * The config after a merge: every list gains the backup's items it did not have, so the entries
  * that come in still find their accounts, rules and list items. Who the trader is and how the
- * tab is arranged (`profile`, `ui`) stay as they are here.
+ * tab is arranged (`profile`, `ui`) stay as they are here. A computer with no journal yet has
+ * neither: there the backup's config comes in whole, or its times would be read on another clock.
  */
 export function mergeJournalConfig(current: JournalConfig, incoming: JournalConfig): JournalConfig {
   return {
@@ -897,6 +898,8 @@ export async function importBackup(library: Library, reader: BackupReader, mode:
 
     // 4. One transaction for every database change.
     const oldAttachments = mode === 'replace' ? db.listAttachments() : []
+    // Nothing of a journal here yet, not even its clock: the backup's setup is the only one there is.
+    const newJournal = db.journalIsNew()
     db.transaction(() => {
       if (mode === 'replace') db.clearCollection()
       for (const row of newRows) if (!db.getAttachment(row.id)) db.insertAttachment(row)
@@ -918,7 +921,7 @@ export async function importBackup(library: Library, reader: BackupReader, mode:
       // What the market did is the same in both: the days here stay, also at a Replace, and the backup's come beside them.
       db.candles.bringIn(reader.candles, reader.manifest.createdAt)
       if (reader.journal.config) {
-        db.replaceJournalConfig(mode === 'replace' ? reader.journal.config : mergeJournalConfig(db.getJournalConfig(), configOnAccounts(reader.journal.config, accountMap)))
+        db.replaceJournalConfig(mode === 'replace' || newJournal ? reader.journal.config : mergeJournalConfig(db.getJournalConfig(), configOnAccounts(reader.journal.config, accountMap)))
       }
 
       const addedLive = new Set(incoming.filter((n) => n.deletedAt === null).map((n) => n.id))

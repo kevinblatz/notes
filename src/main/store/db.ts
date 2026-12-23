@@ -1066,6 +1066,11 @@ export class NotesDb {
 
   // ---------------------------------------------------------------- journal config
 
+  /** Whether no journal was started here: no stored config, and no entry, live or trashed. */
+  journalIsNew(): boolean {
+    return this.getSetting<unknown>(JOURNAL_SETTING) === undefined && this.countEntries() === 0
+  }
+
   /** The journal's config. What is missing or unreadable is what a new journal starts with. */
   getJournalConfig(): JournalConfig {
     return sanitizeJournalConfig(this.getSetting<unknown>(JOURNAL_SETTING))
