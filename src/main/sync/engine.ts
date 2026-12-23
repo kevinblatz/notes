@@ -578,7 +578,7 @@ class Engine implements Sync {
     const seen = short([...known.seen, ...item.seen, known.v, item.v], v)
     if (v === known.v && known.bases.some((base) => base.of === item.from && knows(base, item.v)) && seen.length === known.seen.length && seen.every((name) => known.seen.includes(name))) return
     // They have these words already: a new name for them alone is no reason to write.
-    changes.set(item.key, { ...known, v, at: v === item.v ? item.at : known.at, seen, bases: basesWith(known, theirBase(item)), sent: known.sent === known.v ? v : known.sent })
+    changes.set(item.key, { ...known, v, at: v === item.v ? item.at : known.at, seen, bases: settledBases(basesWith(known, theirBase(item))), sent: known.sent === known.v ? v : known.sent })
   }
 
   private tombstone(item: StateItem, known: Kept | undefined): Change {
@@ -896,6 +896,7 @@ class Engine implements Sync {
     }
     let value = theirs
     let mine: { v: string; at: number } | null = null
+    let was: WithValue[] = []
     const ours = known && !known.gone ? this.versions.value(key) : null
     // Of a day of the market the fuller one stays, whichever is the later: an older copy of the notes can have fewer minutes.
     if ((is === 'clash' || kind === 'candles') && ours !== null) {
@@ -906,13 +907,15 @@ class Engine implements Sync {
           return true
         }
       } else {
-        const merged = this.items.merge(key, { base: this.baseOf(key, known!, item), here: JSON.parse(ours), hereAt: known!.at, theirs, theirsAt: item.at })!
+        const { value: base, before } = this.baseOf(key, known!, item)
+        was = before
+        const merged = this.items.merge(key, { base, here: JSON.parse(ours), hereAt: known!.at, theirs, theirsAt: item.at })!
         const h = hashOf(canon(merged.value))
         const at = Math.max(known!.at, item.at)
         if (merged.spare !== undefined) this.keepSpare(key, merged.spare, at, news)
         if (h === known!.h && !(kind === 'pins' && this.alive.size > 0)) {
           const v = is === 'clash' ? known!.v : this.versions.nextName()
-          changes.set(key, { ...known!, v, seen: short(seen, v), bases: basesWith(known, theirBase(item)) })
+          changes.set(key, { ...known!, v, seen: short(seen, v), bases: basesWith(known, theirBase(item), ...was) })
           return true
         }
         // Also when it comes out as they have it: under their name nobody would know that ours is in it.
@@ -939,9 +942,9 @@ class Engine implements Sync {
     if (mine || ((kind === 'board' || kind === 'pins') && h !== item.h)) {
       // Made out of both. (Of the board: with the notes that are only here.)
       const v = mine?.v ?? this.versions.nextName()
-      changes.set(key, { v, h, at, seen: short([...seen, item.v], v), gone: false, binned: false, bases: known && this.versions.mayBeThere(known) ? basesWith(known, theirBase(item), ownBase(known)) : bases, local: null, stamp: now.stamp, sent, value: now.text })
+      changes.set(key, { v, h, at, seen: short([...seen, item.v], v), gone: false, binned: false, bases: known && this.versions.mayBeThere(known) ? basesWith(known, theirBase(item), ownBase(known), ...was) : basesWith(known, theirBase(item), ...was), local: null, stamp: now.stamp, sent, value: now.text })
     } else {
-      changes.set(key, { v: item.v, h: item.h, at, seen: short(seen, item.v), gone: false, binned: false, bases, local: h === item.h ? null : h, stamp: now.stamp, sent, value: item.value! })
+      changes.set(key, { v: item.v, h: item.h, at, seen: short(seen, item.v), gone: false, binned: false, bases: settledBases(bases), local: h === item.h ? null : h, stamp: now.stamp, sent, value: item.value! })
     }
     return true
   }
@@ -973,7 +976,7 @@ class Engine implements Sync {
    * computers put the same two together, and went on), it is the two of them in one: what either
    * had, and is not in one side any more, was taken away there. Both computers find the same.
    */
-  private baseOf(key: ItemKey, known: Kept, item: StateItem): unknown {
+  private baseOf(key: ItemKey, known: Kept, item: StateItem): { value: unknown; before: WithValue[] } {
     const found = new Map<string, { base: Based; value: unknown }>()
     const add = (bases: readonly Based[], values: () => unknown[], own: { h: string; value: () => string | null }): void => {
       let list: unknown[] | null = null
@@ -988,8 +991,13 @@ class Engine implements Sync {
     add(item.bases, () => (item.baseValues ? (JSON.parse(item.baseValues) as unknown[]) : []), { h: item.h, value: () => item.value })
     const all = [...found.values()]
     const last = all.filter(({ base }) => !all.some((other) => other.base.v !== base.v && knows(other.base, base.v) && !(knows(base, other.base.v) && base.v > other.base.v))).sort((a, b) => (isLater(a.base, b.base) ? 1 : -1))
-    if (last.length === 0) return null
-    return last.reduce((one, { base, value }) => ({ base, value: this.items.merge(key, { base: null, here: one.value, hereAt: one.base.at, theirs: value, theirsAt: base.at })?.value ?? value })).value
+    if (last.length === 0) return { value: null, before: [] }
+    const kept = ({ base, value }: { base: Based; value: unknown }): WithValue[] => [{ ...base, of: BEFORE, value: canon(value) }]
+    if (last.length === 1) return { value: last[0]!.value, before: kept(last[0]!) }
+    // What those came from themselves, where it is known: what one of them had taken away is not in the two of them in one.
+    const first = all.filter(({ base }) => !last.some((one) => one.base.v === base.v) && last.every((one) => knows(one.base, base.v))).sort((a, b) => (isLater(a.base, b.base) ? -1 : 1))[0]
+    const { value } = last.reduce((one, { base, value }) => ({ base, value: this.items.merge(key, { base: first?.value ?? null, here: one.value, hereAt: one.base.at, theirs: value, theirsAt: base.at })?.value ?? value }))
+    return { value, before: first ? kept(first) : [] }
   }
 
   /** What one of them wrote and the one value has no place for: in Trash, under the same id on both. */
@@ -1071,7 +1079,7 @@ class Engine implements Sync {
         changes.set(item.key, { ...known!, v, seen: short([...known!.seen, known!.v, ...item.seen, item.v], v), bases: [] })
         done.push(item)
       } else {
-        const merged = this.items.merge(item.key, { base: this.baseOf(item.key, known!, item), here: JSON.parse(ours), hereAt: known!.at, theirs, theirsAt: item.at })
+        const merged = this.items.merge(item.key, { base: this.baseOf(item.key, known!, item).value, here: JSON.parse(ours), hereAt: known!.at, theirs, theirsAt: item.at })
         if (merged) {
           replace[id] = merged.value as string
           written.push(item)
@@ -1110,7 +1118,7 @@ class Engine implements Sync {
         return
       }
       const h = hashOf(now.text)
-      changes.set(item.key, { v: item.v, h: item.h, at: item.at, seen: short(seen, item.v), gone: false, binned: false, bases, local: h === item.h ? null : h, stamp: now.stamp, sent, value: item.value! })
+      changes.set(item.key, { v: item.v, h: item.h, at: item.at, seen: short(seen, item.v), gone: false, binned: false, bases: settledBases(bases), local: h === item.h ? null : h, stamp: now.stamp, sent, value: item.value! })
       return
     }
     const v = this.versions.nextName()
@@ -1257,6 +1265,9 @@ const ownBase = ({ v, h, at, seen }: Kept): WithValue => ({ v, h, at, seen, of: 
 function basesWith(known: Kept | undefined, ...more: WithValue[]): WithValue[] {
   return [...more, ...(known?.bases ?? []).filter((base) => !more.some((one) => one.of === base.of))].slice(0, MOST_BASES)
 }
+/** What both had when two versions of it were put together: kept until both say the same again. */
+const BEFORE = 'before'
+const settledBases = (bases: WithValue[]): WithValue[] => bases.filter((base) => base.of !== BEFORE)
 
 /** Whether two arrangements say the same of the notes that are in both. */
 function sameOrder(a: BoardValue, b: BoardValue): boolean {
