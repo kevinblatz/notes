@@ -17,6 +17,7 @@ import { getState, setState } from './store'
 
 /** He has stopped typing when no key was pressed for this long. */
 const QUIET_MS = 3000
+const LET_GO_MS = 20_000
 
 let lastKey = -Infinity
 let composing = false
@@ -52,7 +53,9 @@ function inHand(): ItemKey[] {
     for (const id of journal.notStored()) leave.push(`entry/${id}`)
     const active = document.activeElement
     const writing = tab === 'trades' && active instanceof HTMLElement && (active.isContentEditable || active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement)
-    if (writing) for (const id of journal.onPage()) leave.push(`entry/${id}`)
+    // The day's own fields take in what comes with the caret in them (useSavedField.ts), once he has let go of them a while.
+    const letGo = journal.isDayPage() && performance.now() - lastKey > LET_GO_MS
+    if (writing && !letGo) for (const id of journal.onPage()) leave.push(`entry/${id}`)
     if (journal.setupOpen()) leave.push('config/all')
   }
   return leave

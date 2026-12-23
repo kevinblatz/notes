@@ -188,6 +188,7 @@ const inHand = (id: string): boolean => {
 export const notStored = (): string[] => [...lanes.keys()].filter(inHand)
 export const isImporting = (): boolean => getTrades().importing !== null
 export const setupOpen = (): boolean => getTrades().setup !== null
+export const isDayPage = (): boolean => topPage(getTrades())?.kind === 'day'
 /** The trades or the day of the page that shows. */
 export function onPage(): string[] {
   const state = getTrades()

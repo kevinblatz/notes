@@ -136,6 +136,10 @@ export function Words({ entryId, walk }: { entryId: string; walk?: WalkWords }) 
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [entryId]
   )
+  // Changed behind the box (his other computer) with nothing typed in it: it shows the words as they are now.
+  useEffect(() => {
+    if (typed.current === null) setText(rawText)
+  }, [rawText])
   const soon = useSoon(keep)
   const finish = (): void => {
     if (!walk) setEditing(false)
