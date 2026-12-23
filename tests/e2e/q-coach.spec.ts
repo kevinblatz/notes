@@ -117,8 +117,8 @@ test('the app as it is built has no way to a cloud model, whatever is set on the
   const { app, page, quit } = await launch({ dataDir, args: ['--q'], size: { width: 760, height: 900 }, env: { TRADING_NOTES_Q_OPENAI: '1' } })
   const root = page.getByTestId('q-root')
   await root.getByTitle('AI and privacy').click()
-  await expect(root.getByRole('group', { name: 'AI connection' }).getByRole('button')).toHaveText(['Built-in', 'Ollama'])
-  await expect(root.locator('input[type=password]')).toHaveCount(0)
+  await expect(root.locator('.q-provider').getByRole('switch', { name: 'Local AI' })).toBeVisible()
+  await expect(root.locator('.q-cloud, input[type=password]')).toHaveCount(0)
   const refused = await page.evaluate(async () => {
     const { qAi, tn } = window as unknown as {
       qAi: Record<'configure' | 'ask', (input: unknown) => Promise<unknown>>
