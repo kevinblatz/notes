@@ -313,7 +313,7 @@ function sourceName(files: readonly ParsedFile[]): string {
 
 /**
  * The warning that matters most, in his words: the files start inside a trade. With the page
- * that holds the oldest orders full (Tradesyncer exports 100 at a time), the day had more.
+ * that holds the oldest orders at exactly 100, that is where the export stopped.
  * `on`: the accounts it is about, when it is not all of them.
  */
 function cutOffWarning(files: readonly ParsedFile[], completeFrom: number, zone: string, on: readonly string[]): string {
@@ -327,7 +327,7 @@ function cutOffWarning(files: readonly ParsedFile[], completeFrom: number, zone:
     }
   }
   const starts = `This file starts at ${clock(journalClock(completeFrom, zone).minutes)}${on.length > 0 ? ` on ${listed(on)}` : ''}.`
-  if (oldest?.rows === TRADESYNCER_PAGE) return `${starts} Tradesyncer exports ${TRADESYNCER_PAGE} orders at a time and the day had more: export the next page too and drop it here.`
+  if (oldest?.rows === TRADESYNCER_PAGE) return `${starts} It has exactly ${TRADESYNCER_PAGE} orders, where a Tradesyncer export can stop: export the earlier orders too and drop them here.`
   return `${starts} The orders before that are missing, so the trade it starts inside is left out. Export the earlier orders too and drop them here.`
 }
 

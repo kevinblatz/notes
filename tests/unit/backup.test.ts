@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { createWriteStream, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, createWriteStream, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import yazl from 'yazl'
@@ -251,10 +251,18 @@ describe('what he writes while a Replace is at work', () => {
     const file = join(tempDir(), 'my.tnbackup')
     await exportBackup(source, file, APP.appVersion)
     source.close()
+    // His own notes, written once and copied for every round: each is a write of its own to the disk, and eight times thirty of them
+    // took a slow disk longer than a test may take.
+    const before = tempDir()
+    const his = new Library(before)
+    for (let n = 0; n < 30; n++) his.createNote({ id: `mine-${String(n).padStart(8, '0')}`, title: null, content: text(`mine ${n}`), tags: [], placement: atEnd })
+    his.close()
     // Written after so many turns of the event loop: from the first moment of the restore to its last.
     for (const wait of [0, 1, 2, 4, 8, 16, 32, 64]) {
-      const target = new Library(tempDir())
-      for (let n = 0; n < 30; n++) target.createNote({ id: `mine-${String(n).padStart(8, '0')}`, title: null, content: text(`mine ${n}`), tags: [], placement: atEnd })
+      const dir = tempDir()
+      cpSync(before, dir, { recursive: true })
+      const target = new Library(dir)
+      expect(target.listLive()).toHaveLength(30)
       const reader = await BackupReader.open(file)
       let done = false
       const restore = importBackup(target, reader, 'replace', APP).finally(() => (done = true))

@@ -791,10 +791,13 @@ export function planImport(given: readonly ParsedFile[], journal: { entries: rea
     })
     .filter((total) => total.trades > 0)
 
-  if (waiting.length > 0) {
-    const on = names.filter((name) => waiting.some((cluster) => cluster.some((trade) => platformName(trade.account) === platformName(name))))
+  // One whose end is in the files but could not be read is not open: the file's own warning names it.
+  const lost = (trade: FileTrade): boolean => files.some((file) => (file.holes ?? []).some((hole) => hole.contract === trade.contract && platformName(hole.account) === platformName(trade.account)))
+  const unended = waiting.map((cluster) => cluster.filter((trade) => !lost(trade))).filter((cluster) => cluster.length > 0)
+  if (unended.length > 0) {
+    const on = names.filter((name) => unended.some((cluster) => cluster.some((trade) => platformName(trade.account) === platformName(name))))
     const where = on.length < names.filter((name) => !without.has(platformName(name))).length ? ` on ${listed(on.map(accountName))}` : ''
-    warnings.unshift(waiting.length === 1 ? `1 trade is still open${where}: import again after it closes.` : `${waiting.length} trades are still open${where}: import again after they close.`)
+    warnings.unshift(unended.length === 1 ? `1 trade is still open${where}: import again after it closes.` : `${unended.length} trades are still open${where}: import again after they close.`)
   }
   // An entry the files contradict and have no trade for: his to look at, nothing is done to it.
   const placed = new Set(resolved.map((item) => item.entry))

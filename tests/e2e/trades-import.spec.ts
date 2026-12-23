@@ -398,7 +398,7 @@ test('a page of 100 rows that starts inside a trade: the warning in his words, i
 
   await dropFixture(page, 'page-1-of-2.csv')
   const warnings = sheet(page).getByTestId('import-warning')
-  await expect(warnings.first()).toHaveText('This file starts at 8:35. Tradesyncer exports 100 orders at a time and the day had more: export the next page too and drop it here.')
+  await expect(warnings.first()).toHaveText('This file starts at 8:35. It has exactly 100 orders, where a Tradesyncer export can stop: export the earlier orders too and drop them here.')
   await expect(sheet(page).getByTestId('import-warnings')).not.toContainText('middle of a trade')
   // The trades it does hold are whole and can be imported: the eight from 8:35 on.
   await expect(lines(page)).toHaveCount(8)

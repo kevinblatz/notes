@@ -234,8 +234,10 @@ describe('what cannot be read is refused or named, never guessed', () => {
     expect(file.orders.map((order) => order.id)).toEqual(['1', '2', '3'])
     expect(file.warnings).toEqual([
       '4 rows could not be read and were left out: row 5 (a price that cannot be read exactly), row 6 (filled, with no fill price or time), row 7 (side “both”), row 8 (quantity “two”).',
-      '1 order is in the file twice and was counted once.'
+      '1 order is in the file twice and was counted once.',
+      `${A1}: 3 filled orders (row 6, row 7 and row 8) could not be read, so its MES trades that were open at 9:11 or came later are left out: without them their money would be wrong.`
     ])
+    // The trade that was over before them is untouched.
     expect(buildTrades([file]).map((trade) => trade.grossCents)).toEqual([10000])
   })
 
@@ -355,7 +357,7 @@ describe('a file that starts in the middle of a trade', () => {
     expect(file.fills.some((fill) => file.cut!.orders.includes(fill.orderId!))).toBe(false)
     expect(file.fills.every((fill) => fill.t >= file.completeFrom!)).toBe(true)
     expect(file.warnings).toEqual([
-      'This file starts in the middle of a trade. It is complete from 8:35 on: the orders before that are missing, and 4 orders that ended an earlier trade were left out. It has exactly 100 orders, the most Tradesyncer exports at a time, so the day had more: export the next page too and drop it here with this one.'
+      'This file starts in the middle of a trade. It is complete from 8:35 on: the orders before that are missing, and 4 orders that ended an earlier trade were left out. It has exactly 100 orders, where a Tradesyncer export can stop: export the earlier orders too and drop them here with this one.'
     ])
     expect(file.cut!.warning).toBe(file.warnings[0])
   })
@@ -402,7 +404,7 @@ describe('a file that starts in the middle of a trade', () => {
     const full = parse([lines[0]!, ...extra, ...lines.slice(1)].join('\r\n')) as ParsedFile
     expect(full.rows).toBe(100)
     expect(full.completeFrom).toBeNull()
-    expect(full.warnings).toEqual(['This file has exactly 100 orders, the most Tradesyncer exports at a time: if the day had more, export the next page too and drop it here with this one.'])
+    expect(full.warnings).toEqual(['This file has exactly 100 orders, where a Tradesyncer export can stop: if the day had more, export the earlier orders too and drop them here with this one.'])
     expect(buildTrades([full])).toHaveLength(32)
   })
 
@@ -424,7 +426,7 @@ describe('a file that starts in the middle of a trade', () => {
     const page = parse([header, ...[...rows, ...idle].map((cells) => cells.join(','))].join('\n')) as ParsedFile
     expect(page.rows).toBe(100)
     expect(page.unclear).toEqual([A1])
-    expect(page.warnings).toEqual([`${A1}: the file does not show whether it was in a trade when the file starts, so its trades are left out. Export the next page too and drop it here with this one.`])
+    expect(page.warnings).toEqual([`${A1}: the file does not show whether it was in a trade when the file starts, so its trades are left out. Export the earlier orders too and drop them here with this one.`])
     expect(buildTrades([page])).toEqual([])
   })
 })
