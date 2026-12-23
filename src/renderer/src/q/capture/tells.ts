@@ -13,7 +13,7 @@ import type { Speller } from '@shared/spelling'
 import { entriesIn, otherBook } from '@shared/trades/book'
 import { dayContextFor, dayTradesFor, readDay, type DayContext, type DayTrade, type WordTrade } from '@shared/trades/dayreader'
 import { tokenize } from '@shared/trades/dayreader/scan'
-import { tradingDayAt } from '@shared/trades/time'
+import { dayOfTold, tradingDayAt } from '@shared/trades/time'
 import type { Book, DayKey, Entry, JournalConfig } from '@shared/trades/types'
 import { readDays } from '../ask/when'
 import { calendarSaid } from '../namedCalendar'
@@ -121,8 +121,11 @@ export function toTrades(text: string, entries: readonly Entry[], config: Journa
   let words = cleanSpeech(text).replace(LEAD, '').trim()
   const past = readDays(words.toLowerCase(), now).filter((days) => days.from === days.to && days.from < today)
   if (past.length > 1) return null
-  const day = past[0]?.from ?? today
   if (past[0]) words = (words.slice(0, past[0].at) + words.slice(past[0].end)).replace(/\s+([.,;!?])/g, '$1').replace(/^[\s,.;:]+/, '').replace(/ {2,}/g, ' ').trim()
+  // No day named: the time he got in, or let one go, says whether it is still the day behind him.
+  const { made, passed } = past[0] ? { made: [], passed: [] } : readDay(words, [], dayContextFor(today, [], config, { speller }))
+  const minutes = [...made.map((trade) => trade.entryMin), ...passed.map((pass) => pass.minute)].filter((minute) => minute !== null)
+  const day = past[0]?.from ?? (minutes.length > 0 ? dayOfTold(now, Math.min(...minutes), config.profile.timeZone) : today)
   const inBook = (book: Book): Telling | null => {
     const own = entriesIn(entries, book)
     return tellsTrade(words, dayTradesFor(own, day, config), dayContextFor(day, own, config, { speller }))

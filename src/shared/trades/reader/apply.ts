@@ -32,7 +32,7 @@
 import { INSTRUMENT_KEYS, type InstrumentKey } from '../../risk'
 import { DEFAULT_TIME_ZONE } from '../defaults'
 import { NO_USUAL_STOP_KEY, autoAnswers, legSize, splitTotal, stopDistanceOf, usualStopOf } from '../math'
-import { isDayKey, parseClock, tradingDayAt } from '../time'
+import { dayOfTold, isDayKey, parseClock, tradingDayAt } from '../time'
 import {
   TIMEFRAMES,
   type AccountKind,
@@ -738,6 +738,9 @@ export function applySuggestions(data: EntryData, suggestions: readonly Suggesti
     if (suggestion.alternatives && suggestion.alternatives.length > 0) continue
     if (applyOne(draft, suggestion, config, newId)) markApplied(draft, suggestion)
   }
+  // A day nobody chose follows the time he got in: logged in the evening, 9:35 is this morning's.
+  const { timeZone } = config.profile
+  if (draft.origins.day?.from === 'default' && !draft.imported && draft.day === tradingDayAt(draft.loggedAt, timeZone)) draft.day = dayOfTold(draft.loggedAt, draft.entryMin, timeZone)
   return settle(draft, config, newId)
 }
 

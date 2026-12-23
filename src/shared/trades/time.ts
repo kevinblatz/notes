@@ -213,6 +213,18 @@ export function momentOf(day: DayKey, minutes: ClockMinutes, zone: string): numb
 }
 
 /**
+ * The day of a trade he tells with no day named: the trading day of `now`. In the evening that is
+ * already tomorrow's, and a time of it that has not come yet is one of the day behind him ("took a
+ * long at 9:35", told at 6 PM on Thursday, is Thursday's; on Sunday evening, Friday's).
+ */
+export function dayOfTold(now: number, minutes: ClockMinutes | null, zone: string): DayKey {
+  const day = tradingDayAt(now, zone)
+  const { date, weekday } = journalClock(now, zone)
+  if (minutes === null || date >= day || !(momentOf(day, minutes, zone) > now)) return day
+  return weekday === 0 ? addDays(date, -2) : date
+}
+
+/**
  * An entry as it reads after the journal's clock changed from one zone to another. Only what a
  * platform's file supplied moves: an entry with an import mark gets its day and its In and Out
  * minutes again from the mark's two moments. A value he typed over the file's stays as typed (it
