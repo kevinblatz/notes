@@ -207,9 +207,15 @@ test('the new version opens at his note, and copied everything first', async () 
   expect(stored(join(backups, copies[0]!, 'library'))).toEqual({ notes: [words], closedProperly: true })
 })
 
-/** Waits for the last page of the setup and presses its button. Nothing else is pressed: a question on the way would be left standing. */
+/**
+ * Waits for the last page of the setup and presses its button, with the message a click on it sends: PowerShell is not
+ * always given a way to press the buttons of such an old kind of window. Nothing else is pressed: a question on the
+ * way would be left standing.
+ */
 const FINISH = `
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type -Namespace Setup -Name Hand -MemberDefinition '[DllImport("user32.dll")] public static extern int GetDlgCtrlID(IntPtr part); [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr part, IntPtr from);'
+$wrong = ''
 $element = [System.Windows.Automation.AutomationElement]
 $every = [System.Windows.Automation.Condition]::TrueCondition
 $until = (Get-Date).AddSeconds(150)
@@ -219,14 +225,17 @@ while ((Get-Date) -lt $until) {
       if ($window.Current.Name -notlike 'Trading Notes Setup*') { continue }
       foreach ($part in $window.FindAll('Descendants', $every)) {
         if (($part.Current.Name -replace '&', '') -eq 'Finish' -and $part.Current.IsEnabled) {
-          $part.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+          $button = [IntPtr]$part.Current.NativeWindowHandle
+          $WM_COMMAND = 0x111
+          if (-not [Setup.Hand]::PostMessage([IntPtr]$window.Current.NativeWindowHandle, $WM_COMMAND, [IntPtr][Setup.Hand]::GetDlgCtrlID($button), $button)) { throw 'the click was refused' }
           exit 0
         }
       }
-    } catch { }
+    } catch { $wrong = "$_" }
   }
   Start-Sleep -Milliseconds 300
 }
+"What went wrong last: $wrong"
 foreach ($window in $element::RootElement.FindAll('Children', $every)) {
   $window.Current.Name
   if ($window.Current.Name -like 'Trading Notes*') { foreach ($part in $window.FindAll('Descendants', $every)) { '    ' + $part.Current.Name } }
@@ -242,7 +251,7 @@ test('the setup started with a double-click asks nothing: one button at the end,
   words += ', and once more'
   const setup = spawn(SETUP, { stdio: 'ignore' })
   const { code, said } = powershell(FINISH, 200)
-  expect(code, `no Finish button. On the screen: ${said}`).toBe(0)
+  expect(code, `Finish could not be pressed. ${said}`).toBe(0)
   await expect.poll(() => setup.exitCode, { message: 'the setup has ended' }).toBe(0)
   await endedByItself(app)
   await expect.poll(() => powershell("(Get-Process 'Trading Notes' -ErrorAction SilentlyContinue).MainWindowTitle").said, { message: 'the notes are open', timeout: 60_000 }).toContain('Trading Notes')
