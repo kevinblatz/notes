@@ -308,11 +308,23 @@ export class Items {
 
 const SHA = /^[a-f0-9]{64}$/
 
-/** A row of what he told Q, without the chart frame, which stays on its computer. */
+/**
+ * What of it is everybody's, written one way: each window writes its own. Of Q's memory not where
+ * the talk is and what it has reminded him of (the chat travels by the day), and of what he told it
+ * not the chart frame, which stays on its computer.
+ */
 function ofAll(id: string, stored: string): string {
-  if (!id.startsWith('tn.q.days.decided.')) return stored
-  const rows = dayRows(stored)
-  return rows.some((row) => 'image' in row || 'imageAt' in row) ? JSON.stringify(rows.map(({ image: _image, imageAt: _imageAt, ...row }: DayRow & { image?: unknown; imageAt?: unknown }) => row)) : stored
+  if (isDays(id)) return canon(dayRows(stored).map(({ image: _image, imageAt: _imageAt, ...row }: DayRow & { image?: unknown; imageAt?: unknown }) => row))
+  try {
+    const said: unknown = JSON.parse(stored)
+    if (id !== 'tn.q.coach.1' || typeof said !== 'object' || said === null) return canon(said)
+    const { thread: _thread, reminders: _reminders, told: _told, lines: _lines, prefs, ...memory } = said as Record<string, unknown>
+    if (typeof prefs !== 'object' || prefs === null) return canon(memory)
+    const { activatedAt: _activatedAt, ...choices } = prefs as Record<string, unknown>
+    return canon({ ...memory, prefs: choices })
+  } catch {
+    return stored
+  }
 }
 
 /** A day of Q's chat, or of what he told it, changed on both: every line of either, but the ones one of them took away. */
@@ -331,7 +343,7 @@ function mergeDays({ base, here, theirs }: Sides<string>): string {
       if (!old || canon(only) !== old) rows.push(only)
     }
   }
-  return JSON.stringify(rows.sort((x, y) => x.at - y.at || (x.id < y.id ? -1 : 1)))
+  return canon(rows.sort((x, y) => x.at - y.at || (x.id < y.id ? -1 : 1)))
 }
 
 // ------------------------------------------------------------------ the same thing made twice

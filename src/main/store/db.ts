@@ -1503,12 +1503,6 @@ export class NotesDb {
     return (this.stmt('SELECT key, value_json FROM settings WHERE substr(key, 1, ?) = ?').all(prefix.length, prefix) as Array<{ key: string; value_json: string }>).map((row) => [row.key, row.value_json])
   }
 
-  /** The notes and the entries, in Trash too, that show a picture. */
-  showing(attachmentId: string): { notes: string[]; entries: string[] } {
-    const ids = (sql: string): string[] => (this.stmt(sql).all(attachmentId) as Array<{ id: string }>).map((row) => row.id)
-    return { notes: ids('SELECT note_id AS id FROM note_attachments WHERE attachment_id = ?'), entries: ids('SELECT trade_id AS id FROM trade_attachments WHERE attachment_id = ?') }
-  }
-
   /**
    * A note as another computer has it: over the one here, or new. Its revision goes up, so a copy
    * open in the window saves on top of it. The board is put right by whoever calls (`saveLayout`),

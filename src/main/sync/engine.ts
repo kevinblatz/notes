@@ -109,6 +109,8 @@ class Engine implements Sync {
   /** What came in and has not been told to the window. */
   private news: SyncApplied = nothingNew()
   private toldAt = 0
+  /** A picture came late: the window asks again for the ones it could not show. */
+  private mended = false
 
   constructor(
     private readonly host: SyncHost,
@@ -740,9 +742,7 @@ class Engine implements Sync {
       if (!row) continue
       db.mendAttachment(row)
       this.versions.keepPicture(id, ref)
-      const { notes, entries } = db.showing(id)
-      this.news.notes.push(...notes)
-      if (entries.length > 0) this.news.journal = true
+      this.mended = true
       this.tell(false)
     }
     return false
@@ -1081,10 +1081,11 @@ class Engine implements Sync {
   /** What came in is shown: at once, or once a second while a lot comes in. */
   private tell(now: boolean): void {
     const { notes, notesGone, board, pins, journal } = this.news
-    if (notes.length + notesGone.length === 0 && !board && !pins && !journal) return
+    if (notes.length + notesGone.length === 0 && !board && !pins && !journal && !this.mended) return
     if (!now && performance.now() - this.toldAt < 1000) return
     this.toldAt = performance.now()
     this.news = nothingNew()
+    this.mended = false
     const gone = new Set(notesGone.filter((id) => this.host.library.db.getNote(id)?.deletedAt !== null))
     this.host.applied({ notes: [...new Set(notes)].filter((id) => !gone.has(id)), notesGone: [...gone], board, pins, journal })
   }
