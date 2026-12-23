@@ -11,7 +11,7 @@ import { averaged, compared, counted, dayByDay, heldFor, ranked, record, sized, 
 import { dayName } from '@shared/timeWindow'
 import { between, clocked, endings, gaveBack, habits, lastDay, listedOf, oneTrade, recapped } from './days'
 import { readsAsked } from '../notes/ask'
-import { levelOf, memoryOf, quoteOf, readsOf, ruleFor, rulesOf, seenOf } from './kept'
+import { levelOf, memoryOf, quoteOf, readsOf, RULE_TOLD, ruleFor, tellsRule, rulesOf, seenOf } from './kept'
 import { daysAround } from './follow'
 import type { Of } from './of'
 import { onePass, passesOf } from './passes'
@@ -95,7 +95,8 @@ export function wayOf(ask: Ask): Way {
     if (ask.unit === 'day' && ask.outcome && ask.last === 1) return LAST_DAY
     // "Were my last 5 all losers": how many of them.
     if (ask.outcome && (ask.among || (want === 'record' && !ask.lists && ask.last === null)) && !measure && !ask.versus && !ask.axis && ask.unit === 'trade') return WAYS.count
-    if (ask.lists && !measure && !ask.versus) return ask.unit === 'day' ? EACH_ONE : LISTED
+    // "What was my last trade" is about that one, however he asks to see it.
+    if (ask.lists && !measure && !ask.versus && !(ask.last !== null && Math.abs(ask.last) === 1 && ask.unit === 'trade')) return ask.unit === 'day' ? EACH_ONE : LISTED
     if (measure === 'rate' && ask.unit === 'trade' && !ask.versus && !ask.axis) return RATE
   }
   if (want === 'habits' && ((ask.mistake && ask.mistake !== 'overtraded') || ask.state)) return TAGGED
@@ -206,6 +207,7 @@ async function onPage(ask: Ask, of: Of): Promise<boolean> {
 
 async function one(question: Ask, from: (ask: Ask) => Of, first?: Answer): Promise<Answer> {
   const of = from(question)
+  if (!first && !question.then && tellsRule(of.asked)) return { text: RULE_TOLD }
   const asked = question.back ? placed(question, first, of) : question
   if (!asked) return { text: question.back === 'after' ? WHICH : question.back === 'it' ? 'I don’t know which one you mean. Name it and I’ll look.' : `I don’t know which ${question.back} you mean. Name it and I’ll look.` }
   // "How long did I hold it": the trade the first half of his question named, else the one of Q's last answer.

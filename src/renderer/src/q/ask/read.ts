@@ -270,6 +270,12 @@ function readOne(all: Token[], world: AskWorld, names: Names, previous: Ask | nu
   // "And the day after" with no day before it: nothing in it was read, so nothing wider stands in for it.
   if (ask.missed.length && FOLLOWS.test(line.words) && (own === null || own === 'record') && !FILTER_SLOTS.some((slot) => isSet(ask[slot])) && !ask.versus && !ask.measure) ask.stops = true
   if (previous && follows) want = carryOver(ask, previous, line, own)
+  // "Pnl by week", "win rate by setup": the whole of it is not what he asked, so that word is said.
+  const sorted = /\bby (?:the )?(?:setup|week|month|hour|market|session|side)\b/.exec(line.words)
+  if (sorted && (want === 'record' || want === 'recap' || want === 'average') && ask.unit === 'trade' && !ask.axis && !ask.versus) {
+    ask.missed = [...ask.missed, sorted[0]]
+    ask.stops = true
+  }
   if (want === 'biggest') ask.axis = null
   if (want !== 'chat') ask.lost = false
   return ask
@@ -542,7 +548,7 @@ function aboutOf(ask: Ask, line: Line, missed: ReadonlyArray<Token & { at: numbe
   if (looked) {
     for (const piece of line.pieces) if (/^[TEXMPKSZOGYF]$/.test(piece.mark)) said.push({ at: piece.at, words: piece.words })
     // What a note is about fills no slot of a trade: "what have I said about shorts".
-    const quoted = /\b(?:when did i (?:write|say|note)|(?:find|show me) where i (?:said|wrote)|where did i (?:say|write))\s+(?!about|on |in |D|C|R)/.exec(line.text)
+    const quoted = /\b(?:when did i (?:write|say|note)|(?:find|show me|pull up) (?:(?:the |my )?(?:charts?|pictures?|pics?|screenshots?|notes?|lines?) )?where i (?:said|wrote)|where did i (?:say|write))\s+(?!about|on |in |D|C|R)/.exec(line.text)
     if (quoted) {
       const from = quoted.index + quoted[0].length
       Object.assign(ask, EMPTY)

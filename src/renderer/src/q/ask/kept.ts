@@ -16,7 +16,7 @@ import { tradeMoment } from '../notes/journal'
 import { named, noSuch } from './days'
 import { limitAsked, limitRule, rulesIn, type Limit } from './limits'
 import { bestAndWorst, none, spanOf } from './figures'
-import { capital, chosen, clockWords, count, dateOf, dayWords, didWords, figuresOf, letGo, listed, moneyIn, onDay, outside, resultWords, say, scopeFor, spelled, sumWords, times, tradeWords, under, type NoteLine, type Of } from './say'
+import { capital, chosen, clockWords, count, dateOf, dayWords, didWords, figuresOf, letGo, listed, moneyIn, onDay, outside, resultWords, say, scopeFor, spelled, sumOnTrades, sumWords, times, tradeWords, under, type NoteLine, type Of } from './say'
 import { scopeOf, tagName } from './scope'
 import type { Taken } from './trades'
 import type { Answer, Ask } from './types'
@@ -147,6 +147,17 @@ function checked(ask: Ask, of: Of): Answer {
   const few = marked.length < 5
   return { text: say(beside && under(scope, beside), (beside ? capital : (text: string) => under(scope, text))(`${beside ? spelled(marked.length) : `${marked.length} of your ${count(rows.length, 'trade')}`} ${marked.length === 1 ? 'has' : 'have'} a mistake${ticked || max || cutoff ? ' or a broken rule' : ''}, by what you tagged${few ? `: ${listed(marked.map(({ row, why }) => `${tradeWords(row, of, !isDay(ask))} (${why.join(', ')})`))}` : ''}.`), few ? unticked : `${capital(sumWords(figuresOf(of, marked.map(({ row }) => row))))} on those.`) }
 }
+
+/**
+ * "Dont let me trade after 2 losses", "max 3 trades a day": a rule he says without "remember". It is no
+ * question, and Q keeps nothing he did not ask it to: it says how, and nothing else.
+ */
+export const RULE_TOLD = 'That sounds like a rule. Type “remember” in front of it and I keep it.'
+const NUMBER = String.raw`(?:\d{1,2}|one|two|three|four|five|six)`
+const TELLS_RULE = new RegExp(
+  `^(?:(?:ok(?:ay)?|hey|yo|q|and|so|please)[\\s,]+)*(?:(?:do not|don'?t|never) let me\\b|remind me\\b|(?:max(?:imum)?|no more than) (?:of )?${NUMBER} (?:\\w+ )?(?:trades?|losses|losers|longs?|shorts?)\\b|stop (?:me\\b|trading (?:at|after|if|when|once|before)\\b)|only (?:take|trade)\\b|no (?:more )?\\w+(?: \\w+){0,2} ever(?: again)?$)`
+)
+export const tellsRule = (asked: string): boolean => !asked.includes('?') && TELLS_RULE.test(asked.trim().toLowerCase().replace(/’/g, "'").replace(/[.! ]+$/, ''))
 
 /** All that he asked Q to keep, one short line each: never some of it without saying so. */
 export function memoryOf(ask: Ask, of: Of): Answer {
@@ -284,7 +295,7 @@ function onDayOf(ask: Ask, of: Of): Answer {
     return at === null || at === undefined ? [] : [{ kind: 'trade' as const, at, entryId: row.id }]
   })
   return {
-    text: say(`${capital(dayWords(top.day, of.today))}: ${sumWords(figuresOf(of, top.rows, money))} on ${count(top.rows.length, 'trade')}.`, slept !== null && `You slept ${slept} hours.`, states.length > 0 && `Tagged ${listed(states)}.`, lines.length ? `You wrote ${count(lines.length, 'line')}.` : of.page(top.day) ? 'What you wrote about it is on that day’s page.' : 'No notes I can read from it.'),
+    text: say(`${capital(dayWords(top.day, of.today))}: ${sumOnTrades(figuresOf(of, top.rows, money), top.rows.length)}.`, slept !== null && `You slept ${slept} hours.`, states.length > 0 && `Tagged ${listed(states)}.`, lines.length ? `You wrote ${count(lines.length, 'line')}.` : of.page(top.day) ? 'What you wrote about it is on that day’s page.' : 'No notes I can read from it.'),
     ...card(capital(dayWords(top.day, of.today)), [...lines.map(itemOf), ...trades])
   }
 }

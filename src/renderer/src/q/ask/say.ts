@@ -132,6 +132,11 @@ export function amountWords(cents: number | null, { basis, book }: Money): strin
   return valueText(cents, basis) + (basis === 'gross' ? ' before fees' : '') + (book ? ` in ${BOOK_NAME[book]}` : '')
 }
 export const sumWords = ({ t, money }: Figures): string => amountWords(t.total, money) + (t.total !== null && t.measured < t.n ? ` on ${t.measured}` : '')
+/** "+$479 on 7 trades", and "+$479 on 5 of 7 trades" when the money of the others is not known. */
+export const sumOnTrades = (figures: Figures, n: number): string => {
+  const { t, money } = figures
+  return t.total !== null && t.measured < t.n ? `${amountWords(t.total, money)} on ${t.measured} of ${count(n, 'trade')}` : `${sumWords(figures) || wonWords(figures)} on ${count(n, 'trade')}`
+}
 /** "6 of 10 won", "31 of 56 won (55%, range 42–68%)". */
 export function wonWords({ t }: Figures): string {
   if (t.known === 0) return 'no results yet'

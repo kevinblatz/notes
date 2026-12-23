@@ -14,7 +14,7 @@ import { price } from '../../trades/format'
 import { valueText } from '../insights/model'
 import { enough, rate } from '../sample'
 import { bestAndWorst, bySleep, none, record } from './figures'
-import { amountWords, capital, chosen, clockWords, count, dayWords, didWords, figuresOf, leftOpen, letGo, listed, made, moneyIn, onDay, outside, partly, resultWords, say, scopeFor, spelled, sumWords, tradeWords, under, wonWords, writtenOn, type Money, type Of } from './say'
+import { amountWords, capital, chosen, clockWords, count, dayWords, didWords, figuresOf, leftOpen, letGo, listed, made, moneyIn, onDay, outside, partly, resultWords, say, scopeFor, spelled, sumOnTrades, sumWords, tradeWords, under, wonWords, writtenOn, type Money, type Of } from './say'
 import { limitRule } from './limits'
 import { nthWord, scopeOf, thingsOf } from './scope'
 import { pick, type Passed, type Taken } from './trades'
@@ -54,7 +54,7 @@ export function recapped(ask: Ask, of: Of): Answer {
   const { t, money } = figures
   const day = isDay(ask) || daysOf(rows) === 1
   const won = rows.length > 3 ? `, ${t.wins} won${enough(t.known) ? ` (${rate(t.wins, t.known)})` : ''}` : ''
-  const head = under(scopeFor(ask, of), `${sumWords(figures) || wonWords(figures)} on ${count(rows.length, 'trade')}${won}.`)
+  const head = under(scopeFor(ask, of), `${sumOnTrades(figures, rows.length)}${won}.`)
   const passes = ask.last === null ? passedOn(letGo(ask, of), of, !isDay(ask)) : ''
   if (rows.length < 4) return { text: say(head, each(rows, of, money, !isDay(ask)), passes, partly(ask.days, of)), ...(rows.length === 1 ? { entry: rows[0]!.id } : {}) }
   const [best, worst] = bestAndWorst(rows, of, money, day || ask.last !== null ? 'trade' : 'day')

@@ -8,6 +8,7 @@ import { appNow } from '../../state/store'
 import { getTrades } from '../../trades/store'
 import type { Line } from '../saved'
 import { answerTo } from './answer'
+import { tellsRule } from './kept'
 import { ofNow } from './now'
 import type { Of } from './of'
 import { readAsk } from './read'
@@ -26,7 +27,7 @@ function questionBefore(lines: readonly Line[], now: number, world: Omit<AskWorl
   const said = lines.findLast((line) => line.who === 'Q')
   const it = said?.entry && now - (said.at ?? now) <= FOLLOWS_MS ? said.entry : null
   // One that quoted his notes was about the trade they are around: no question of his journal follows it.
-  const his = lines.filter((line) => line.who === 'You' && !TOLD.test(line.source ?? '') && !/^My notes around this trade · \d/m.test(line.text)).slice(-RUN)
+  const his = lines.filter((line) => line.who === 'You' && !tellsRule(line.text) && !TOLD.test(line.source ?? '') && !/^My notes around this trade · \d/m.test(line.text)).slice(-RUN)
   let ask: Ask | null = null
   let last: Line | undefined
   for (const line of his) {

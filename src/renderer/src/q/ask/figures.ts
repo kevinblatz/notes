@@ -301,7 +301,10 @@ export function ranked(ask: Ask, of: Of): Answer {
   const all = rows.length === of.taken.length
   const kind = all ? KIND[axis] : undefined
   const { best, worst, why } = kind ? of.findings().rank(kind) : { best: null, worst: null, why: null }
-  const groups = groupsBy(axis, rows, of)
+  const each = groupsBy(axis, rows, of)
+  // OTE and the 0.79 of the same trades are one thing with two names: it stands once, by the one that is a word.
+  const same = (a: Group, b: Group): boolean => a.rows.length === b.rows.length && a.rows.every((row) => b.rows.includes(row))
+  const groups = each.filter((group, n) => !each.some((other, m) => m !== n && same(group, other) && (/^\d/.test(group.name) === /^\d/.test(other.name) ? m < n : /^\d/.test(group.name))))
   // "Which setup has the best win rate": the one that leads by its result leads by its wins too, or none is named.
   const share = (some: readonly Taken[]): number => figuresOf(of, some, money).t.wins / Math.max(1, figuresOf(of, some, money).t.known)
   const leads = way === 'best' ? best : worst
@@ -310,7 +313,8 @@ export function ranked(ask: Ask, of: Of): Answer {
   // The trades with nothing written on them are the first thing to know, when they lose.
   const bare = axis === 'setup' && way === 'worst' ? rows.filter((row) => row.tags.length === 0) : []
   const unwritten = bare.length > 1 ? figuresOf(of, bare, money) : null
-  const nameless = unwritten && (unwritten.t.total ?? 0) < 0 ? `The ${bare.length} with no setup written: ${unwritten.t.wins} won, ${sumWords(unwritten)}.` : ''
+  const behind = unwritten?.t.total ?? 0
+  const nameless = unwritten && behind < 0 && !groups.some((group) => (figuresOf(of, group.rows, money).t.total ?? 0) < behind) ? `The ${bare.length} with no setup written: ${unwritten.t.wins} won, ${sumWords(unwritten)}.` : ''
   if (found) {
     const own = byIds(found.a.ids, of)
     const slot = slotOf(axis, found.a.name, own, of)
@@ -323,7 +327,8 @@ export function ranked(ask: Ask, of: Of): Answer {
   }
   // "What hour should I stop trading": the rule he has for it stands before any count.
   const rule = axis === 'clock' && way === 'worst' && /\bstop\b/.test(ask.said) ? limitRule('time', of) : ''
-  const shown = groups.length > 4 || axis === 'setup' ? [...groups].sort((a, b) => b.rows.length - a.rows.length).slice(0, 3) : groups
+  // All five weekdays: with three of them, the one that lost the most could be the one left out.
+  const shown = groups.length > 5 || axis === 'setup' ? [...groups].sort((a, b) => b.rows.length - a.rows.length).slice(0, 3) : groups
   if (nameless) return answer(nameless, taggedOn(bare, of))
   if (!shown.length) return answer('You wrote no setup on these trades, so there’s nothing to pick from.')
   return answer(rule && `Your rule says “${rule}”.`, under(all ? '' : scopeFor(ask, of), why === 'close' ? tooClose : callsAt(way)), ...shown.map((group) => counts(group, of, money)))

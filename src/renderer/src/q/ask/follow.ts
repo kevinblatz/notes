@@ -25,6 +25,8 @@ export const FOLLOWS = /^(?:(?:ok|and|so|now|but|yeah|cool|nice|hmm|alright|well
 const OWN = /^(?:(?:ok|and|so|but|hey|yo|q) )*(?:have|has|had|did|do|does|how|what|which|when|where|who|why|am|is|are|was|were|can|could|should|would|will)\b/
 /** "Which one", "how many was that": it points at the question before it. */
 const POINTS = /\b(?:that|those|this|these|it|they|them|ones?)\b/
+/** "Show me my trades from last Friday": all of them, whatever he asked before it. */
+const ALL_MINE = /^(?:(?:ok|and|so|now|q) )*(?:show me|give me|pull up|list) (?:all )?(?:of )?my trades\b/
 /** Nothing in it but what a slot took and small words: "just the ifvgs", "on the 5m", "tuesday". */
 const bareSlots = (line: Line): boolean => (!OWN.test(line.words) || (POINTS.test(line.text) && !IDLE_IT.test(line.words))) && short(line.text).split(' ').every((word) => /^[A-Z]$/.test(word) || word === BREAK || SMALL.has(word) || /^(?:only|just|same|ones?)$/.test(word))
 
@@ -64,6 +66,10 @@ const BARE_SLOT = whole('(?:was|did|were) i (?:get |feel |feeling |really |even 
 const JUDGED = whole(String.raw`(?:was|is|were) (?:it|that|this)(?: one| trade)? (?:an? |the |my |really |even |just |worth )*(?:good|bad|smart|dumb|stupid|worth|right|wrong|mistake|ok|okay|fine|clean|solid|valid|legit|decent|shit|terrible|luck|lucky|unlucky|chase|revenge|it)(?: (?:trade|one|idea|entry|call|it|setup|exit|move|play|day|week|month|session))*`)
 /** "How many of those won", "were they longs", "which one was the best": of what he asked about just before. */
 const THEM = new RegExp(String.raw`\b(?:of (?:those|them|these)|those|these|them|they)\b|${LEAD}(?:how many (?:were|are|won|lost|worked|hit|had)|which (?:ones?|of them|trade) (?:was|were|is|are|did|won|lost|hurt|made|cost)|what (?:is|was) the (?:pnl|r|total|net|gross)$)|\bhow (?:much|many \w+) (?:was|is) that\b`)
+/** "What's my win rate", "what is my profit factor": all of his, whatever he asked before it. */
+const HIS_RATE = whole(String.raw`what (?:is|was) my (?:win ?rate|hit rate|average|avg|profit factor)`)
+/** "Which day was best" after his week: a day of that week. */
+const WHICH_DAY = /^(?:(?:and|so|ok|but) )*which day (?:was|is) (?:the |my )?(?:best|worst)$/
 /** "What's the win rate": of them too, and never of one trade. */
 const THEIR_RATE = whole(String.raw`(?:what (?:is|was) )?(?:the |my )?(?:win ?rate|hit rate|rate|average|avg|profit factor)(?: (?:on|of|for|with) (?:those|them|these|that|it|this))?`)
 const BARE_WHY = whole(String.raw`(?:why|how come)(?: (?:is that|not|did it|was it|was that|did that|did i))?(?: (?:lose|win|a loser|a winner|a loss|a win))?`)
@@ -88,6 +94,10 @@ const IS_IT = /\b(?:is|was) it (?:any )?(?:better|worse|good|bad) (?:on|with|at|
 /** "How many times", "what's the win rate", "how much did it make": of the setup or the hour that leads. */
 const OF_LEADER = whole(String.raw`how (?:many|often) (?:times|trades)(?: (?:was|is) (?:that|it))?|how many`)
 
+/** "Which one was better" after one stretch or one kind of trade: there are no two to tell apart, so Q asks which. */
+const BETTER = /\bwhich (?:one|of (?:them|the two|those)) (?:was|is|were|did|went|looks?) (?:better|worse)\b/
+const OF_ONE_KIND: ReadonlySet<Want> = new Set(['record', 'recap', 'count'])
+
 export interface Points {
   /** What Q's answer named, when that is no trade: his best setup, the day that made the most. */
   back: Ask['back']
@@ -111,15 +121,17 @@ export interface Points {
 export function pointing(line: Line, found: Found, previous: Ask | null, { named, tail, second }: { named: boolean; tail: boolean; second: boolean }): Points {
   const words = line.words
   const text = short(line.text)
+  const theirs = THEIR_RATE.test(words) && !HIS_RATE.test(words)
   const free = !found.trade && found.last === null && !found.days.length
   const known = named && !tail && !second ? true : previous !== null && namesOne(previous)
   const stretch = found.days.length || found.last !== null ? undefined : THAT_STRETCH.exec(words)?.[1]
   // "How much did it make" after "which setup is my best": of that setup, whichever Q named.
-  const leader = previous !== null && !named && (previous.want === 'best' || previous.want === 'worst') && !found.trade && !NEXT_TO.test(words) && !/^(?:(?:and|so|ok|but) )*(?:the )?(?:best|worst)\b/.test(words) && ((IT.test(words) && (!IDLE_IT.test(words) || IS_IT.test(words))) || THEM.test(words) || THEIR_RATE.test(words) || OF_LEADER.test(words) || BARE_WHY.test(words) || (BARE.test(words) && !/\b(?:thinking|feeling|head|mood|mindset)\b/.test(words)))
+  const leader = previous !== null && !named && (previous.want === 'best' || previous.want === 'worst') && !found.trade && !NEXT_TO.test(words) && !/^(?:(?:and|so|ok|but) )*(?:the )?(?:best|worst)\b/.test(words) && ((IT.test(words) && (!IDLE_IT.test(words) || IS_IT.test(words))) || THEM.test(words) || theirs || OF_LEADER.test(words) || BARE_WHY.test(words) || (BARE.test(words) && !/\b(?:thinking|feeling|head|mood|mindset)\b/.test(words)))
   // With no trade before it, answer.ts asks which one he means.
   const beside = REST.test(words) && (found.clocks.length > 0 || /\b(?:versus|than|or|against|compared?)\b/.test(words))
   const onward = (known || (previous?.order ?? null) === null) && free && AFTER_IT.test(words) && !beside && !WROTE.test(words)
   const back: Ask['back'] = onward ? 'after' : stretch ? (stretch === 'session' ? 'day' : (stretch as 'day' | 'week' | 'month')) : leader ? 'it' : null
+  if (!tail && previous && !previous.versus && previous.unit === 'trade' && OF_ONE_KIND.has(previous.want) && BETTER.test(words)) return { its: false, them: false, back: 'it', why: false, judged: null, step: null, follows: false }
   if (back) return { its: false, them: false, back, why: BARE_WHY.test(words), judged: null, step: null, follows: false }
   const next = NEXT_TO.exec(words)
   const step = known && next ? (next[1] === 'before' || /^(?:previous|prior)$/.test(next[2] ?? '') ? -1 : 1) : null
@@ -136,10 +148,11 @@ export function pointing(line: Line, found: Found, previous: Ask | null, { named
   const alone = previous !== null && ((previous.last !== null && Math.abs(previous.last) === 1) || previous.trade !== null)
   // "What's OTE and how am I with it": what the first half names.
   const it = second && IT.test(words) && !IDLE_IT.test(words)
-  const them = !its && previous !== null && !found.trade && found.last === null && (it || THEM.test(words) || bare || (ITS_HOURS.test(words) && !found.days.length) || (THEIR_RATE.test(words) && !alone && previous.want !== 'passes'))
+  const them = !its && previous !== null && !found.trade && found.last === null && (it || THEM.test(words) || bare || (ITS_HOURS.test(words) && !found.days.length) || (theirs && !alone && previous.want !== 'passes'))
   // "Which one is there more of", after two sides of his: one of the two.
   const either = previous?.versus != null && /\bwhich (?:one|side|of (?:them|the two|those))\b/.test(words)
-  return { its, them, back, why, judged, step, follows: previous !== null && (tail || them || either || FOLLOWS.test(words) || bareSlots(line)) }
+  const ofStretch = !second && previous?.days != null && previous.days.from !== previous.days.to && OF_ONE_KIND.has(previous.want) && WHICH_DAY.test(words)
+  return { its, them, back, why, judged, step, follows: previous !== null && (tail || them || either || ofStretch || FOLLOWS.test(words) || bareSlots(line)) && !(ALL_MINE.test(words) && found.days.length > 0) }
 }
 
 /** Makes it a question about that one trade; false when it is none ("what does it mean"). */
