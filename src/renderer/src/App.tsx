@@ -23,6 +23,7 @@ import { FindPalette } from './components/FindPalette'
 import { HotkeyPanels, preloadTradeBox } from './components/HotkeyPanels'
 import { ImagePreview } from './components/ImagePreview'
 import { SettingsPanel } from './components/SettingsPanel'
+import { SyncPanel } from './components/SyncPanel'
 import { TitleBar } from './components/TitleBar'
 import { Toasts } from './components/Toasts'
 import { TrashPanel } from './components/TrashPanel'
@@ -48,6 +49,7 @@ import {
 } from './state/actions'
 import { endCapture, finishQuickNote, handleCandleClose, handleHotkey, handleSnapshot, openQFromUser } from './state/hotkeys'
 import { setState, useStore } from './state/store'
+import { startSync } from './state/sync'
 
 /** The Trades tab is not part of start-up: its code arrives when the tab is first shown. */
 const TradesRoot = lazy(() => import('./trades/TradesRoot'))
@@ -163,6 +165,7 @@ export function App() {
       // The main process asks for pending edits to be written before hiding or quitting.
       api.on('flush-request', ({ token, last }) => void flushAll(last).then((saved) => api.flushDone(token, saved))),
       registerFinisher(finishQuickNote, 'end'),
+      startSync(),
       api.on('shortcut-status', (status) => setState({ shortcut: status })),
       api.on('hotkey-status', (statuses) => setState({ hotkeys: statuses })),
       // Hotkeys the window acts on: quick note, risk calculator, today's log, see-through.
@@ -383,6 +386,7 @@ export function App() {
         {panel === 'settings' ? <SettingsPanel /> : null}
         {panel === 'backup' ? <BackupPanel /> : null}
         {panel === 'trash' ? <TrashPanel /> : null}
+        {panel === 'sync' ? <SyncPanel /> : null}
       </ErrorBoundary>
       {/* What watches in the background fails in silence; the error log has it. */}
       {ready && !loadError ? (

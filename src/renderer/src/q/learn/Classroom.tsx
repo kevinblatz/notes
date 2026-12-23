@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { PAGE_CAME } from '../../state/pageStore'
 import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, CheckCircle2, ChevronRight, Search } from 'lucide-react'
 import { getStatus } from '../QProvider'
 import { findLesson, lessons, searchLessons, tracks, type Lesson, type Track } from './catalog'
@@ -125,6 +126,14 @@ function TradingView({ symbol, choose, minutes }: { symbol: Symbol; choose: (s: 
 }
 export default function Classroom({ initialTopic = '', tradeContext, onAsk, onBack }: Props) {
   const [progress, store] = useState(read)
+  // Lessons and notes from his other computer: read again, or the next click here would write over them.
+  useEffect(() => {
+    const again = (event: Event): void => {
+      if ((event as CustomEvent<string[]>).detail.includes(key)) store(read())
+    }
+    window.addEventListener(PAGE_CAME, again)
+    return () => window.removeEventListener(PAGE_CAME, again)
+  }, [])
   const [current, set] = useState(() => findLesson(initialTopic))
   const [route, follow] = useState(false)
   const [step, stage] = useState(0)

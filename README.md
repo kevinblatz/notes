@@ -115,12 +115,35 @@ The app is not code-signed, so the first time you run it Windows SmartScreen may
 
 Every Ctrl key is ⌘ there. The hotkeys from any app are ⌃⌥ (Control and Option) with the same letters.
 
-**To bring your notes over**: on the PC, gear, **Backup and import**, **Export backup**; bring that one
-file to the Mac (a USB stick, a mail to yourself), and there choose **Import**. It works the other
-way too. The two computers do not keep each other up to date by themselves: what you write on one
-is on the other only after another backup, and **Add to my notes** then adds what is new.
+Your notes from the PC come over by themselves: see **Two computers** below.
 
 To speak instead of type, use the Mac's own dictation: it types into any box.
+
+### Two computers
+
+Your PC and your Mac can hold the same notes. It goes through a cloud folder both already have
+(OneDrive, iCloud Drive, Google Drive, Dropbox, or any folder you pick), in your own account. There
+is no server and no account of this app's.
+
+1. Install this version on both.
+2. On the one with your notes: gear, **Sync computers**, **Use OneDrive** (or the one you have).
+3. On the other, once the cloud program there has caught up: gear, **Sync computers**, **Bring them here**.
+
+From then on what you write, log or tell Q on one is on the other within about a minute, while both
+are open or the next time they are. It shows up by itself, also in a note you have open.
+
+- **Kept the same**: notes, pictures, the board's order, pins, Trash, trades, both calendars, the
+  journal's setup, and what Q remembers with its chat.
+- **Each computer's own**: window size, colors, hotkeys and the other settings, unsent words, earlier
+  versions of notes, replay videos and Lab files.
+- **Written on both at once**: both stay. In a note every word of either is kept; where both changed
+  one field of a trade the later one counts, and the other version is in Trash.
+- **Deleted on one**: it is in Trash on the other.
+- Before anything big happens (the first time two computers with notes meet) each makes a backup of
+  its own in `library/backups/before-sync-...`.
+- No internet, or the cloud program is off: everything keeps working and goes over later. The panel
+  says how it stands. **Stop syncing on this computer** deletes nothing anywhere.
+- The folder `Trading Notes Sync` in your cloud is the app's. Leave it as it is.
 
 ### From source
 
@@ -139,7 +162,7 @@ The installer and the portable app are written to `release/`. On a Mac it is `np
 
 ## Upgrading
 
-Install the new version over the one you have the usual way: run `Trading-Notes-Setup-1.0.1.exe`, or use
+Install the new version over the one you have the usual way: run `Trading-Notes-Setup-1.1.0.exe`, or use
 the new portable file in place of the old one. It is the same app with the same data folder, so it
 opens everything where the version before left it (0.9.0, 0.8.1 or 0.6.x).
 

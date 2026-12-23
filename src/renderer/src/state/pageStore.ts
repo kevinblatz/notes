@@ -5,7 +5,7 @@
  * (@shared/qDays.ts): its chat, and what he told it he did.
  * And what a backup brings of them, put with what is here.
  */
-import { isDayKey, MAX_PAGE_VALUE, PAGE_AT, PAGE_KEPT, pageChanges, pageStamp, readPageStore, type PageStore } from '@shared/pageStore'
+import { isDayKey, isPageKey, MAX_PAGE_VALUE, PAGE_AT, PAGE_KEPT, pageChanges, pageStamp, readPageStore, type PageStore } from '@shared/pageStore'
 import { DAY_KINDS, dayRows, daysKey, type DayChanges } from '@shared/qDays'
 import type { ImportMode } from '@shared/types'
 import { api } from '../lib/api'
@@ -153,6 +153,49 @@ export async function takePageStore(mode: ImportMode, page: PageStore): Promise<
   }
   await mirrorPage()
   return whole
+}
+
+// ---------------------------------------------------------------- from his other computer
+
+/** What was mirrored when the window last said that something may come in (state/sync.ts). */
+let settled: PageStore = {}
+const settles: Array<() => void> = []
+/** Q's side notes what it has at that moment: what he tells Q after it is not the other computer's to take away. */
+export const whenSettled = (run: () => void): void => void settles.push(run)
+export function pageSettled(): void {
+  settled = kept ?? {}
+  for (const run of settles) run()
+}
+
+/** Said to a page that is open and shows one of these (q/learn/Classroom.tsx); `detail`: the keys. */
+export const PAGE_CAME = 'tn-page-came'
+
+/**
+ * What his other computer has of these takes the place of what is here, also what he took away there
+ * (`gone`). False: not now, he changed one of them in this moment; nothing was changed then.
+ */
+export async function replacePageStore(page: PageStore, gone: readonly string[]): Promise<boolean> {
+  if (!started) return false
+  const store = window.localStorage
+  const all: Record<string, string | null> = { ...page, ...Object.fromEntries(gone.map((key) => [key, null])) }
+  const plain = Object.entries(all).filter(([key]) => isPageKey(key) && !isDayKey(key) && key !== MEMORY && key !== SIGHTS && !WORDS.test(key))
+  if (plain.some(([key]) => (store.getItem(key) ?? undefined) !== settled[key])) return false
+  for (const kind of DAY_KINDS) {
+    const days = Object.entries(all).filter(([key]) => key.startsWith(daysKey(kind))).map(([key, rows]) => ({ key, rows: dayRows(rows ?? undefined) }))
+    if (days.length === 0) continue
+    if (kind === 'chat') await (await import('../q/notesFile')).replaceChat(days)
+    else await (await import('../q/research/notesFile')).replaceDecisions(days)
+  }
+  if (typeof all[MEMORY] === 'string') await (await import('../q/notesFile')).replaceMemory(all[MEMORY])
+  for (const [key, value] of plain) {
+    if (key === CHECKINS) (await import('../q/behavior/Editor')).replaceCheckins(value)
+    else if (value === null) store.removeItem(key)
+    else store.setItem(key, value)
+  }
+  window.dispatchEvent(new CustomEvent(PAGE_CAME, { detail: Object.keys(all) }))
+  await mirrorPage()
+  // In the notes file too, or it is asked again.
+  return Object.keys(pageChanges(readPageStore(store), kept ?? {})).length === 0
 }
 
 interface Lessons {

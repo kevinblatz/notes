@@ -6,10 +6,10 @@
  */
 import { dayKeyOf, type DayChanges } from '@shared/qDays'
 import { api } from '../../lib/api'
-import { mirrorSoon, mirrorsQ } from '../../state/pageStore'
+import { mirrorSoon, mirrorsQ, whenSettled } from '../../state/pageStore'
 import { initial } from '../memory'
 import { readMoment, type Moment } from './decisions'
-import { addMoments, loadMoments, storedMoments, whenMomentsChange } from './moments'
+import { addMoments, loadMoments, replaceMoments, storedMoments, whenMomentsChange } from './moments'
 
 /** What the notes file has, by id, as it went there. */
 const sent = new Map<string, { at: number; as: string }>()
@@ -54,4 +54,18 @@ function changes(): { days: DayChanges; done: () => void } {
 export async function restoreDecisions(rows: unknown[]): Promise<void> {
   await known
   await addMoments(rows.flatMap((row) => readMoment(row) ?? []))
+}
+
+/** The rows there were when something was last let in: only these can have been taken away on his other computer. */
+let settled = new Set<string>()
+whenSettled(() => {
+  settled = new Set(sent.keys())
+})
+
+/** Days of it as his other computer has them, also without what he took back there. */
+export async function replaceDecisions(days: ReadonlyArray<{ key: string; rows: unknown[] }>): Promise<void> {
+  await known
+  const theirs = days.flatMap(({ rows }) => rows.flatMap((row) => readMoment(row) ?? []))
+  const [ids, keys] = [new Set(theirs.map((row) => row.id)), new Set(days.map(({ key }) => key))]
+  await replaceMoments(theirs, (row) => !ids.has(row.id) && settled.has(row.id) && keys.has(dayKeyOf('decided', row.at)))
 }

@@ -11,6 +11,7 @@ import { createContext, memo, useContext, type CSSProperties, type ReactNode } f
 import { blockPlaces, gapInlines, isGapBlock } from '@shared/compactCard'
 import { IMAGE_NODE } from '@shared/content'
 import type { RichDoc, RichMark, RichNode } from '@shared/types'
+import { whenPictureCame } from '../lib/latePictures'
 import { pictureIn } from '../lib/smallPictures'
 
 /** The most height the cards around here give a picture (a compact board); as much as it needs elsewhere. */
@@ -184,7 +185,15 @@ function NotePicture({ id, caption, width, height }: { id: string; caption: stri
       loading="lazy"
       decoding="async"
       draggable={false}
-      onError={(event) => event.currentTarget.closest('figure')?.setAttribute('data-missing', 'true')}
+      onError={({ currentTarget: picture }) => {
+        picture.closest('figure')?.setAttribute('data-missing', 'true')
+        // It may still be on its way from his other computer.
+        whenPictureCame(() => {
+          if (!picture.isConnected) return
+          picture.closest('figure')?.removeAttribute('data-missing')
+          picture.src = `${picture.src.replace(/&again=.*$/, '')}&again=${Date.now()}`
+        })
+      }}
     />
   )
 }

@@ -13,7 +13,8 @@ import { captureBoardPositions } from '../lib/flip'
 import { newId } from '../lib/ids'
 import { picturesArrived } from '../lib/images'
 import { finishOpenFields } from '../lib/leaving'
-import { cleanMessage, type NoteSaver, type SaveState } from './saver'
+import { cleanMessage, sameWords, type NoteSaver, type SaveState } from './saver'
+import { wordsTogether } from './together'
 import { receiveDrafts } from './drafts'
 import { startPageStore } from './pageStore'
 import { appNow, getState, setState, useStore, type CaretHint, type NoteBehind, type Panel, type Pasted, type Tab, type Toast, type UndoEntry, type View } from './store'
@@ -174,6 +175,27 @@ export async function initialize(restoreSession = true): Promise<void> {
     setState({ ready: true, loadError: cleanMessage(error) })
   }
 }
+
+/** Words from his other computer, for the note that is open: they go into its editor, in place. */
+export const takeIntoEditor = (note: Note): void => activeSaver?.takeIn(note)
+
+/** He has written in the open note since it was last stored. */
+export const openNoteWaits = (): boolean => activeSaver?.waiting === true
+
+/** The open note was taken away on his other computer: the board shows, with nothing said of it. */
+export function openNoteGone(): void {
+  activeSaver = null
+  activeEditor = null
+  noteSaveState({ kind: 'idle' })
+  setState({ view: { mode: 'board' } })
+  void api.setSession(null)
+}
+
+/** The arrangement he has just changed is on its way to the notes file. */
+export const layoutStored = (): Promise<void> => layoutChain
+
+/** A backup is being put in place. */
+export const isRestoring = (): boolean => restoring
 
 /** Reload everything after an import replaced or extended the collection. */
 export async function reloadAfterImport(): Promise<void> {
@@ -660,7 +682,10 @@ async function patchNote(noteId: string, patch: { content?: Note['content']; col
   try {
     let result = await api.saveNote({ id: noteId, expectedRevision: note.revision, ...patch })
     if (!result.ok && result.reason === 'stale') {
-      result = await api.saveNote({ id: noteId, expectedRevision: result.current.revision, ...patch })
+      const { current } = result
+      // Words that came from his other computer meanwhile stay: only the tick goes on top.
+      const words = patch.content && !sameWords(note, current) ? { content: wordsTogether(note, { ...note, content: patch.content }, current).content } : {}
+      result = await api.saveNote({ id: noteId, expectedRevision: current.revision, ...patch, ...words })
     }
     if (!result.ok) throw new Error('The note changed elsewhere.')
     const saved = result.note

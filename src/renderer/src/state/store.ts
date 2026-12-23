@@ -2,6 +2,7 @@
  * Window state. Notes, layout and pins mirror what the main process has stored; everything
  * else is view state (which screen is showing, open panels, toasts, undo history).
  */
+import type { SyncState } from '@shared/sync/types'
 import { create } from 'zustand'
 import { bindingsFromPreferences, HOTKEY_IDS } from '@shared/hotkeys'
 import type { MoveAnchor } from '@shared/layout'
@@ -58,7 +59,7 @@ export type View =
       behind?: NoteBehind | null
     }
 
-export type Panel = 'find' | 'pins' | 'settings' | 'backup' | 'trash'
+export type Panel = 'find' | 'pins' | 'settings' | 'backup' | 'trash' | 'sync'
 
 /** The tabs of the title bar. The board and an open note stay mounted under the others; the journal loads on first use. */
 export type Tab = 'notes' | 'trades' | 'news' | 'q'
@@ -106,6 +107,8 @@ export interface AppState {
   hotkeys: HotkeyStatuses
   windowStatus: WindowStatus
   app: AppInfo | null
+  /** Keeping his computers the same; null until the main process has said how it stands. */
+  sync: SyncState | null
   /** Which tab is in front. Always 'notes' at start-up. */
   tab: Tab
   /** Explicit Q button or shortcut only. Never persisted or inferred from window focus. */
@@ -150,6 +153,7 @@ export const useStore = create<AppState>(() => ({
   hotkeys: defaultStatuses(),
   windowStatus: { dock: 'right', alwaysOnTop: true, focused: true, maximized: false, shown: true },
   app: null,
+  sync: null,
   tab: 'notes',
   qRequest: null,
   noteBesideQ: null,

@@ -25,6 +25,8 @@ import { bloomFrom, endBloom, useInkDrops } from '../lib/ink'
 import { hold, reveal } from '../lib/reveal'
 import { dropNote, openNote, startDraft } from '../state/actions'
 import { getState, setState, useStore, type AppState } from '../state/store'
+import { openSyncPanel } from '../state/sync'
+import { api } from '../lib/api'
 import { placeOnCard } from './cardFade'
 import { ErrorBoundary } from './ErrorBoundary'
 import { NoteCard, WordsCard } from './NoteCard'
@@ -388,6 +390,7 @@ export function Board({ hidden }: { hidden: boolean }) {
           onDrop={onFileDrop}
         >
           {empty ? <p className="board-hint">Click anywhere to write</p> : null}
+          {empty && !hidden ? <BringHere /> : null}
           <PictureHeight value={pictureHeight}>
             {(whole ? shown.rows : shown.rows.slice(Math.max(0, (last?.row ?? 0) - 30), (last?.row ?? 0) + 40)).flatMap((row) =>
               row.notes.map((id, slot) => {
@@ -418,4 +421,25 @@ export function Board({ hidden }: { hidden: boolean }) {
       <BeforeDrawing look={look} />
     </div>
   )
+}
+
+/** An app with nothing of his in it yet, and not linked to his other computer: where to get his notes. */
+function BringHere() {
+  const off = useStore((s) => s.sync !== null && !s.sync.on)
+  const [bare, setBare] = useState(false)
+  useEffect(() => {
+    let here = true
+    if (off) void api.syncBare().then((is) => here && setBare(is), () => undefined)
+    return () => {
+      here = false
+    }
+  }, [off])
+  return off && bare ? (
+    <p className="board-hint board-bring" data-testid="bring-here">
+      Your notes are on another computer?{' '}
+      <button type="button" className="link-button" onClick={openSyncPanel}>
+        Bring them here
+      </button>
+    </p>
+  ) : null
 }

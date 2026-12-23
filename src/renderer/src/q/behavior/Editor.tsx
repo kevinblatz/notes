@@ -145,6 +145,21 @@ export function moveCheckin(from: Pick<Entry, 'id' | 'createdAt'>, to: Pick<Entr
   for (const update of listeners) update(next)
   return true
 }
+/** The check-ins as his other computer has them; null: none. */
+export function replaceCheckins(raw: string | null): void {
+  const theirs = raw === null ? null : decodeCheckins(raw)
+  const next = changeCheckins(localStorage, (notes) => {
+    for (const list of ['days', 'trades'] as const) {
+      const was = notes[list] as Record<string, { at: number; seen?: unknown }>
+      const now = { ...theirs?.[list] } as typeof was
+      // What the trade's own page said when it was first compared is worked out here.
+      for (const [key, note] of Object.entries(now)) if (was[key]?.seen && was[key].at === note.at) now[key] = { ...note, seen: was[key].seen }
+      Object.assign(notes, { [list]: now })
+    }
+  })
+  for (const update of listeners) update(next)
+  void seeEarlierCheckins()
+}
 /** Check-ins from a backup, with the ones here: where both have one, the one here stays. */
 export function addCheckins(raw: string): void {
   const next = changeCheckins(localStorage, (notes) => Object.assign(notes, mergeBackup(notes, decodeCheckins(raw))))

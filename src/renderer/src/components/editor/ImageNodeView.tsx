@@ -6,6 +6,7 @@ import { drawingScaleAttr } from '@shared/drawing'
 import { attachmentUrl } from '@shared/types'
 import type { RichDoc } from '@shared/types'
 import { picturesToPaste } from '../../lib/images'
+import { useLatePicture } from '../../lib/latePictures'
 import { openNotePictures } from '../pictureMenu'
 import { SpellTextArea } from '../SpellInput'
 import { openDrawing } from './drawingSession'
@@ -21,7 +22,7 @@ export function ImageNodeView({ node, updateAttributes, selected, editor, getPos
   const drawing = drawingScaleAttr(node.attrs.drawing)
   const storedWidth = Number(node.attrs.width ?? 100)
   const [dragWidth, setDragWidth] = useState<number | null>(null)
-  const [missing, setMissing] = useState(false)
+  const { missing, again, onError } = useLatePicture(attachmentId)
   const wrapper = useRef<HTMLDivElement>(null)
   const width = dragWidth ?? storedWidth
   // When it was put in the note, faint beside it, as each line of the note shows (entryTimes.ts).
@@ -75,12 +76,12 @@ export function ImageNodeView({ node, updateAttributes, selected, editor, getPos
           <div className="image-missing">Image file missing</div>
         ) : (
           <img
-            src={attachmentUrl(attachmentId, 'preview')}
+            src={attachmentUrl(attachmentId, 'preview') + again}
             alt={caption}
             width={Number(node.attrs.naturalWidth) || undefined}
             height={Number(node.attrs.naturalHeight) || undefined}
             draggable={false}
-            onError={() => setMissing(true)}
+            onError={onError}
             onDoubleClick={openBigger}
           />
         )}

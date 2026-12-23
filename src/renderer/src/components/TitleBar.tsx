@@ -3,7 +3,7 @@
  * control, the settings gear (the only other permanent toolbar button) and the two essential
  * window controls. The centre stays an empty drag strip at every width.
  */
-import { Archive, BookOpen, EyeOff, Minus, Pin, Power, Search, Settings, SlidersHorizontal, Trash2, X } from 'lucide-react'
+import { Archive, BookOpen, EyeOff, Minus, MonitorSmartphone, Pin, Power, Search, Settings, SlidersHorizontal, Trash2, X } from 'lucide-react'
 import {
   useEffect,
   useId,
@@ -44,6 +44,7 @@ import {
 import { hotkeyText, keys, MAC } from '../lib/platform'
 import { openQFromUser } from '../state/hotkeys'
 import { useStore, type Tab } from '../state/store'
+import { openSyncPanel } from '../state/sync'
 import { CandleChip } from './CandleChip'
 import { IconButton, MenuList, Popover, Switch, type MenuEntry } from './ui'
 
@@ -338,6 +339,7 @@ export function TitleBar() {
     { label: 'Find notes', icon: <Search size={15} />, hint: 'Ctrl+K', onSelect: () => openPanel('find') },
     { label: pinCount > 0 ? `Pinned notes (${pinCount})` : 'Pinned notes', icon: <Pin size={15} />, onSelect: () => openPanel('pins') },
     { label: 'Backup and import', icon: <Archive size={15} />, onSelect: () => openPanel('backup') },
+    { label: 'Sync computers', icon: <MonitorSmartphone size={15} />, onSelect: openSyncPanel },
     { label: trashCount > 0 ? `Trash (${trashCount})` : 'Trash', icon: <Trash2 size={15} />, onSelect: () => openPanel('trash') },
     {
       label: 'Journal setup',

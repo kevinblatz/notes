@@ -5,10 +5,10 @@
  * `box`: the most room it can get where it is shown small, so that no larger copy is drawn than
  * the screen shows. `variant`: 'full' for the zoomed view. `onOpen` makes it a button (click to zoom).
  */
-import { useState } from 'react'
 import type { PictureBox } from '@shared/smallPicture'
 import { attachmentUrl } from '@shared/types'
 import type { Shot } from '@shared/trades/types'
+import { useLatePicture } from '../../lib/latePictures'
 import { pictureIn } from '../../lib/smallPictures'
 
 export interface ShotImageProps {
@@ -20,19 +20,21 @@ export interface ShotImageProps {
 }
 
 export function ShotImage({ shot, variant = 'preview', box, onOpen, className }: ShotImageProps) {
-  const [missing, setMissing] = useState(false)
+  const { missing, again, onError } = useLatePicture(shot.attachmentId)
+  const asked = box ? pictureIn(box, shot.attachmentId, shot) : { src: attachmentUrl(shot.attachmentId, variant) }
   const picture = missing ? (
     <span className="shot-missing">Picture file missing</span>
   ) : (
     <img
-      {...(box ? pictureIn(box, shot.attachmentId, shot) : { src: attachmentUrl(shot.attachmentId, variant) })}
+      {...asked}
+      src={asked.src + again}
       alt={shot.caption}
       width={shot.width ?? undefined}
       height={shot.height ?? undefined}
       loading="lazy"
       decoding="async"
       draggable={false}
-      onError={() => setMissing(true)}
+      onError={onError}
     />
   )
   const classes = `shot-image${missing ? ' is-missing' : ''}${className ? ` ${className}` : ''}`

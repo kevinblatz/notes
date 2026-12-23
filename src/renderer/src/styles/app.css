@@ -424,6 +424,23 @@ kbd {
   pointer-events: none;
 }
 
+.board-hint.board-bring {
+  margin-top: 1.2rem;
+  font-size: 0.92rem;
+}
+
+.board-bring .link-button {
+  pointer-events: auto;
+}
+
+.sync-holds {
+  margin-bottom: 1.4rem;
+}
+
+.sync-places {
+  flex-wrap: wrap;
+}
+
 /*
  * A card's own colour, as a value of its own: the fade at the foot of a cut card (below) is
  * drawn in it, so it has to follow the card through hover and the spotlight, step for step.

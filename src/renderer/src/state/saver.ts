@@ -79,6 +79,11 @@ export class NoteSaver {
     return this.revision !== null
   }
 
+  /** Something he wrote is not stored yet. */
+  get waiting(): boolean {
+    return this.dirty || this.running !== null
+  }
+
   get current(): SaveState {
     return this.state
   }

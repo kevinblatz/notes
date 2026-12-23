@@ -41,6 +41,18 @@ export async function addMoments(rows: Moment[]): Promise<void> {
   await commit(...added.map((m): [Store, string, Moment] => ['ideas', m.id, m]))
   rebuild([...raw, ...added].sort((a, b) => a.at - b.at))
 }
+/** From his other computer: `rows` as they are there, but for the chart frame, which is this computer's own; `gone` were taken back there. */
+export async function replaceMoments(rows: Moment[], gone: (row: Moment) => boolean): Promise<void> {
+  await loadMoments()
+  const { raw } = store.getState()
+  const here = new Map(raw.map((m) => [m.id, m]))
+  const put = rows.map((m) => ({ ...m, image: here.get(m.id)?.image, imageAt: here.get(m.id)?.imageAt })).filter((m) => JSON.stringify(here.get(m.id)) !== JSON.stringify(m))
+  const drop = raw.filter(gone)
+  if (put.length === 0 && drop.length === 0) return
+  await commit(...put.map((m): [Store, string, Moment] => ['ideas', m.id, m]), ...drop.flatMap((m): [Store, string][] => [['ideas', m.id], ['frames', m.id]]))
+  const left = new Set([...put, ...drop].map((m) => m.id))
+  rebuild([...store.getState().raw.filter((m) => !left.has(m.id)), ...put].sort((a, b) => a.at - b.at))
+}
 export const readMomentImage = (id: string) => readOne<string>('frames', id)
 /** Saves a bookmark with the time it was written, next to the moment it is about. */
 export async function writeMoment(input: Omit<Moment, 'id'>, image?: string): Promise<Moment> {

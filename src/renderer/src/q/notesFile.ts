@@ -2,11 +2,12 @@
  * Q's memory and the notes file. The mirror (state/pageStore.ts) takes it there like the window's
  * other stores; this adds the chat, whole (@shared/qDays.ts), and puts in what a backup brings.
  */
-import { dayKeyOf, type DayChanges } from '@shared/qDays'
+import { dayKeyOf, dayRows, daysKey, type DayChanges } from '@shared/qDays'
+import type { PageStore } from '@shared/pageStore'
 import { api } from '../lib/api'
-import { keptPage, mirrorPage, mirrorSoon, mirrorsQ } from '../state/pageStore'
+import { keptPage, mirrorPage, mirrorSoon, mirrorsQ, whenSettled } from '../state/pageStore'
 import { joined, ledgerFrom, readLedger, writeLedger } from './findings/ledger'
-import { canWrite, initial, KEY, patch, q, save, whenSaved, type Fact, type Line, type Preferences } from './memory'
+import { canWrite, hasDraft, initial, KEY, patch, q, save, startThread, whenSaved, type Fact, type Line, type Preferences } from './memory'
 import { ALL_LOST, chatLine, exported, keptLine, MAX_FACTS, NEWEST, readLine, readSaved, type KeptLine } from './saved'
 
 /** What the notes file has of the chat, by id, as it went there. Null until Q knows what it has. */
@@ -132,4 +133,57 @@ export async function restore(raw: string, settings = false): Promise<string> {
 export async function restoreChat(rows: unknown[]): Promise<void> {
   await wholeChat()
   together([], rows.flatMap((row) => readLine(row) ?? []))
+}
+
+// ---------------------------------------------------------------- from his other computer
+
+/** The lines and rules there were when something was last let in: only these can have been taken away there. */
+let settled = new Set<string>()
+whenSettled(() => {
+  settled = new Set([...(sent?.keys() ?? []), ...q().facts.map((fact) => fact.id)])
+})
+
+/** Days of the chat as his other computer has them: with its new lines, and without the ones he deleted there. */
+export async function replaceChat(days: ReadonlyArray<{ key: string; rows: unknown[] }>): Promise<void> {
+  await known
+  await wholeChat()
+  const theirs = new Map(days.flatMap(({ rows }) => rows.flatMap((row) => readLine(row) ?? [])).map((line) => [line.id, line]))
+  const keys = new Set(days.map(({ key }) => key))
+  const stays = q().lines.filter((line) => theirs.has(line.id) || !keys.has(dayKeyOf('chat', line.at)) || !settled.has(line.id))
+  const here = idsOf(stays)
+  // Its pictures and marks are this window's own.
+  const lines = stays.map((line) => {
+    const other = theirs.get(line.id)
+    return other && JSON.stringify(keptLine(line)) !== JSON.stringify(other) ? { ...other, images: line.images, marks: line.marks } : line
+  })
+  patch({ lines: byTime([...lines, ...[...theirs.values()].filter((line) => !here.has(line.id))]) })
+  save()
+  if (q().error) throw new Error(q().error)
+}
+
+/** His rules and choices for Q as his other computer has them. The chat comes by its days. */
+export async function replaceMemory(raw: string): Promise<void> {
+  const { prefs, facts } = q()
+  const read = readSaved(raw, prefs)
+  if (!read || read.lost !== '' || !canWrite()) throw new Error('This memory of Q’s cannot be read here.')
+  const theirs = new Set(read.saved.facts.map((fact) => fact.id))
+  // Told to Q this very moment: with theirs.
+  const since = facts.filter((fact) => !settled.has(fact.id) && !theirs.has(fact.id))
+  patch({ facts: [...since, ...read.saved.facts], prefs: { ...read.saved.prefs, activatedAt: prefs.activatedAt || read.saved.prefs.activatedAt } })
+  save()
+  if (q().error) throw new Error(q().error)
+}
+
+/**
+ * The chat he is in on his other computer opens here too, when this one is behind it and he is not
+ * in the middle of anything with Q here. A chat that shows is never taken from under his eyes.
+ */
+export function openTheirChat(page: PageStore): void {
+  const rows = Object.entries(page).flatMap(([key, value]) => (key.startsWith(daysKey('chat')) ? dayRows(value) : []))
+  const newest = byTime(rows.flatMap((row) => readLine(row) ?? [])).at(-1)
+  const { thread, lines, busy, working } = q()
+  if (!newest || newest.thread === '' || newest.thread === thread || busy || working || hasDraft()) return
+  const last = lines.findLast((line) => line.thread === thread)
+  if (last && (last.at >= newest.at || document.querySelector('.app')?.getAttribute('data-tab') === 'q')) return
+  startThread(newest.thread)
 }

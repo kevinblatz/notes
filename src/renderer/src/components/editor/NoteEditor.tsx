@@ -13,7 +13,7 @@ import { emptyDoc, extractCaptions, extractPlainText, IMAGE_NODE, SUGGESTED_TAGS
 import { drawingScaleAttr } from '@shared/drawing'
 import { qDefault, qMarkOf, type QMark } from '@shared/qSwitch'
 import { collectTags } from '@shared/search'
-import type { NoteVersion, RichDoc, RichNode } from '@shared/types'
+import type { Note, NoteVersion, RichDoc, RichNode } from '@shared/types'
 import { api } from '../../lib/api'
 import { overlayDepth, useEscape } from '../../lib/escape'
 import { glow } from '../../lib/glow'
@@ -23,6 +23,7 @@ import { sanitizePastedHtml } from '../../lib/pasteSanitizer'
 import { getSpeller, loadSpelling, useSpeller } from '../../lib/spelling'
 import { leaveNote, noteSaved, noteSaveState, openLink, saveNoteQ, setActiveEditor, setActiveSaver, toast, type EditorHandle } from '../../state/actions'
 import { cleanMessage, NoteSaver, type SaveState } from '../../state/saver'
+import { wordsTogether } from '../../state/together'
 import { appNow, getState, useStore, type CaretHint, type View } from '../../state/store'
 import { editEntries, openedFromKeyboard, spellingEntries } from '../editMenu'
 import { ErrorBoundary } from '../ErrorBoundary'
@@ -37,6 +38,7 @@ import { bringBack, versionEntries } from './earlierVersions'
 import { appendLogEntries, buildExtensions, hintAt, openable, positionFromHint, removeImageNode, syncSelectionFromPage } from './extensions'
 import { FormatBar, SelectionBubble } from './FormatBar'
 import { keys } from '../../lib/platform'
+import { putInPlace } from './inPlace'
 import { useKeyboardHome } from './keyboardHome'
 import { pasteImageFiles } from './pasteImages'
 import { dropPlace } from './pictureDrag'
@@ -244,6 +246,8 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
   const lastBox = useRef<HTMLElement | null>(null)
 
   const editorRef = useRef<Editor | null>(null)
+  /** Words from his other computer are going in: they are stored already, and nothing he wrote. */
+  const takingIn = useRef(false)
   const extensions = useMemo(
     () => [
       ...buildExtensions({
@@ -307,12 +311,21 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
       }
     },
     onUpdate: ({ editor: current }) => {
-      saverRef.current?.touch()
+      if (!takingIn.current) saverRef.current?.touch()
       tagsBefore.current = null
       setHead(headText(current))
     }
   })
   editorRef.current = editor
+
+  /** The title changed under him: his caret stays where it was in it. */
+  const putTitle = (next: string): void => {
+    const box = document.activeElement instanceof HTMLTextAreaElement && document.activeElement.classList.contains('focus-title') ? document.activeElement : null
+    const [from, to] = [box?.selectionStart ?? 0, box?.selectionEnd ?? 0]
+    setTitle(next)
+    titleRef.current = next
+    if (box) requestAnimationFrame(() => box.setSelectionRange(from, to))
+  }
 
   // The title as Organize (and its undo) reads and writes it.
   const titleAccess = useRef<TitleAccess>({
@@ -379,7 +392,25 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
         setSaveState(state)
         noteSaveState(state)
       },
-      onSaved: noteSaved
+      onSaved: noteSaved,
+      onTakeIn: (theirs, base, typed) => {
+        if (editor.isDestroyed) return typed
+        const doc = (note: Pick<Note, 'content'>, plainText: string): RichDoc => editor.schema.nodeFromJSON(openable({ content: note.content, plainText })).toJSON() as RichDoc
+        const came = { title: theirs.title, content: doc(theirs, theirs.plainText), tags: theirs.tags }
+        const here = { title: titleRef.current.trim() || null, content: editor.getJSON() as RichDoc, tags: tagsRef.current }
+        const next = typed ? wordsTogether({ ...base, content: doc(base, base.plainText) }, here, { ...theirs, ...came }) : came
+        takingIn.current = true
+        try {
+          putInPlace(editor, doc(next, extractPlainText(next.content)))
+        } finally {
+          takingIn.current = false
+        }
+        if (next.title !== here.title) putTitle(next.title ?? '')
+        setTags(next.tags)
+        tagsRef.current = next.tags
+        if (!qFlipped.current) setQMark(qMarkOf(theirs))
+        return typed && JSON.stringify([next.title, next.tags, next.content]) !== JSON.stringify([came.title, came.tags, came.content])
+      }
     })
     saverRef.current = saver
     setActiveSaver(saver)

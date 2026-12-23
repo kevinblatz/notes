@@ -92,6 +92,12 @@ mac:
   extendInfo:
     # macOS puts what cannot be seen to sleep; the candle timer and the banner go on while the notes are hidden.
     LSAppNapIsDisabled: true
+    # Said once by macOS before the app may open his cloud folder ("Sync computers").
+    NSFileProviderDomainUsageDescription: Sync computers keeps your notes the same on your PC and this Mac, through a folder of yours here.
+    NSDocumentsFolderUsageDescription: Sync computers uses the folder you chose here to keep your PC and this Mac the same.
+    NSDesktopFolderUsageDescription: Sync computers uses the folder you chose here to keep your PC and this Mac the same.
+    NSRemovableVolumesUsageDescription: Sync computers uses the folder you chose here to keep your PC and this Mac the same.
+    NSNetworkVolumesUsageDescription: Sync computers uses the folder you chose here to keep your PC and this Mac the same.
     NSScreenCaptureUsageDescription: Snapshot puts a picture of your chart in today's log. It stays on this Mac.
 dmg:
   title: Trading Notes ${version}

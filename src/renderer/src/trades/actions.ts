@@ -59,6 +59,8 @@
  *                                    reached by the global hotkey.
  */
 import { BOOK_NAME, BOOKS, bookOf, calendarNames, calendarsOf, changedIn, daySlot, inBoth, inCalendarsOf, legBook, movedTo, otherBook, seenIn, shownIn, slotOfRecord, standsIn, withBook, withPartBooks } from '@shared/trades/book'
+import { canon } from '@shared/sync/canon'
+import { mergeConfig } from '@shared/sync/mergeLists'
 import { entriesToCsv } from '@shared/trades/csv'
 import { captionWith } from '@shared/pictureWords'
 import { isLive } from '@shared/trades/query'
@@ -89,10 +91,11 @@ import { newId } from '../lib/ids'
 import { motionReduced } from '../lib/flip'
 import { pictureForTrade } from '../lib/images'
 import { finishOpenFields } from '../lib/leaving'
-import { announce, registerFlusher, reportUnsavedFrom, toast } from '../state/actions'
+import { announce, flushAll, registerFlusher, reportUnsavedFrom, toast } from '../state/actions'
 import { endInlineTyping } from '../state/hotkeys'
 import { cleanMessage, DEBOUNCE_MS, MAX_WAIT_MS, RETRY_DELAYS } from '../state/saver'
 import { appNow, getState, setState } from '../state/store'
+import { dataTogether } from '../state/together'
 import { arrivalRole } from './entry/model'
 import { zoneName } from './format'
 import { allEntries, dayTradesOf, lastEntryWithLegs, showingBook } from './select'
@@ -173,6 +176,91 @@ export async function resetJournal(): Promise<void> {
   clearTrades()
   syncUnsaved()
   if (inUse) await ensureJournalLoaded()
+}
+
+/** He is writing on it, or its write is on its way: the window's stands, and that write puts both together. */
+const inHand = (id: string): boolean => {
+  const lane = lanes.get(id)
+  return !!lane && (lane.dirty || lane.running !== null || lane.held !== null)
+}
+
+/** What the window's side of the syncing asks (state/sync.ts). */
+export const notStored = (): string[] => [...lanes.keys()].filter(inHand)
+export const isImporting = (): boolean => getTrades().importing !== null
+export const setupOpen = (): boolean => getTrades().setup !== null
+/** The trades or the day of the page that shows. */
+export function onPage(): string[] {
+  const state = getTrades()
+  const page = topPage(state)
+  if (!page) return []
+  if (page.kind === 'entry') return [page.entryId]
+  if (page.kind === 'compare') return [page.pinnedId, ...page.otherIds]
+  if (page.kind !== 'day') return page.ids.slice(page.index, page.index + 1)
+  return BOOKS.flatMap((book) => state.days[daySlot(book, page.day)]?.id ?? [])
+}
+
+/**
+ * Trades, day pages or the setup came in from his other computer: they are read again, and the page
+ * he is on, the calendar, the list's place and what he is writing stay as they are.
+ */
+export async function takeInJournal(): Promise<void> {
+  if (loading) await loading
+  if (!getTrades().loaded) return
+  // What a box holds goes to its trade first, on the revision it was written on.
+  await flushAll()
+  const started = epoch
+  const snapshot = await api.loadJournal(computerZone() ?? undefined)
+  if (started !== epoch) return
+  const now = getTrades()
+  const changed = new Set<string>()
+  const records: Entry[] = []
+  const entries: Record<string, Entry> = {}
+  const here = new Set<string>()
+  const keep = (entry: Entry): void => {
+    if (entry.data.kind === 'day') records.push(entry)
+    else entries[entry.id] = entry
+  }
+  for (const entry of snapshot.entries) {
+    if (entry.data.draft) continue
+    here.add(entry.id)
+    const held = entryById(entry.id, now)
+    if (held && (inHand(entry.id) || held.revision === entry.revision)) keep(held)
+    else {
+      lanes.delete(entry.id)
+      changed.add(entry.id)
+      keep(entry)
+    }
+  }
+  const gone = new Set<string>()
+  for (const entry of [...Object.values(now.entries), ...Object.values(now.days), ...Object.values(now.dayExtras).flat()]) {
+    if (here.has(entry.id)) continue
+    // One he has just made is not stored yet.
+    if (inHand(entry.id)) keep(entry)
+    else {
+      gone.add(entry.id)
+      lanes.delete(entry.id)
+    }
+  }
+  const differs = changed.size > 0 || gone.size > 0
+  setTrades({
+    ...(differs ? { entries, ...splitDayRecords(records) } : {}),
+    // An Undo that puts back all of an earlier trade would take the other computer's words out with it.
+    ...(differs ? { undo: now.undo.filter((step) => !((step.kind === 'data' || step.kind === 'trash') && changed.has(step.id)) && !(step.kind === 'data' && gone.has(step.id))) } : {})
+  })
+  takeInConfig(snapshot.config)
+  if (gone.size > 0) dropPages((page) => (page.kind === 'entry' && gone.has(page.entryId)) || (page.kind === 'compare' && gone.has(page.pinnedId)))
+  for (const id of changed) closeIfElsewhere(id)
+}
+
+/** The setup as it is stored now. What the tab remembers (its view, its calendar) is this computer's own. */
+function takeInConfig(stored: JournalConfig): void {
+  const { config } = getTrades()
+  const mine = configDirty || configRunning !== null
+  const next = { ...(mine && configStored ? mergeConfig({ base: configStored, here: config, hereAt: 1, theirs: stored, theirsAt: 0 }).value : stored), ui: config.ui }
+  configStored = stored
+  if (canon(next) === canon(config)) return
+  setTrades({ config: next })
+  if (mine) void writeConfig()
 }
 
 // ---------------------------------------------------------------- the store's slots
@@ -312,11 +400,17 @@ async function drain(id: string, lane: Lane): Promise<boolean> {
     try {
       // A box that holds nothing leaves nothing behind: never stored, and removed again once emptied.
       if (!(sent.draft && isEmptyEntry(sent) && !lane.stored)) {
-        const stored = await write(entry, lane)
+        const { entry: stored, joined } = await write(entry, lane)
         if (started !== epoch) return false
         lane.stored = stored
         lane.failures = 0
-        const now = entryById(id)
+        let now = entryById(id)
+        if (now && joined && now.data !== sent) {
+          // He typed on while the words of his other computer went in: on top of them.
+          const data = dataTogether(sent, now.data, stored.data).data
+          if (lane.held === now.data) lane.held = data
+          now = { ...now, data }
+        }
         if (now?.data === sent || lane.held === sent) lane.held = null
         // Typed on meanwhile: his newer words stay, on the revision just stored.
         if (now) putEntry(now.data === sent ? stored : { ...now, revision: stored.revision, createdAt: stored.createdAt })
@@ -370,15 +464,35 @@ async function drain(id: string, lane: Lane): Promise<boolean> {
 
 class GoneError extends Error {}
 
-async function write(entry: Entry, lane: Lane): Promise<Entry> {
+/** `joined`: words from his other computer were in it by then, and what is stored now has both. */
+async function write(entry: Entry, lane: Lane): Promise<{ entry: Entry; joined: boolean }> {
   // Never cut: more than an entry can keep stays where he typed it, and he is told.
   if (tooLong(entry.data)) throw new Error(`It is longer than one entry can keep (${MAX_PARAGRAPH.toLocaleString('en-US')} characters).`)
-  if (!lane.stored) return (await api.createEntry({ id: entry.id, data: entry.data })).entry
-  let result = await api.saveEntry({ id: entry.id, expectedRevision: lane.stored.revision, data: entry.data })
-  if (result.status === 'stale') result = await api.saveEntry({ id: entry.id, expectedRevision: result.current.revision, data: entry.data })
-  if (result.status === 'ok') return result.entry
+  if (!lane.stored) return { ...(await api.createEntry({ id: entry.id, data: entry.data })), joined: false }
+  let base = lane.stored
+  let { data } = entry
+  let result = await api.saveEntry({ id: entry.id, expectedRevision: base.revision, data })
+  let joined = false
+  for (let tries = 0; result.status === 'stale' && tries < 3; tries++) {
+    const { current } = result
+    if (canon(current.data) !== canon(base.data)) {
+      const both = dataTogether(base.data, data, current.data)
+      data = both.data
+      joined = true
+      // Where both changed one field his stands, and theirs is in Trash as it was.
+      if (both.spare) await keepSpare(both.spare)
+    }
+    base = current
+    result = await api.saveEntry({ id: entry.id, expectedRevision: current.revision, data })
+  }
+  if (result.status === 'ok') return { entry: result.entry, joined }
   if (result.status === 'missing') throw new GoneError('It is no longer in the journal.')
   throw new Error('It changed elsewhere.')
+}
+
+async function keepSpare(data: EntryData): Promise<void> {
+  const { entry } = await api.createEntry({ id: newId(), data })
+  setState({ trashCount: (await api.trashEntry(entry.id, true)).trashCount })
 }
 
 /** Resolves once everything known about this entry is written: true when it is, false when a write failed. What a failed write left waiting is tried again. */
