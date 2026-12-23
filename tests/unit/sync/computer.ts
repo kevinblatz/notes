@@ -116,7 +116,10 @@ export class Computer {
             return false
           }
           for (const key of [...Object.keys(page), ...gone]) if (!isPageKey(key)) this.thrown.push(`the window was given a key that is not its own: ${key}`)
-          const changes = mode === 'replace' ? { ...page, ...Object.fromEntries(gone.map((key) => [key, null])) } : addPage(library.getPageStore(), page)
+          const changes: Record<string, string | null> = mode === 'replace' ? { ...page, ...Object.fromEntries(gone.map((key) => [key, null])) } : addPage(library.getPageStore(), page)
+          // It writes the memory its own way: what is only its own stays.
+          const mine = library.getPageStore()[MEMORY]
+          if (mode === 'replace' && page[MEMORY] !== undefined && mine !== undefined) changes[MEMORY] = JSON.stringify({ ...(JSON.parse(mine) as object), facts: (JSON.parse(page[MEMORY]) as { facts: unknown }).facts })
           library.savePageStore(changes, { at: this.now() })
           return true
         },
@@ -198,6 +201,13 @@ export class Computer {
   printEntry(entry: Entry | null): string {
     if (!entry) return ''
     return canonical({ data: { ...entry.data, shots: entry.data.shots.map((shot) => ({ ...shot, attachmentId: this.picture(shot.attachmentId) })) }, createdAt: entry.createdAt, trashed: entry.deletedAt !== null })
+  }
+
+  /** What a window changes by itself, all day, on each computer another way: that is nobody else's. */
+  fuss(): void {
+    const memory = this.library.getPageStore()[MEMORY]
+    const own = memory === undefined ? {} : { [MEMORY]: JSON.stringify({ ...(JSON.parse(memory) as object), reminders: [`${this.name} ${this.now()}`], thread: this.name }) }
+    this.library.savePageStore({ [SIGHTS]: `{"${this.name}":${this.now()}}`, ...own }, { at: this.now() })
   }
 
   page(): PageStore {

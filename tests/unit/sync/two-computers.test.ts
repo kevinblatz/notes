@@ -424,6 +424,7 @@ describe('while he works', () => {
       const before = JSON.stringify([files(world, pc), files(world, mac)])
       const heard = [pc.applied.length, mac.applied.length]
       for (let n = 0; n < 60; n++) {
+        for (const c of [pc, mac]) c.fuss()
         await rounds(world, pc, 1, 30 * SECOND)
         await rounds(world, mac, 1, 30 * SECOND)
         world.cloud.step(FAIR, none)

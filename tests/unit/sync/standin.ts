@@ -11,7 +11,7 @@ import { gunzipSync, gzipSync } from 'node:zlib'
 import { isPageKey } from '@shared/pageStore'
 import type { Entry } from '@shared/trades/types'
 import type { NoteRecord } from '../../../src/main/store/db'
-import type { OpenSync } from './computer'
+import { MEMORY, type OpenSync, SIGHTS } from './computer'
 
 export type StandInFault = 'talks for ever' | 'doubles' | 'loses pictures' | 'throws' | 'brings back' | 'freezes' | 'cuts a word'
 
@@ -40,7 +40,7 @@ export const standIn =
       now.set('config/all', db.getJournalConfig())
       now.set('board/all', db.getLayout().rows.map((row) => row.notes))
       now.set('pins/all', db.getPins())
-      for (const [key, value] of Object.entries(library.getPageStore())) if (key !== 'tn.q.behavior.seen.1') now.set(`page/${key}`, value)
+      for (const [key, value] of Object.entries(library.getPageStore())) if (key !== SIGHTS) now.set(`page/${key}`, key === MEMORY ? JSON.stringify({ facts: (JSON.parse(value) as { facts: unknown }).facts }) : value)
       for (const day of db.candles.all()) now.set(`candles/${day.day}|${day.symbol}`, { ...day, bytes: Buffer.from(day.bytes).toString('base64') })
       for (const key of Object.keys(kept.items)) if (!now.has(key)) now.set(key, null)
       for (const [key, value] of now) {

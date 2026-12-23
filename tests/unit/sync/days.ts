@@ -13,7 +13,7 @@ import type { NoteRecord } from '../../../src/main/store/db'
 import { makePng, tempDir } from '../helpers'
 import { madeDay } from '../made-candles'
 import { Cloud, FAIR, type Weather } from './cloud'
-import { Computer, LESSONS, MEMORY, type OpenSync, SIGHTS } from './computer'
+import { Computer, LESSONS, MEMORY, type OpenSync } from './computer'
 import { dice, disk, type Fault, seedIds } from './guard'
 import { blocksOf, Truth, wordsIn } from './truth'
 
@@ -482,7 +482,7 @@ export class World {
       this.clock.now += 50_000
       for (const c of this.computers) {
         // The window works some of its own things out again.
-        c.library.savePageStore({ [SIGHTS]: `{"${c.name}":${c.now()}}` }, { at: c.now() })
+        c.fuss()
         await c.tick('quiet')
         this.cloud.step(FAIR, () => 0)
       }
