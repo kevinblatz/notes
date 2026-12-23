@@ -47,6 +47,7 @@ interface Actions {
 }
 const actions = await vi.importActual<Actions>('../../../src/renderer/src/trades/actions')
 const { placeWriteUp } = await vi.importActual<{ placeWriteUp: (day: string, text: string) => Promise<{ kind: string }> }>('../../../src/renderer/src/trades/day/writeUp')
+const { flushDrafts } = await vi.importActual<{ flushDrafts: () => Promise<boolean> }>('../../../src/renderer/src/state/drafts')
 const { clearTrades, getTrades } = await import('../../../src/renderer/src/trades/store')
 const { allRecords } = await import('../../../src/renderer/src/trades/select')
 const { applyImport, idBook, readFiles, reviewOf, startingChoices, stepsOf, withLine } = await import('../../../src/renderer/src/trades/import/flow')
@@ -65,6 +66,8 @@ beforeEach(async () => {
 afterEach(async () => {
   clearTrades()
   await actions.resetJournal()
+  // Words an Undo put back in the day's box are on their way to the file: they arrive before the window goes.
+  expect(await flushDrafts()).toBe(true)
   lib().close()
   vi.unstubAllGlobals()
   cleanupTempDirs()
