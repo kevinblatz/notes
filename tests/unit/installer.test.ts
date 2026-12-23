@@ -193,8 +193,11 @@ function run(name: string, computer: Computer, variables: Record<string, string>
       if (which === 'IS_POWERSHELL_AVAILABLE') v['IsPowerShellAvailable'] = computer.powershell ? '0' : '1'
       else if (which === 'FIND_PROCESS') v[rest[2]!.slice(1)] = alive() ? '0' : '1'
       else if (which === 'KILL_PROCESS') {
-        computer.did.push('ended by force')
-        computer.running = false
+        // Without PowerShell it is taskkill /FI "PID ne $pid", which refuses to run without a number.
+        if (computer.powershell || /^\d+$/.test(v['pid'] ?? '')) {
+          computer.did.push('ended by force')
+          computer.running = false
+        }
       } else if (which === '_CHECK_APP_RUNNING') {
         if (alive()) computer.did.push('he is asked')
       } else throw new Error(`not expected: ${which}`)

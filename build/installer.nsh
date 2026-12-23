@@ -71,6 +71,9 @@
       ${EndIf}
       SendMessage $R3 0x0016 1 1 /TIMEOUT=3000 ; WM_ENDSESSION
       Sleep 500
+      ; Without PowerShell this ends every "Trading Notes.exe" but the one with this number, and does
+      ; nothing at all without a number. The setup itself has another name, so none is left out.
+      StrCpy $pid 0
       !insertmacro KILL_PROCESS "${APP_EXECUTABLE_FILENAME}" 1
       StrCpy $R2 5
       ${Break}
