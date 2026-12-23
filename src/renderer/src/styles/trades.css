@@ -54,8 +54,16 @@
   background: var(--line);
 }
 
+/* The + for a new note, right after the tabs. */
+.titlebar-new.icon-button {
+  height: 24px;
+  margin-left: 2px;
+  -webkit-app-region: no-drag;
+}
+
 @media (max-width: 480px) {
   .titlebar-tabs button { padding-inline: 4px; }
+  .titlebar-new.icon-button,
   .titlebar-controls .icon-button { width: 24px; }
 }
 .titlebar-tabs [data-testid='tab-q'] {

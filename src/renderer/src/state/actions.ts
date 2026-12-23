@@ -325,6 +325,13 @@ export async function nextNote(files?: File[], pasted?: Pasted): Promise<void> {
   if (await closeNote()) startDraft({ kind: 'row', index: Number.MAX_SAFE_INTEGER }, files, pasted)
 }
 
+/** The + at the top of the window: a new note, from wherever he is. */
+export async function newNote(): Promise<void> {
+  if (!(await switchTab('notes'))) return
+  closeImagePreview()
+  await nextNote()
+}
+
 /**
  * Files dropped on the notes that are for the journal: the copier's export goes to its import
  * sheet, as if it had been dropped on Trades. False when there are none.

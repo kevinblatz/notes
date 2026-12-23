@@ -1,9 +1,9 @@
 /**
- * The slim strip at the top: the tabs (Notes, Trades, News, Q), a drag region, the window opacity
- * control, the settings gear (the only other permanent toolbar button) and the two essential
- * window controls. The centre stays an empty drag strip at every width.
+ * The slim strip at the top: the tabs (Notes, Trades, News, Q) with the + for a new note beside
+ * them, a drag region, the window opacity control, the settings gear and the two essential window
+ * controls. The centre stays an empty drag strip at every width.
  */
-import { Archive, BookOpen, EyeOff, Minus, MonitorSmartphone, Pin, Power, Search, Settings, SlidersHorizontal, Trash2, X } from 'lucide-react'
+import { Archive, BookOpen, EyeOff, Minus, MonitorSmartphone, Pin, Plus, Power, Search, Settings, SlidersHorizontal, Trash2, X } from 'lucide-react'
 import {
   useEffect,
   useId,
@@ -33,6 +33,7 @@ import {
   flushAll,
   getOpacityLive,
   journal,
+  newNote,
   openPanel,
   setGearOpen,
   setSolidWhileInUse,
@@ -328,6 +329,7 @@ export function TitleBar() {
   const trashCount = useStore((s) => s.trashCount)
   const pinCount = useStore((s) => s.pins.length)
   const shortcut = useStore((s) => s.shortcut)
+  const inNotes = useStore((s) => s.tab === 'notes')
   const gear = useRef<HTMLButtonElement>(null)
 
   const hide = (): void => {
@@ -355,6 +357,10 @@ export function TitleBar() {
   return (
     <header className="titlebar">
       <TitleTabs />
+      {/* Pressed, it leaves the caret where it is until the new note has it. */}
+      <IconButton label="New note" hint={inNotes ? 'Ctrl+N' : undefined} className="titlebar-new" onMouseDown={(event) => event.preventDefault()} onClick={() => void newNote()} data-testid="new-note">
+        <Plus size={16} />
+      </IconButton>
       <div className="titlebar-drag" onDoubleClick={() => void api.windowAction('toggle-maximize')} />
       <div className="titlebar-controls">
         <CandleChip />

@@ -23,7 +23,7 @@ import { useStore, type CaretHint } from '../state/store'
 import { fadeOf } from './cardFade'
 import { NoteContent } from './NoteContent'
 import { NoteStamps } from './NoteStamps'
-import { openNotePictures, pictureEntries, picturesWithWords } from './pictureMenu'
+import { openNotePictures, pictureEntries, picturesWithWords, under } from './pictureMenu'
 import { IconButton, MenuList, Popover, type MenuEntry } from './ui'
 
 interface Props {
@@ -130,8 +130,10 @@ export const NoteCard = memo(function NoteCard({ note, rowId, slot, paired, pinn
     // Finishing a text selection inside the note is not a request to open it.
     const selection = window.getSelection()
     if (selection && !selection.isCollapsed && selection.toString().trim().length > 0 && event.currentTarget.contains(selection.anchorNode)) return
-    // On the fade the note goes on, and he wants its end.
-    openNote(note.id, note.collapsed || event.clientY >= fadeOf(event.currentTarget) ? null : caretHintAt(event.currentTarget, event.clientX, event.clientY))
+    // On the fade the note goes on, and he wants its end; on a picture he writes on under it.
+    const picture = target.closest('.note-image')
+    const place = picture ? under(note.content, [...event.currentTarget.querySelectorAll('.note-image')].indexOf(picture)) : caretHintAt(event.currentTarget, event.clientX, event.clientY)
+    openNote(note.id, note.collapsed || event.clientY >= fadeOf(event.currentTarget) ? null : place)
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
@@ -155,7 +157,7 @@ export const NoteCard = memo(function NoteCard({ note, rowId, slot, paired, pinn
   const nth = menu?.picture ?? -1
   const clicked = useMemo(() => (nth < 0 ? undefined : picturesWithWords(note.content)[nth]), [nth, note.content])
   const entries: MenuEntry[] = !menuOpen ? [] : [
-    ...(clicked ? [...pictureEntries(clicked, () => openNotePictures(note.content, nth)), { kind: 'separator' as const }] : []),
+    ...(clicked ? [...pictureEntries(clicked, () => openNotePictures(note.content, nth, note.id)), { kind: 'separator' as const }] : []),
     { label: 'Open', icon: <Pencil size={15} />, hint: 'Enter', onSelect: () => openNote(note.id) },
     { label: pinned ? 'Unpin' : 'Pin', icon: pinned ? <PinOff size={15} /> : <Pin size={15} />, onSelect: pin },
     {
@@ -245,7 +247,7 @@ export const NoteCard = memo(function NoteCard({ note, rowId, slot, paired, pinn
             doc={note.content}
             onToggleTask={(index, checked) => toggleTask(note.id, index, checked)}
             onOpenLink={(href) => void openLink(href)}
-            onOpenImage={(_id, _caption, nth) => openNotePictures(note.content, nth)}
+            onOpenImage={(_id, _caption, nth) => openNotePictures(note.content, nth, note.id)}
           />
         </div>
       )}

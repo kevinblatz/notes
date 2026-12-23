@@ -16,10 +16,12 @@ export interface ShotImageProps {
   variant?: 'preview' | 'full'
   box?: PictureBox
   onOpen?: () => void
+  /** What the button does, where that is not to open the picture. */
+  label?: string
   className?: string
 }
 
-export function ShotImage({ shot, variant = 'preview', box, onOpen, className }: ShotImageProps) {
+export function ShotImage({ shot, variant = 'preview', box, onOpen, label, className }: ShotImageProps) {
   const { missing, again, onError } = useLatePicture(shot.attachmentId)
   const asked = box ? pictureIn(box, shot.attachmentId, shot) : { src: attachmentUrl(shot.attachmentId, variant) }
   const picture = missing ? (
@@ -39,7 +41,7 @@ export function ShotImage({ shot, variant = 'preview', box, onOpen, className }:
   )
   const classes = `shot-image${missing ? ' is-missing' : ''}${className ? ` ${className}` : ''}`
   return onOpen && !missing ? (
-    <button type="button" className={classes} onClick={onOpen} aria-label={shot.caption ? `Open picture: ${shot.caption}` : 'Open picture'}>
+    <button type="button" className={classes} onClick={onOpen} aria-label={label ?? (shot.caption ? `Open picture: ${shot.caption}` : 'Open picture')}>
       {picture}
     </button>
   ) : (

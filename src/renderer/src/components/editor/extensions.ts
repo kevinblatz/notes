@@ -18,10 +18,12 @@ import { drawingScaleAttr } from '@shared/drawing'
 import { pictureForNote } from '../../lib/images'
 import { appNow, type CaretHint } from '../../state/store'
 import { EntryTimes, KEEP_TIMES, pictureLabel } from './entryTimes'
+import { freeLine } from './freeLine'
 import { ImageNodeView } from './ImageNodeView'
 import { pictureDrag } from './pictureDrag'
 import { pictureSheets } from './pictureSheets'
 import { afterItsWords, isPicture, kindIn, kindsIn, ON_TOP, picturesApart, TYPED_FOR_IT } from './pictureWords'
+import { syncSelectionFromPage } from './selection'
 import { Kit, TypedLists } from './typedLists'
 
 const numberAttr = (name: string, fallback: number | null) => ({
@@ -104,7 +106,7 @@ export const NoteImage = Node.create({
 })
 
 /** The caret on a text line of its own after a selected picture: the empty line under it, else a new one. Null when no picture is selected. */
-function caretAfterPicture(state: EditorState): Transaction | null {
+export function caretAfterPicture(state: EditorState): Transaction | null {
   const { selection } = state
   if (!(selection instanceof NodeSelection) || selection.node.type.name !== IMAGE_NODE) return null
   const tr = state.tr
@@ -178,10 +180,10 @@ const KeepPictures = Extension.create({
   }
 })
 
-/** A picture and the words under it are one thing: on one sheet, dragged together, and no line passes to another picture by itself. */
+/** A picture and the words under it are one thing: on one sheet, dragged together, and no line passes to another picture by itself. A click outside a sheet writes outside it. */
 const PictureWords = Extension.create({
   name: 'pictureWords',
-  addProseMirrorPlugins: () => [pictureSheets(), pictureDrag(), picturesApart()]
+  addProseMirrorPlugins: () => [pictureSheets(), pictureDrag(), picturesApart(), freeLine()]
 })
 
 /** The words of a copied slice for other apps: one line for each line of the note. */
@@ -507,31 +509,6 @@ export function removeImageNode(editor: Editor, attachmentId: string): void {
   if (!found) return
   editor.view.dispatch(closeHistory(editor.state.tr.delete(found.pos, found.pos + found.node.nodeSize)))
   endUndoStep(editor)
-}
-
-/**
- * Bring the editor's selection in line with the caret the page shows. The browser moves the caret
- * for a click and for arrow keys itself, and the editor reads it on the next selection event, which
- * on a busy computer comes after the next key. Called before a key acts, and just before the
- * keyboard moves elsewhere, so the caret can be put back exactly where it was.
- */
-export function syncSelectionFromPage(editor: Editor): void {
-  if (editor.isDestroyed) return
-  const { view } = editor
-  const selection = view.dom.ownerDocument.getSelection()
-  const { anchorNode, focusNode } = selection ?? {}
-  if (!selection || !anchorNode || !focusNode || !view.dom.contains(anchorNode) || !view.dom.contains(focusNode)) return
-  try {
-    const { doc, selection: current, tr } = view.state
-    const $anchor = doc.resolve(view.posAtDOM(anchorNode, selection.anchorOffset))
-    const $head = doc.resolve(view.posAtDOM(focusNode, selection.focusOffset))
-    if (current.anchor === $anchor.pos && current.head === $head.pos) return
-    // A selected picture or a caret between blocks is the editor's own, till the page's caret stands in a line.
-    if (!(current instanceof TextSelection) && !($anchor.parent.inlineContent && $head.parent.inlineContent)) return
-    view.dispatch(tr.setSelection(TextSelection.between($anchor, $head)).setMeta('addToHistory', false))
-  } catch {
-    // The page's caret is somewhere the editor does not map; keep the editor's own.
-  }
 }
 
 /** Marks the step that put a picture in the note. */

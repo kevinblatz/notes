@@ -83,7 +83,7 @@ test('paste a screenshot, add text, import another image; everything survives a 
   // The board shows the preview; the larger view loads the full-resolution original.
   const boardWidths = await loaded('.note .note-image img')(page)
   expect(Math.max(...boardWidths)).toBeLessThanOrEqual(1800)
-  await notes(page).first().locator('.note-image-button').nth(1).click()
+  await notes(page).first().locator('.note-image-zoom').nth(1).click()
   await expect(page.getByTestId('image-preview')).toBeVisible()
   await expect.poll(async () => (await loaded('[data-testid="image-preview"] img')(page))[0]).toBe(2400)
   // Real zoom (the viewer the trade page uses): the readout is against the picture's own pixels, and one press goes 1.4 times closer.

@@ -8,6 +8,7 @@ import type { RichDoc } from '@shared/types'
 import { picturesToPaste } from '../../lib/images'
 import { useLatePicture } from '../../lib/latePictures'
 import { openNotePictures } from '../pictureMenu'
+import { getState } from '../../state/store'
 import { SpellTextArea } from '../SpellInput'
 import { openDrawing } from './drawingSession'
 import { labelData, pictureLabel } from './entryTimes'
@@ -29,7 +30,10 @@ export function ImageNodeView({ node, updateAttributes, selected, editor, getPos
   const written = pictureLabel(decorations)
 
   const at = (): number | undefined => (typeof getPos === 'function' ? getPos() : undefined)
-  const openBigger = (): void => openNotePictures(editor.getJSON() as RichDoc, picturesBefore(editor.state.doc, at() ?? 0))
+  const openBigger = (): void => {
+    const { view } = getState()
+    if (view.mode === 'note') openNotePictures(editor.getJSON() as RichDoc, picturesBefore(editor.state.doc, at() ?? 0), view.noteId)
+  }
 
   const startResize = (event: ReactPointerEvent<HTMLSpanElement>): void => {
     event.preventDefault()

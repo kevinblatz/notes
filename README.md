@@ -335,9 +335,11 @@ Settings (Ctrl + Shift + Space was the default before).
 
 | Do this | To |
 | --- | --- |
+| Click the **+** beside the tabs | Start a note, from wherever you are: the board, an open note (it is logged first), Trades, News or Q. Then **Ctrl + V** puts your chart in it. |
 | Click empty space on the board | Start a note right there: between two notes, beside one, or at the end. |
 | **Enter** on the board (no note chosen), or **Ctrl + N** | Start a note at the end without the mouse. In an open note, **Ctrl + N** logs it and starts the next one. |
-| Click a note | Open it for editing, with the caret where you clicked. |
+| Click a note | Open it for editing, with the caret where you clicked. On one of its pictures: under that picture, after its words. The button in the picture's corner opens it bigger instead. |
+| Click anywhere in the open note | Write there: on a line, beside it, above the first picture, between two, or under the last. |
 | **Enter** | New paragraph. |
 | **Tab** | Move a list item in (**Shift + Tab** moves it out). In any other line it does nothing, so it never takes the keyboard out of your words. |
 | **Ctrl + Enter**, *Log note*, *Back*, or **Esc** | Return to the board, or to the note you were in when you opened this one from Find, a trade or Q. The note is kept either way. |
@@ -352,7 +354,7 @@ Settings (Ctrl + Shift + Space was the default before).
 | Right-click an underlined word | Pick one of up to four suggestions, or *Add to dictionary*. |
 | Click an image, drag its corner | Resize it (the proportions are kept). Type in the field right under it to add a caption. |
 | Drag an image | Move it. The words under it go with it: see *A picture and the words under it* below. |
-| Right-click an image, in the note or on its card | *Open bigger*, *Copy picture* (or click it and press **Ctrl + C**) to paste it in any other app, *Save picture as*. In the bigger view its words stand under it with their times, and the arrow keys go through the note's other pictures. |
+| Right-click an image, in the note or on its card | *Open bigger*, *Copy picture* (or click it and press **Ctrl + C**) to paste it in any other app, *Save picture as*. In the bigger view its words stand under it with their times, and the arrow keys go through the note's other pictures. Click those words, or the pencil at the top, to write on in the note. |
 | Point at an image in an open note, then the pencil (**Draw on this**) | Mark it up: see *Drawing* below. |
 | Type a long title or caption | It wraps onto as many lines as it needs, so all of it stays readable in a narrow window (on the board too). It is still one line of text: **Enter** in the title goes on to the note text (so does **↓** on the title's last line), **Enter** in a caption goes back to the note text, and a pasted line break becomes a space. **Ctrl + Z** there takes back only what was typed or pasted there, never the note text. |
 | **Ctrl + click** a link while editing | Open it in your browser. On the board a plain click opens it. |
@@ -374,6 +376,8 @@ older notes have it when you open them.
 - Paste, type, paste, type: each chart has its own words. **Enter** goes on under the same chart;
   **Enter** twice starts something new. Charts pasted right after each other share the words under
   the last one.
+- Click on the sheet and you write on it. Click above it, between two sheets or under the last one and
+  you get a line of its own right there, on none of them. Leave that line empty and it is gone again.
 - Drag the chart and its words come along. Delete it and the words stay where they are, and never
   end up under the chart above. One **Ctrl + Z** takes any of it back.
 - A line you write hours later, straight under a chart or its words, is one of its words too, and
@@ -798,8 +802,9 @@ the days before and after. An old "several trades" entry offers **Split this int
 
 **Your notes** on a day's page: what you wrote and pictured in your notes that day (those with the q
 switch on), and what you told Q at the chart, by the time you put it there. Click a line and its note
-opens there; click a picture to see it large. What you wrote before 8:30 AM stands where the plan
-goes, unless you typed a plan on the page. Once your file is in, the lines that already stand on its
+opens there; click a picture and it opens under that picture, to write on (the button in its corner
+shows it large). What you wrote before 8:30 AM stands where the plan goes, unless you typed a plan on
+the page. Once your file is in, the lines that already stand on its
 trades' pages fold into one: "6 lines on your trades". Nothing here is a copy, and nothing here makes
 or changes a trade. What you write on a Saturday, or on a Sunday before the open, is on Friday's page.
 

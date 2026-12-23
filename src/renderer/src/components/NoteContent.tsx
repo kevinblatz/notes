@@ -1,12 +1,14 @@
 /**
  * Read-only rendering of a note's structured content for the board. This is plain React
  * output (no editor instance per note), which is what keeps a board of several hundred
- * notes light. Checklists stay tickable, links stay clickable, images open the preview.
+ * notes light. Checklists stay tickable, links stay clickable. On a card a picture is part of the note,
+ * as its words are: a click on it is the card's own, and the button in its corner opens it bigger.
  *
  * A note's air (empty lines, the extra line breaks of a run) is drawn like everything else and
  * marked `is-gap`: a compact card on the board hides what is marked, in the style sheet alone.
  * So the blocks here are always the note's own blocks, in the note's own order.
  */
+import { Maximize2 } from 'lucide-react'
 import { createContext, memo, useContext, type CSSProperties, type ReactNode } from 'react'
 import { blockPlaces, gapInlines, isGapBlock } from '@shared/compactCard'
 import { IMAGE_NODE } from '@shared/content'
@@ -161,10 +163,13 @@ function renderBlock(node: RichNode, key: number, context: Context, place = ''):
         // The width is also given as a value of its own: a compact card sizes a picture by its
         // height and keeps the note's width only as the most it may take (style sheet).
         <figure key={key} className={`note-image ${place}`.trim()} data-picture={id} style={{ width: `${width}%`, '--picture-width': `${width}%` } as CSSProperties}>
-          <button type="button" className="note-image-button" data-interactive onClick={() => context.onOpenImage(id, caption, nth)} aria-label={caption ? `Open image: ${caption}` : 'Open image'}>
+          <div className="note-image-frame">
             <NotePicture id={id} caption={caption} width={naturalWidth} height={naturalHeight} />
             <span className="note-image-missing">Image file missing</span>
-          </button>
+            <button type="button" className="note-image-zoom" data-interactive title="Open bigger" aria-label={caption ? `Open bigger: ${caption}` : 'Open bigger'} onClick={() => context.onOpenImage(id, caption, nth)}>
+              <Maximize2 size={14} />
+            </button>
+          </div>
           {caption ? <figcaption>{caption}</figcaption> : null}
         </figure>
       )

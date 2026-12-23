@@ -7,10 +7,12 @@
  * (`openImageList`): then ← and → step through the list while the picture fits (zoomed in, the
  * arrows move it), the bar says "2 of 5", and closing gives the keyboard back to where it was.
  * The list lives only while one of its pictures shows. A note with several pictures opens them
- * as such a list too (pictureMenu.tsx). Any picture can be copied (Ctrl+C) or saved from the bar.
+ * as such a list too (pictureMenu.tsx), and from there he writes on under the one he sees: the words
+ * under it, or the pencil in the bar, take him into the note at that place. Any picture can be copied
+ * (Ctrl+C) or saved from the bar.
  */
-import { ChevronLeft, ChevronRight, Copy, ImageDown, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { ChevronLeft, ChevronRight, Copy, ImageDown, PencilLine, X } from 'lucide-react'
+import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { create } from 'zustand'
 import { storedTime } from '@shared/content'
 import { entryStamps, type EntryStamp } from '@shared/noteStamps'
@@ -51,10 +53,15 @@ function stampsOf(item: ListItem | undefined, rows: readonly RichNode[]): Array<
   return entryStamps([{ at, ownClock: startsWithOwnClock(item?.caption ?? '', at) }, ...rows.map((node) => ({ at: writtenIn(node) }))], now, now)
 }
 
-/** The words that stand with the picture, each with its own time, as the note has them; to read here, not to change. */
-function PictureWords({ rows, stamps }: { rows: readonly RichNode[]; stamps: ReadonlyArray<EntryStamp | null> }) {
+/** The words that stand with the picture, each with its own time, as the note has them. `onWrite`: he clicked them, to write on in the note. */
+function PictureWords({ rows, stamps, onWrite }: { rows: readonly RichNode[]; stamps: ReadonlyArray<EntryStamp | null>; onWrite: (() => void) | null }) {
+  const onClick = (event: MouseEvent<HTMLDivElement>): void => {
+    // A link opens, and words he marks are to be copied.
+    if ((event.target as HTMLElement).closest('a, button') || !window.getSelection()?.isCollapsed) return
+    onWrite?.()
+  }
   return (
-    <div className="preview-words" data-testid="preview-words">
+    <div className={`preview-words${onWrite ? ' is-his' : ''}`} data-testid="preview-words" onClick={onClick}>
       {rows.map((node, index) => {
         const when = stamps[index]
         return (
@@ -73,16 +80,18 @@ interface PreviewList {
   index: number
   /** Where the keyboard was when the list opened; it goes back there when the preview closes. */
   returnTo: HTMLElement | null
+  /** The pictures of a note: writes on under one of them, in the note. */
+  write: ((index: number) => void) | null
 }
 
 const usePreviewList = create<{ list: PreviewList | null }>(() => ({ list: null }))
 
 /** Open the preview on one picture of a list; ← and → then step through the others. */
-export function openImageList(items: readonly ListItem[], index: number): void {
+export function openImageList(items: readonly ListItem[], index: number, write: ((index: number) => void) | null = null): void {
   const item = items[index]
   if (!item) return
   const returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null
-  usePreviewList.setState({ list: { items: [...items], index, returnTo } })
+  usePreviewList.setState({ list: { items: [...items], index, returnTo, write } })
   openImagePreview(item.attachmentId, item.caption)
 }
 
@@ -144,6 +153,15 @@ export function ImagePreview() {
 
   if (!preview) return null
 
+  /** Out of here and into the note, under this picture: the keyboard goes with him. */
+  const write = list?.write
+    ? (): void => {
+        const { index } = list
+        usePreviewList.setState({ list: null })
+        closeImagePreview()
+        list.write!(index)
+      }
+    : null
   const size = sized && sized.id === preview.attachmentId ? { width: sized.width, height: sized.height } : null
   /** The same picture may stand in the note twice, each time with other words. */
   const pictureKey = `${list?.index ?? ''} ${preview.attachmentId}`
@@ -181,6 +199,7 @@ export function ImagePreview() {
         <span className="preview-caption" title={preview.caption || undefined} data-testid="preview-caption">
           {preview.caption}
         </span>
+        {write ? <IconButton label="Write under it" onClick={write} data-testid="preview-write"><PencilLine size={15} /></IconButton> : null}
         <IconButton label="Copy picture" hint="Ctrl+C" onClick={() => picture.current && void copyNotePicture(picture.current)}><Copy size={15} /></IconButton>
         <IconButton label="Save picture as" onClick={() => picture.current && void savePictureAs(picture.current)}><ImageDown size={16} /></IconButton>
         <IconButton label="Close preview" hint="Esc" onClick={closeImagePreview}><X size={16} /></IconButton>
@@ -191,7 +210,7 @@ export function ImagePreview() {
         pictureKey={pictureKey}
         fullWindow={false}
         onEmptyClick={closeImagePreview}
-        under={rows.length > 0 ? <PictureWords rows={rows} stamps={stamps} /> : undefined}
+        under={rows.length > 0 ? <PictureWords rows={rows} stamps={stamps} onWrite={write} /> : undefined}
       >
         <StagePicture key={preview.attachmentId} attachmentId={preview.attachmentId} alt={preview.caption} onSize={(next) => setSized({ id: preview.attachmentId, ...next })} />
       </Stage>

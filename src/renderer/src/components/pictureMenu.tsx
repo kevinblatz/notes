@@ -4,12 +4,13 @@
  */
 import { Copy, ImageDown, Maximize2 } from 'lucide-react'
 import { imagesOf } from '@shared/content'
-import { setsOf } from '@shared/pictureWords'
+import { setsOf, writesUnder } from '@shared/pictureWords'
 import type { RichDoc, RichNode } from '@shared/types'
 import { api } from '../lib/api'
 import { copyPicture } from '../lib/images'
-import { toast } from '../state/actions'
+import { goToNote, toast } from '../state/actions'
 import { cleanMessage } from '../state/saver'
+import type { CaretHint } from '../state/store'
 import { openImageList } from './ImagePreview'
 import type { MenuEntry } from './ui'
 
@@ -24,9 +25,15 @@ export function picturesWithWords(doc: RichDoc): NotePicture[] {
   return blocks.flatMap((block, at) => imagesOf({ type: 'doc', content: [block] }).map((picture) => ({ ...picture, words: words.get(at) })))
 }
 
-/** They open bigger, the `nth` of them first; ← and → go through the others. */
-export function openNotePictures(doc: RichDoc, nth: number): void {
-  openImageList(picturesWithWords(doc), nth)
+/** Where he writes on under the nth picture of a note: at the end of its words, or on the line under it. */
+export function under(doc: RichDoc, nth: number): CaretHint | null {
+  const blockIndex = writesUnder(doc, nth)
+  return blockIndex === null ? null : { blockIndex, textOffset: Number.MAX_SAFE_INTEGER }
+}
+
+/** They open bigger, the `nth` of them first; ← and → go through the others. From there he can write under the one he sees, in the note `noteId`. */
+export function openNotePictures(doc: RichDoc, nth: number, noteId: string): void {
+  openImageList(picturesWithWords(doc), nth, (at) => void goToNote(noteId, under(doc, at)))
 }
 
 /** Copy it. On a trade or a day it brings its words as its caption (lib/images.ts). `quiet`: with Ctrl+C, where nothing needs saying. */

@@ -36,15 +36,17 @@ import { MenuList, Popover } from '../ui'
 import { autocorrectExtension } from './autocorrect'
 import { openDrawing, useDrawingSession } from './drawingSession'
 import { bringBack, versionEntries } from './earlierVersions'
-import { appendLogEntries, buildExtensions, hintAt, openable, positionFromHint, removeImageNode, syncSelectionFromPage } from './extensions'
+import { appendLogEntries, buildExtensions, caretAfterPicture, hintAt, openable, positionFromHint, removeImageNode } from './extensions'
 import { FormatBar, SelectionBubble } from './FormatBar'
+import { clickAround, noteIn } from './freeLine'
 import { keys } from '../../lib/platform'
 import { putInPlace } from './inPlace'
 import { useKeyboardHome } from './keyboardHome'
 import { pasteImageFiles } from './pasteImages'
 import { dropPlace } from './pictureDrag'
-import { picturesBefore, wordsUnder } from './pictureWords'
+import { isPicture, picturesBefore, wordsUnder } from './pictureWords'
 import { followTitleThroughUndo, isOrganizeShortcut, organizeOpenNote, type TitleAccess } from './organizeAction'
+import { syncSelectionFromPage } from './selection'
 import { spellingExtension, spellKey, wordAtPosition } from './spelling'
 
 /**
@@ -386,7 +388,7 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
       existing: initial,
       placement: view.placement,
       read: () => ({
-        ...(left ?? { title: titleRef.current.trim() || null, content: editor.getJSON() as RichDoc, tags: tagsRef.current }),
+        ...(left ?? { title: titleRef.current.trim() || null, content: noteIn(editor), tags: tagsRef.current }),
         ...(qFlipped.current ? { q: qFlipped.current } : {})
       }),
       onState: (state) => {
@@ -397,7 +399,7 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
       onTakeIn: (theirs, base, typed) => {
         const doc = (note: Pick<Note, 'content'>, plainText: string): RichDoc => editor.schema.nodeFromJSON(openable({ content: note.content, plainText })).toJSON() as RichDoc
         const came = { title: theirs.title, content: doc(theirs, theirs.plainText), tags: theirs.tags }
-        const here = left ?? { title: titleRef.current.trim() || null, content: editor.getJSON() as RichDoc, tags: tagsRef.current }
+        const here = left ?? { title: titleRef.current.trim() || null, content: noteIn(editor), tags: tagsRef.current }
         const next = typed ? wordsTogether({ ...base, content: doc(base, base.plainText) }, here, { ...theirs, ...came }) : came
         const more = typed && JSON.stringify([next.title, next.tags, next.content]) !== JSON.stringify([came.title, came.tags, came.content])
         if (editor.isDestroyed) {
@@ -478,7 +480,11 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
       return
     }
     const hinted = positionFromHint(editor.state.doc, view.caret)
-    editor.commands.focus(hinted ?? (view.isNew ? 'start' : 'end'), { scrollIntoView: true })
+    if (hinted !== null && isPicture(editor.state.doc.nodeAt(hinted))) editor.chain().setNodeSelection(hinted).focus().scrollIntoView().run()
+    else editor.commands.focus(hinted ?? (view.isNew ? 'start' : 'end'), { scrollIntoView: true })
+    // A note that ends with a picture: he sees the caret on the line under it, not only an outlined picture.
+    const under = hinted === null ? caretAfterPicture(editor.state) : null
+    if (under && !under.docChanged) editor.view.dispatch(under.scrollIntoView())
     // The command above moves keyboard focus on the next frame; do it now as well.
     editor.view.focus()
     if (view.caret?.length !== undefined && hinted !== null) {
@@ -718,12 +724,12 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
         onDrop={onContainerDrop}
         onContextMenu={onContextMenu}
         onMouseDown={(event) => {
-          // Clicking the open space under the text continues writing at the end.
-          if (event.target === event.currentTarget || (event.target as HTMLElement).classList.contains('focus-column')) {
-            event.preventDefault()
-            editor.commands.focus('end')
-            editor.view.focus()
-          }
+          // A click in the open space of the note writes right there (freeLine.ts); on the scroll bar it scrolls.
+          const { target, currentTarget, nativeEvent } = event
+          if (event.button !== 0 || (target !== currentTarget && !(target as HTMLElement).classList.contains('focus-column'))) return
+          if (target === currentTarget && nativeEvent.offsetX >= currentTarget.clientWidth) return
+          event.preventDefault()
+          clickAround(editor, nativeEvent)
         }}
       >
         <div className="focus-column">
@@ -819,7 +825,7 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
           entries={[
             ...(picture
               ? [
-                  ...pictureEntries({ ...picture.attrs, words: wordsUnder(editor.state.doc, picture.pos) }, () => openNotePictures(editor.getJSON() as RichDoc, picturesBefore(editor.state.doc, picture.pos))),
+                  ...pictureEntries({ ...picture.attrs, words: wordsUnder(editor.state.doc, picture.pos) }, () => openNotePictures(editor.getJSON() as RichDoc, picturesBefore(editor.state.doc, picture.pos), view.noteId)),
                   ...(drawingScaleAttr(picture.attrs.drawing) === null ? [{ label: 'Draw on this', icon: <Pencil size={15} />, onSelect: () => openDrawing({ kind: 'mark', attachmentId: picture.attrs.attachmentId, getPos: () => picture.pos }) }] : []),
                   { kind: 'separator' as const }
                 ]

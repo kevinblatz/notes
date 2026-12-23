@@ -141,10 +141,18 @@ test('a day he only wrote on: the calendar says so, its page has what he wrote, 
   await page.keyboard.press('Alt+ArrowRight')
   await expect(notes).toContainText('choppy, sitting on hands')
 
-  // A picture opens large; a line opens its note there.
-  await day.getByTestId('day-early').getByRole('button', { name: 'Open picture' }).click()
+  // A picture opens large by its corner, and is a way into the note, to write under it; a line opens its note there.
+  await day.getByTestId('day-early').getByRole('button', { name: 'Open bigger' }).click()
   await expect(page.getByTestId('image-preview')).toBeVisible()
   await page.keyboard.press('Escape')
+  await day.getByTestId('day-early').getByRole('button', { name: 'Write under this picture' }).click()
+  await expect(focusView(page)).toBeVisible()
+  await expect(page.getByTestId('image-preview')).toHaveCount(0)
+  await page.keyboard.type('swept it first')
+  await expect.poll(() => caretLine(page)).toBe('swept it first')
+  await expect(page.locator('.focus-editor .node-noteImage + p')).toHaveText('swept it first')
+  for (let i = 0; i < 'swept it first'.length; i++) await page.keyboard.press('Backspace')
+  await tabTrades(page).click()
   await notes.getByRole('button', { name: 'no clean retest, watching' }).click()
   await expect(focusView(page)).toBeVisible()
   await expect.poll(() => caretLine(page)).toBe('no clean retest, watching')
@@ -269,7 +277,7 @@ test('a picture and the words under it are one row on the day, around its trade 
   expect(await said(notes.getByTestId('day-note'))).toEqual(whole)
   expect(await noSidewaysScroll(page)).toEqual([])
   // Opened large it has its words, as in the note.
-  await notes.getByRole('button', { name: 'Open picture' }).click()
+  await notes.getByRole('button', { name: 'Open bigger' }).click()
   await expect(page.getByTestId('preview-words')).toContainText('should have held it')
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('image-preview')).toHaveCount(0)
