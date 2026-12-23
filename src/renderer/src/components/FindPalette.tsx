@@ -10,17 +10,22 @@ import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, us
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { GripVertical, Pin, PinOff, Search } from 'lucide-react'
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { noteLabel } from '@shared/content'
-import { collectTags, placeOf, searchNotes, type SearchResult, type Segment } from '@shared/search'
+import { collectTags, pictureMatch, placeOf, searchNotes, type SearchResult, type Segment } from '@shared/search'
 import type { Note } from '@shared/types'
 import { useEscape } from '../lib/escape'
 import { keys } from '../lib/platform'
+import { pictureIn } from '../lib/smallPictures'
 import { closePanel, goToNote, openPanel, reorderPins, revealNote, togglePin } from '../state/actions'
 import { appNow, useStore } from '../state/store'
 import { IconButton, useFocusTrap } from './ui'
 
 const RECENT_COUNT = 8
+/** As many rows as the list can show at once: these are whole from the start, the others when they come near. */
+const ROWS_SHOWN = 12
+/** The most a chart in a row takes (styles/app.css, `.result-picture`). */
+const PICTURE = { across: 76, down: 42 }
 
 /** The journal's search: its code loads with the journal, the first time the tab is chosen. */
 const FindTrades = lazy(() => import('../trades/setup/FindTrades'))
@@ -69,15 +74,33 @@ function open(result: SearchResult): void {
   void goToNote(result.id, note ? placeOf(note, result.terms) : null)
 }
 
-function ResultRow({ result, active, pinned, onHover, optionId }: { result: SearchResult; active: boolean; pinned: boolean; onHover: () => void; optionId: string }) {
+/** Whether a row has come near the part of the list that shows; from the start when `atOnce`. */
+function useNear(row: RefObject<HTMLElement | null>, atOnce: boolean): boolean {
+  const [near, setNear] = useState(false)
+  const waiting = !near && !atOnce
+  useEffect(() => {
+    if (!waiting || !row.current) return
+    const watch = new IntersectionObserver((entries) => entries.some((entry) => entry.isIntersecting) && setNear(true), { root: row.current.closest('.palette-body'), rootMargin: '200px' })
+    watch.observe(row.current)
+    return () => watch.disconnect()
+  }, [waiting, row])
+  return !waiting
+}
+
+function ResultRow({ result, index, active, pinned, onHover }: { result: SearchResult; index: number; active: boolean; pinned: boolean; onHover: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (active) ref.current?.scrollIntoView({ block: 'nearest' })
   }, [active])
+  const note = useStore((s) => s.notes[result.id])
+  const near = useNear(ref, index < ROWS_SHOWN)
+  // Found in the words under a chart: that chart, and those words alone. Read from the whole note, so only for a row that shows.
+  const picture = useMemo(() => (near && note ? pictureMatch(note, result.terms) : null), [near, note, result.terms])
+  const { snippet, source } = picture ?? result
   return (
     <div
       ref={ref}
-      id={optionId}
+      id={`find-option-${index}`}
       role="option"
       aria-selected={active}
       className={`result${active ? ' is-active' : ''}`}
@@ -90,13 +113,26 @@ function ResultRow({ result, active, pinned, onHover, optionId }: { result: Sear
           {pinned ? <Pin size={12} className="result-pin" aria-label="Pinned" /> : null}
           <Marked segments={result.label} />
         </div>
-        {result.snippet.length > 0 ? (
+        {snippet.length > 0 ? (
           <div className="result-snippet">
-            {result.source === 'caption' ? <span className="result-source">Caption</span> : null}
-            <Marked segments={result.snippet} />
+            {source === 'caption' ? <span className="result-source">Caption</span> : null}
+            <Marked segments={snippet} />
           </div>
         ) : null}
       </div>
+      {picture ? (
+        <img
+          key={picture.attachmentId}
+          className="result-picture"
+          {...pictureIn(PICTURE, picture.attachmentId, picture)}
+          alt=""
+          width={picture.width}
+          height={picture.height}
+          decoding="async"
+          draggable={false}
+          onError={(event) => (event.currentTarget.hidden = true)}
+        />
+      ) : null}
       <div className="result-meta">
         {[...result.matchedTags, ...result.tags.filter((tag) => !result.matchedTags.includes(tag))].slice(0, Math.max(3, result.matchedTags.length)).map((tag) => (
           <span key={tag} className={`result-tag${result.matchedTags.includes(tag) ? ' is-match' : ''}`}>{tag}</span>
@@ -364,9 +400,9 @@ export function FindPalette({ mode }: { mode: 'find' | 'pins' }) {
                         <ResultRow
                           key={`${section.title}-${result.id}`}
                           result={result}
+                          index={index}
                           active={index === active}
                           pinned={pinSet.has(result.id) && section.title !== 'Pinned'}
-                          optionId={`find-option-${index}`}
                           onHover={() => setActive(index)}
                         />
                       )

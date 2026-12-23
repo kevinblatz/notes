@@ -4,7 +4,8 @@
  * searched (there is no OCR), only the words typed into notes and captions.
  */
 import { ctParts } from './bias/clock'
-import { IMAGE_NODE, noteLabel, storedTime, WRITTEN_AT } from './content'
+import { extractPlainText, IMAGE_NODE, noteLabel, storedTime, WRITTEN_AT } from './content'
+import { setsOf } from './pictureWords'
 import { dayNamed } from './timeWindow'
 import { looseTerm, namesOfCode } from './tradingTerms'
 import type { Note, RichDoc, RichNode } from './types'
@@ -234,6 +235,13 @@ function snippetAround(text: string, terms: readonly Term[]): string {
   return `${start > 0 ? '…' : ''}${flat.slice(start, end).trim()}${end < flat.length ? '…' : ''}`
 }
 
+/** The piece of a text a row shows. When the note is called by the first line of its body, that is not said twice. */
+function snippetOf(note: Note, text: string, terms: readonly Term[]): Segment[] {
+  const snippet = snippetAround(text, terms)
+  const isLabel = !note.title && snippet.replace(/…/g, '').trim() === noteLabel(note).replace(/…/g, '').trim()
+  return isLabel ? [] : highlight(snippet, terms)
+}
+
 /** A place in a note, as the editor takes one: a block, a character of its text, and how many characters. */
 export interface Place {
   blockIndex: number
@@ -242,6 +250,15 @@ export interface Place {
 }
 
 const textOf = (node: RichNode): string => (node.type === 'text' ? (node.text ?? '') : (node.content ?? []).map(textOf).join(''))
+const captionOf = (picture: RichNode): string => String(picture.attrs?.caption ?? '')
+
+/** A block's words as they are matched (a picture's are its caption), kept while the block is the same. */
+const foldedBlocks = new WeakMap<RichNode, string>()
+function foldedBlock(block: RichNode): string {
+  let known = foldedBlocks.get(block)
+  if (known === undefined) foldedBlocks.set(block, (known = fold(block.type === IMAGE_NODE ? captionOf(block) : textOf(block))))
+  return known
+}
 
 /**
  * Where in a note what he looked for stands: the first block that holds the most of it (or the
@@ -254,7 +271,7 @@ export function placeOf(note: Pick<Note, 'content'>, terms: readonly Term[]): Pl
   let best: (Place & { held: number }) | null = null
   for (const [blockIndex, block] of (note.content.content ?? []).entries()) {
     const picture = block.type === IMAGE_NODE
-    const folded = fold(picture ? String(block.attrs?.caption ?? '') : textOf(block))
+    const folded = foldedBlock(block)
     const held = parts.filter((term) => has(folded, term)).length
     if (held === 0 || (best && held <= best.held)) continue
     const all = ranges(folded, terms)
@@ -268,6 +285,42 @@ export function placeOf(note: Pick<Note, 'content'>, terms: readonly Term[]): Pl
   const days = terms.map((term) => term.day)
   for (const { blockIndex, day } of writtenDays(note.content)) if (days.includes(day)) return { blockIndex, textOffset: 0, length: 0 }
   return null
+}
+
+/** A picture, and the piece of its words or its caption where what he looked for stands. */
+export interface PictureMatch {
+  attachmentId: string
+  /** Its size in pixels, when the note knows it. */
+  width?: number
+  height?: number
+  source: 'body' | 'caption'
+  snippet: Segment[]
+}
+
+/**
+ * The picture whose words hold the place (`placeOf`), for a row of Find: those words alone, so the
+ * piece shown never runs on into another picture's. In a caption it is the picture's own. Null when the
+ * place stands with no picture, or with one that has no words: the row says what it says without.
+ */
+export function pictureMatch(note: Note, terms: readonly Term[]): PictureMatch | null {
+  const at = placeOf(note, terms)?.blockIndex ?? -1
+  const set = setsOf(note.content).find(({ pictures, end }) => at >= pictures[0]! && at < end)
+  if (!set) return null
+  const blocks = note.content.content ?? []
+  // Of several with nothing between them, the one right above the words.
+  const picture = blocks[set.pictures.includes(at) ? at : set.pictures.at(-1)!]!
+  const words = extractPlainText({ type: 'doc', content: set.words.map((index) => blocks[index]!) })
+  const inCaption = blocks[at] === picture && (words === '' || ranges(foldedBlock(picture), terms).length > 0)
+  const text = inCaption ? captionOf(picture).trim() : words
+  if (text === '') return null
+  const { attachmentId, naturalWidth, naturalHeight } = picture.attrs ?? {}
+  return {
+    attachmentId: String(attachmentId),
+    width: Number(naturalWidth) || undefined,
+    height: Number(naturalHeight) || undefined,
+    source: inCaption ? 'caption' : 'body',
+    snippet: snippetOf(note, text, terms)
+  }
 }
 
 // ---------------------------------------------------------------- one letter wrong
@@ -379,15 +432,10 @@ export function searchNotes(notes: Iterable<Note>, query: string, options: Searc
     }
     if (!snippetText.trim() && note.captions.trim()) snippetText = note.captions
 
-    const label = noteLabel(note)
-    // When the label is just the first body line, do not repeat it as the snippet.
-    const snippet = snippetAround(snippetText, terms)
-    const snippetIsLabel = !note.title && snippet.replace(/…/g, '').trim() === label.replace(/…/g, '').trim()
-
     results.push({
       id: note.id,
-      label: highlight(label, terms),
-      snippet: snippetIsLabel ? [] : highlight(snippet, terms),
+      label: highlight(noteLabel(note), terms),
+      snippet: snippetOf(note, snippetText, terms),
       source,
       tags: note.tags,
       matchedTags: note.tags.filter((t) => fold(t) === tagFilter || some(fold(t))),

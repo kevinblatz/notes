@@ -1,7 +1,7 @@
 /** Find reads what he types the way he types it: no apostrophes, trading words written either way, days, one letter wrong. */
 import { describe, expect, it } from 'vitest'
-import { WRITTEN_AT } from '@shared/content'
-import { highlight, placeOf, searchNotes, termsOf } from '@shared/search'
+import { extractCaptions, extractPlainText, WRITTEN_AT } from '@shared/content'
+import { highlight, pictureMatch, placeOf, searchNotes, termsOf } from '@shared/search'
 import type { Note, RichNode } from '@shared/types'
 
 /** Thursday 17 December 2026, 9:41 AM in Chicago. */
@@ -128,6 +128,81 @@ describe('where the match stands', () => {
     // A letter wrong: where the word it stands for is.
     const [slip] = searchNotes([note(['calm', 'the London low'])], 'londn', { now: NOW })
     expect(placeOf(note(['calm', 'the London low']), slip!.terms)).toEqual({ blockIndex: 1, textOffset: 4, length: 6 })
+  })
+})
+
+describe('found under a picture', () => {
+  const p = (text: string, at?: number): RichNode => ({ type: 'paragraph', ...(at === undefined ? {} : { attrs: { [WRITTEN_AT]: at } }), ...(text ? { content: [{ type: 'text', text }] } : {}) })
+  const chart = (id: number, caption = '', at?: number): RichNode => ({ type: 'noteImage', attrs: { attachmentId: `chart-${id}`.padEnd(10, '0'), caption, naturalWidth: 1600, naturalHeight: 860, ...(at === undefined ? {} : { [WRITTEN_AT]: at }) } })
+  const withCharts = (over: Partial<Note>, ...content: RichNode[]): Note => ({ ...note([], over), content: { type: 'doc', content }, plainText: extractPlainText({ type: 'doc', content }), captions: extractCaptions({ type: 'doc', content }) })
+  /** The chart of the row and what the row says, the words found in [ ]. */
+  const row = (one: Note, query: string): string | null => {
+    const match = pictureMatch(one, termsOf(query, NOW))
+    return match && `${match.attachmentId.replace(/0+$/, '')} ${match.source}: ${match.snippet.map((part) => (part.match ? `[${part.text}]` : part.text)).join('')}`
+  }
+  const day = withCharts(
+    { title: 'Thursday' },
+    p('plan: wait for the retest'),
+    chart(1), p('swept the low, waiting on the retest'), p('long off the gap'),
+    chart(2), p('stop under the wick'),
+    chart(3), chart(4, 'the bigger one'), p('same idea on both'),
+    p(''), p('water, phone away'),
+    chart(5), p('')
+  )
+
+  it('the row says the words of that chart alone, and which chart', () => {
+    expect(row(day, 'gap')).toBe('chart-1 body: swept the low, waiting on the retest long off the [gap]')
+    expect(row(day, 'wick')).toBe('chart-2 body: stop under the [wick]')
+    // As it was, the piece ran on into the words of the next chart.
+    expect(searchNotes([day], 'wick', { now: NOW })[0]!.snippet.map((part) => part.text).join('')).toContain('stop under the wick same idea on both')
+    expect(pictureMatch(day, termsOf('wick', NOW))).toMatchObject({ width: 1600, height: 860 })
+  })
+
+  it('of two charts that share the words, the one right above them; in a caption, the chart that has it', () => {
+    expect(row(day, 'same idea')).toBe('chart-4 body: [same] [idea] on both')
+    expect(row(day, 'bigger')).toBe('chart-4 caption: the [bigger] one')
+  })
+
+  it('words that stand with no chart have none beside them', () => {
+    expect(row(day, 'plan')).toBeNull()
+    expect(row(day, 'phone')).toBeNull()
+    // Only the title has it.
+    expect(row(day, 'thursday')).toBeNull()
+    expect(pictureMatch(day, [])).toBeNull()
+  })
+
+  it('the place is the one Enter goes to: where most of it stands', () => {
+    expect(row(day, 'waiting retest')).toBe('chart-1 body: swept the low, [waiting] on the [retest] long off the gap')
+  })
+
+  it('a day: the first chart of it with its words, none when it says nothing', () => {
+    const written = withCharts({ title: 'the week' }, p('old', OLD), chart(1, '', NOW), p('took the first one', NOW + 60_000))
+    expect(row(written, 'today')).toBe('chart-1 body: took the first one')
+    expect(row(withCharts({ title: 'the week' }, p('old', OLD), chart(1, 'the open', NOW), p('')), 'today')).toBe('chart-1 caption: the open')
+    expect(row(withCharts({ title: 'the week' }, p('old', OLD), chart(1, '', NOW), p('')), 'today')).toBeNull()
+  })
+
+  it('a note called by those words does not say them twice, and still shows the chart', () => {
+    expect(row(withCharts({}, chart(1), p('swept the low')), 'swept')).toBe('chart-1 body: ')
+    expect(row(withCharts({}, chart(1), p('swept the low'), p('and held')), 'held')).toBe('chart-1 body: swept the low and [held]')
+  })
+
+  it('a long text is cut around the words found', () => {
+    const long = withCharts({ title: 'Thursday' }, chart(1), ...Array.from({ length: 40 }, (_, i) => p(`made-up line ${i}`)), p('then it held'), chart(2), p('next'))
+    const said = row(long, 'held')!
+    expect(said).toMatch(/^chart-1 body: ….*then it \[held\]$/)
+    expect(said.length).toBeLessThan(180)
+  })
+
+  it('a screen of rows of very long notes is worked out within a keystroke', () => {
+    const long = Array.from({ length: 12 }, (_, n) => withCharts({ title: `day ${n}` }, ...Array.from({ length: 100 }, (_v, c) => [chart(c), ...Array.from({ length: 20 }, (_w, l) => p(`made-up line ${c}.${l} about the retest`)), p('')]).flat(), p('the very last held')))
+    // The quickest of several goes: what it costs, whatever else the computer is doing.
+    const goes = Array.from({ length: 5 }, () => ['h', 'he', 'held', 'held last']).flat().map((query) => {
+      const started = performance.now()
+      for (const one of long) pictureMatch(one, termsOf(query, NOW))
+      return performance.now() - started
+    })
+    expect(Math.min(...goes)).toBeLessThan(40)
   })
 })
 

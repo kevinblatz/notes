@@ -7,6 +7,7 @@ import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { board, boardLabels, clickEmptySpace, copyHtmlToClipboard, copyImageToClipboard, editorBody, focusView, makePng, noteByText, notes, storedLayout, storedNotes, writeNote } from './helpers'
 import { freshDataDir, launch, type Launched } from './launch'
+import { seedNote } from './photo-kit'
 
 const RED = makePng(640, 360, [220, 60, 60])
 
@@ -209,6 +210,38 @@ test('the app opens at the note he wrote last, with room around it, and Find ope
   await page.keyboard.press('Control+Enter')
   await expect(focusView(page)).toBeVisible()
   expect(await caretLine(page)).toBe('the FVG at the open held')
+})
+
+test('Find: what is found under a chart shows that chart small, with its words alone', async () => {
+  const { app, page } = ctx
+  await seedNote(app, page, 'Thursday', [{ text: 'plan for the retest' }, { chart: 1 }, { text: 'swept the low' }, { chart: 2 }, { text: 'stop under the wick' }, { chart: 3 }, { text: 'took the next one' }])
+  await seedNote(app, page, 'Rules', [{ text: 'no retest, no trade' }])
+  await page.reload()
+  await page.waitForSelector('.app[data-ready="true"]')
+  const second = await app.evaluate(() => {
+    const { library } = (globalThis as unknown as { __tnTest: { library: { listLive: () => Array<{ title: string; content: { content: Array<{ attrs?: { attachmentId?: string } }> } }> } } }).__tnTest
+    return library.listLive().find((note) => note.title === 'Thursday')!.content.content[3]!.attrs!.attachmentId!
+  })
+  await page.keyboard.press('Control+k')
+  const row = page.getByTestId('palette').locator('.result')
+  // Notes as they are listed before he types: no charts.
+  await expect(row).toHaveCount(2)
+  await expect(page.locator('.result-picture')).toHaveCount(0)
+  await page.keyboard.type('wick')
+  await expect(row).toHaveCount(1)
+  await expect(row.locator('.result-snippet')).toHaveText('stop under the wick')
+  const small = row.locator('.result-picture')
+  await expect(small).toHaveAttribute('src', new RegExp(second))
+  await expect.poll(() => small.evaluate((image) => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
+  const box = (await small.boundingBox())!
+  expect(box.width).toBeLessThanOrEqual(76)
+  expect(box.height).toBeLessThanOrEqual(42)
+  expect(box.width / box.height).toBeCloseTo(1602 / 860, 1)
+  // Words that stand with no chart: none beside them, in either note.
+  await page.keyboard.press('Control+a')
+  await page.keyboard.type('retest')
+  await expect(row).toHaveCount(2)
+  await expect(page.locator('.result-picture')).toHaveCount(0)
 })
 
 test('the copier’s file dropped on the notes goes to the import sheet, from the board and from a note', async () => {

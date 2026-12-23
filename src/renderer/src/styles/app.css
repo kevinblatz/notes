@@ -1869,6 +1869,15 @@ kbd {
   color: var(--ink-faint);
   font-style: italic;
 }
+/* The chart those words stand under, whole. */
+.result-picture {
+  flex: none;
+  width: auto;
+  max-width: 76px;
+  height: auto;
+  max-height: 42px;
+  border-radius: 4px;
+}
 .result mark {
   background: var(--hl-amber);
   color: inherit;
