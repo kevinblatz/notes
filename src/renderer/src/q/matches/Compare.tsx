@@ -3,6 +3,7 @@ import { ArrowUpRight, ChevronLeft, ChevronRight, CirclePlay, Expand, X } from '
 import { CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, createChart, type UTCTimestamp } from 'lightweight-charts'
 import { intervalLabel, spanLabel, stamp as date, wall } from './context'
 import { rowResult, valueText, winsAndLosses } from '../insights/model'
+import { useFindings } from '../findings/now'
 import { describe, extraContext, keyOf, limit, type Match, type Picture, type Setup } from './model'
 import { MIN_SAMPLE, countOf } from '../sample'
 import { pictureUrl } from './imageCache'
@@ -343,8 +344,9 @@ export default function Compare({
   // The figures below read every close match; the list to browse is the closest `limit` of them.
   const list = matches.filter((m) => filter === 'all' || m.row.outcome === filter).slice(0, limit)
   const match = list[selected]!
-  const context = extraContext(matches, report.query)
-  const { win, r, median, hour, mistakes, recurrent, adverseN } = describe(matches, series)
+  const { weigh } = useFindings()
+  const context = extraContext(matches, report.query, weigh)
+  const { win, r, median, mistakes, recurrent, adverseN } = describe(matches, series)
   return (
     <section className="qm-report">
       <div className="qm-total">
@@ -371,7 +373,7 @@ export default function Compare({
         {r.known < MIN_SAMPLE ? 'Small sample. Treat these as examples.' : 'This history does not predict your next trade.'}
         {matches.length > limit ? ' The closest ' + limit + ' are listed below; the figures count all ' + matches.length + '.' : ''}
       </p>
-      {(hour || mistakes || recurrent || context) && (
+      {(mistakes || recurrent || context) && (
         <div className="qm-insight">
           {recurrent && (
             <p>
@@ -384,11 +386,6 @@ export default function Compare({
             </p>
           )}
           {context && <p>{context}</p>}
-          {hour && (
-            <p>
-              Highest mean R · <b>{hour.label}</b> · {valueText(hour.avg, 'r')} across {hour.count} trades.
-            </p>
-          )}
         </div>
       )}
       <div className="qm-band">

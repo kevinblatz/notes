@@ -4,6 +4,7 @@ import { getTrades } from '../../trades/store'
 import { appNow } from '../../state/store'
 import { getSeries } from '../research/data'
 import { explainEmpty, search } from './search'
+import { findingsNow } from '../findings/now'
 import { summary } from './model'
 
 /** Explicitly local. Never upload a screenshot, feature vector, trade or result. */
@@ -16,7 +17,7 @@ export async function askMatches(text: string, image?: string): Promise<string> 
     if (!report.matches.length) return explainEmpty(report)
     const n = report.matches.filter((m) => m.picture !== null).length
     return (
-      summary(report.matches, report.series, report.query) +
+      summary(report.matches, report.series, report.query, findingsNow().weigh) +
       '\n' +
       (image ? n + ' matched with screenshot evidence. ' : '') +
       'Open the comparison to see the examples and check what lined up.'

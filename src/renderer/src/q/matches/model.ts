@@ -8,6 +8,7 @@ import { cuesOf, totals, valueText, winsAndLosses, type Journal, type Observatio
 import { pictureSimilarity, type PictureShape } from './pixels'
 import { adverseR, structuralSimilarity, structureAt, type History, type Structure } from './structure'
 import { writtenBefore } from '../research/decisions'
+import { verdict, type Findings } from '../findings/level'
 import { MIN_SAMPLE, rate } from '../sample'
 
 export interface VoiceMark {
@@ -308,11 +309,11 @@ function commonest(items: string[]) {
 
 // Only compare features that can be checked for every included row. An
 // unmentioned word or unavailable session level is never evidence of absence.
-// Display both group sizes to keep this exploratory comparison in perspective.
-export function extraContext(matches: Match[], query?: Setup) {
-  type Split = { name: string; withCount: number; withoutCount: number; meanWith: number; meanWithout: number }
-  // The shared minimum on both sides (q/sample.ts) before naming the largest difference.
-  if (matches.length < 2 * MIN_SAMPLE) return
+// The first of them, in this order, that did better by more than luck (`weigh`,
+// findings/level.ts): of a dozen, the one with the widest gap always looks good.
+export function extraContext(matches: Match[], query?: Setup, weigh?: Findings['weigh']) {
+  // The shared minimum on both sides (q/sample.ts) before anything is named.
+  if (!weigh || matches.length < 2 * MIN_SAMPLE) return
   const checks: [
     string,
     keyof Pick<Structure, 'sweep' | 'gap' | 'displacement' | 'alignment' | 'highDistance' | 'lowDistance' | 'vwapDistance'>
@@ -331,34 +332,25 @@ export function extraContext(matches: Match[], query?: Setup) {
     ['Above VWAP', 'vwapDistance'],
     ['Below VWAP', 'vwapDistance']
   ]
-  let best: Split | undefined
   for (const [name, key] of checks) {
     if (query?.geometry?.features.includes(name)) continue
-    let sumWith = 0,
-      sumWithout = 0,
-      withCount = 0,
-      withoutCount = 0
+    const having: Observation[] = [],
+      without: Observation[] = []
     for (const {
       setup: { geometry },
-      row: { r }
+      row
     } of matches) {
-      if (!geometry || geometry[key] === null || r === null) continue
-      if (geometry.features.includes(name)) {
-        sumWith += r
-        withCount++
-      } else {
-        sumWithout += r
-        withoutCount++
-      }
+      if (!geometry || geometry[key] === null || row.r === null) continue
+      ;(geometry.features.includes(name) ? having : without).push(row)
     }
-    if (withCount < MIN_SAMPLE || withoutCount < MIN_SAMPLE) continue
-    const meanWith = sumWith / withCount,
-      meanWithout = sumWithout / withoutCount
-    if (meanWith > meanWithout && (!best || meanWith - meanWithout > best.meanWith - best.meanWithout))
-      best = { name, withCount, withoutCount, meanWith, meanWithout }
+    if (having.length < MIN_SAMPLE || without.length < MIN_SAMPLE) continue
+    const [mean, other] = [totals(having, 'r').mean!, totals(without, 'r').mean!]
+    if (mean <= other) continue
+    const ids = (rows: Observation[]) => rows.map((row) => row.id)
+    const found = weigh(ids(having), ids(without), [name, 'the rest'])
+    if (found.leads === 'a')
+      return `Worth checking · ${verdict(found)} Average ${valueText(mean, 'r')} with it (${having.length}), ${valueText(other, 'r')} without (${without.length}).`
   }
-  if (!best) return
-  return `Worth checking · ${best.name}. Average ${valueText(best.meanWith, 'r')} with it (${best.withCount}), ${valueText(best.meanWithout, 'r')} without (${best.withoutCount}). Largest observed difference among added signals. This could be chance.`
 }
 
 // Use results only after the set and its ordering are fixed. Always record the
@@ -374,30 +366,13 @@ export function describe(matches: Match[], history?: History) {
     .sort((a, b) => a - b)
   const mid = Math.floor(adverse.length / 2)
   const median = adverse.length ? (adverse[mid]! + adverse[Math.floor((adverse.length - 1) / 2)]!) / 2 : null
-  const times = new Map<number, number[]>()
-  for (const { row, setup } of matches)
-    if (row.r !== null) {
-      const t = Math.floor(ctMinutes(setup.at) / 30) * 30
-      const group = times.get(t) ?? []
-      group.push(row.r)
-      times.set(t, group)
-    }
-  const groups = [...times]
-    .filter(([, values]) => values.length >= MIN_SAMPLE)
-    .map(([start, values]) => ({
-      label: clockText(start) + '–' + clockText((start + 30) % 1440) + ' CT',
-      count: values.length,
-      avg: values.reduce((s, x) => s + x, 0) / values.length
-    }))
-    .sort((a, b) => b.avg - a.avg)
-  const hour = groups.length >= 2 && groups[0]!.avg > groups[1]!.avg ? groups[0] : undefined
   // Wins always come with their n; the rate itself only from the shared minimum.
   const win = rate(r.wins, r.known)
-  return { r, win, median, adverseN: adverse.length, hour, mistakes, recurrent }
+  return { r, win, median, adverseN: adverse.length, mistakes, recurrent }
 }
 
-export function summary(matches: Match[], history?: History, query?: Setup) {
-  const { r, win, median, hour, mistakes, recurrent, adverseN } = describe(matches, history)
+export function summary(matches: Match[], history?: History, query?: Setup, weigh?: Findings['weigh']) {
+  const { r, win, median, mistakes, recurrent, adverseN } = describe(matches, history)
   if (!matches.length) return 'No close matches. Try another setup or another session.'
   const top = matches[0]!
   const example = [
@@ -416,10 +391,9 @@ export function summary(matches: Match[], history?: History, query?: Setup) {
     example,
     r.measured ? 'Average ' + valueText(r.mean, 'r') + ' across ' + r.measured + ' measured.' : '',
     median !== null ? 'Median adverse move ' + median.toFixed(2) + 'R on ' + adverseN + ' trades using full bars only.' : '',
-    extraContext(matches, query),
+    extraContext(matches, query, weigh),
     recurrent ? 'Shared ' + recurrent.name + ' on ' + recurrent.count + '.' : '',
     mistakes ? 'Most frequent recorded mistake · ' + mistakes.name + ' on ' + mistakes.count + '.' : '',
-    hour ? 'Highest average R · ' + hour.label + ' on ' + hour.count + ' trades.' : '',
     r.known < MIN_SAMPLE ? 'Small sample. Treat these as examples.' : 'This selected history does not predict your next trade.'
   ]
     .filter(Boolean)

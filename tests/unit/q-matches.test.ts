@@ -3,6 +3,7 @@ import { defaultJournalConfig } from '@shared/trades/defaults'
 import { newEntryData } from '@shared/trades/reader/apply'
 import { momentOf } from '@shared/trades/time'
 import type { Entry, EntryData } from '@shared/trades/types'
+import type { Findings } from '../../src/renderer/src/q/findings/level'
 import { indexJournal } from '../../src/renderer/src/q/insights/model'
 import { pictureShape, pictureSimilarity, validPicture } from '../../src/renderer/src/q/matches/pixels'
 import {
@@ -33,6 +34,13 @@ const day = '2026-12-10'
 const at = Date.parse(day + 'T15:00Z')
 const cfg = defaultJournalConfig('America/New_York', now)
 const minute = 60_000
+/** A luck gate (q/findings) that finds the same side better whatever the trades; null: never either of them. */
+const always =
+  (leads: 'a' | 'b' | null): Findings['weigh'] =>
+  (a, b, names) => {
+    const [first, second] = [a, b].map((ids, i) => ({ name: names[i]!, ids: [...ids], days: 5 }))
+    return { id: 'asked', version: 1, level: leads ? 'early' : 'count', own: false, a: first!, b: second!, apart: null, leads, why: leads ? null : 'close', side: null, lost: false, late: false, seen: null, newer: null }
+  }
 /**
  * A trade his copier's file brought, at its own minutes on the journal's clock, in its market's
  * December contract: only an import makes a trade (math.ts `isSaidOnly`), so Q compares it. A setup
@@ -150,7 +158,7 @@ describe('Chicago chart context', () => {
     const original = savedSetup(entryDay, journals([entryDay]), cfg, undefined, new Map())!
     expect(original.at).toBe(at)
   })
-  it('compares half-hour groups on the Chicago clock from exact moments, from 30 trades a group', () => {
+  it('names no half hour as the highest, from 30 trades a group either: picked and scored on the same trades, one always looks good', () => {
     const reference = setup({ tags: ['FVG'] })
     // Two trades a minute: `each` from 9:00 ET (8:00 CT) at 2R, `each` from 9:30 ET (8:30 CT) at 1R.
     const groups = (each: number) => {
@@ -158,17 +166,20 @@ describe('Chicago chart context', () => {
         entry('s' + i, i < each ? 540 + Math.floor(i / 2) : 570 + Math.floor((i - each) / 2), { r: i < each ? 200 : 100 })
       )
       const prior = priorTrades(records, journals(records), cfg, undefined, new Map(), reference)
-      return describeMatches(
-        rank(
-          reference,
-          prior.map((m) => ({ ...m, setup: { ...m.setup, tags: ['FVG'] } })),
-          new Map(),
-          'tags'
-        )
+      return rank(
+        reference,
+        prior.map((m) => ({ ...m, setup: { ...m.setup, tags: ['FVG'] } })),
+        new Map(),
+        'tags'
       )
     }
-    expect(groups(30).hour).toMatchObject({ label: '08:00–08:30 CT', avg: 200, count: 30 })
-    expect(groups(29).hour).toBeUndefined()
+    for (const each of [30, 29]) {
+      const matches = groups(each)
+      expect(describeMatches(matches).r).toMatchObject({ measured: 2 * each, mean: 150 })
+      const said = summary(matches, undefined, reference, always('a'))
+      expect(said).toContain(`Average +1.5R across ${2 * each} measured.`)
+      expect(said).not.toMatch(/highest|08:00|08:30|half hour/i)
+    }
   })
   it('resamples wider views from closed bars only, with no fabricated volume or gap fills', () => {
     const s = history()
@@ -366,7 +377,7 @@ describe('historical matching integrity', () => {
     imported.tOut = null
     expect(pool()).toEqual([])
   })
-  it('compares added signals only where each group has the shared minimum of measured examples', () => {
+  it('compares added signals only where each group has the shared minimum of measured examples, and only what beat luck', () => {
     const reference = setup({ geometry: structureAt(history(), 'MES', at) })
     function split(each: number) {
       const n = 2 * each + 1
@@ -384,13 +395,17 @@ describe('historical matching integrity', () => {
       return matches
     }
     // Five a group used to be enough to name a difference. Now it says nothing.
-    expect(extraContext(split(5), reference)).toBeUndefined()
+    expect(extraContext(split(5), reference, always('a'))).toBeUndefined()
     const matches = split(30)
-    expect(extraContext(matches.slice(0, 59), reference)).toBeUndefined()
-    expect(extraContext(matches, reference)).toContain('Below VWAP')
-    expect(extraContext(matches, reference)).toContain('without (30)')
-    matches[0]!.row.r = null
+    expect(extraContext(matches.slice(0, 59), reference, always('a'))).toBeUndefined()
+    expect(extraContext(matches, reference, always('a'))).toContain('Below VWAP')
+    expect(extraContext(matches, reference, always('a'))).toContain('without (30)')
+    // Not when luck could have done it, not when it does worse, and not before the gate has been read.
+    expect(extraContext(matches, reference, always(null))).toBeUndefined()
+    expect(extraContext(matches, reference, always('b'))).toBeUndefined()
     expect(extraContext(matches, reference)).toBeUndefined()
+    matches[0]!.row.r = null
+    expect(extraContext(matches, reference, always('a'))).toBeUndefined()
   })
   it('excludes self, missing exit, open, future, overlapping, missed, deleted, other market and other side', () => {
     const records = [

@@ -133,7 +133,7 @@ export async function search(
   signal?.throwIfAborted()
   const result = rank(query, prior, pictures, mode)
   return {
-    // Every close match, closest first: the counts, the best half hour and "Worth checking" read all
+    // Every close match, closest first: the counts and "Worth checking" read all
     // of them. Only the list to browse stops at `limit` (Compare.tsx), so neither is capped by it.
     matches: result.filter((x) => x.score >= minScore),
     query,

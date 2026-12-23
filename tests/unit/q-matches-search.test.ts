@@ -3,6 +3,9 @@ import { defaultJournalConfig } from '@shared/trades/defaults'
 import { newEntryData } from '@shared/trades/reader/apply'
 import { addDays, momentOf } from '@shared/trades/time'
 import type { Entry, JournalConfig } from '@shared/trades/types'
+import { findingsOf } from '../../src/renderer/src/q/findings/level'
+import { factsIn, tableOf } from '../../src/renderer/src/q/findings/table'
+import { indexJournal } from '../../src/renderer/src/q/insights/model'
 import { describe as describeMatches, extraContext, limit, summary, type Match, type Setup } from '../../src/renderer/src/q/matches/model'
 import type { History } from '../../src/renderer/src/q/matches/structure'
 import { MIN_SAMPLE } from '../../src/renderer/src/q/sample'
@@ -46,6 +49,7 @@ function trade(id: string, day: string, minute0: number, r: number): Entry {
       r,
       outcome: r > 0 ? 'win' : 'loss',
       rawText: 'FVG',
+      legs: [{ id: 'leg-' + id, accountId: 'Sample-1', unnamed: null, contracts: 1, instrument: null, status: 'taken', netCents: r * 10, netFrom: 'file', feesCents: 0 }],
       imported: { source: 'tradesyncer', at: entered + minute, contract: 'MESZ6', trades: [{ account: 'Sample-1', key: id }], tIn: entered, tOut: entered + minute }
     }
   }
@@ -74,25 +78,35 @@ describe('Similar setups through search(), at more close matches than the list s
       .sort((a, b) => a.time - b.time)
   }
 
-  it('counts every close match, so the best half hour and Worth checking can appear once each group has the minimum', async () => {
+  /** Q's luck gate over the whole journal (q/findings), as the page has it. */
+  const gate = (some: readonly Entry[]) => findingsOf(tableOf(indexJournal(some, config, '2026-12-14', now, CT), factsIn(some, config))).weigh
+
+  it('counts every close match, so Worth checking can appear once each group has the minimum and it beat luck', async () => {
     const report = await search({ text: 'MES long FVG', mode: 'tags' }, entries, config, series, now)
     expect(report.matches.length).toBe(80)
     expect(report.matches.length).toBeGreaterThan(limit)
-    const d = describeMatches(report.matches, report.series)
-    expect(d.hour).toMatchObject({ label: '09:00–09:30 CT', count: 40 })
-    expect(extraContext(report.matches, report.query)).toContain('Worth checking · Low swept')
-    expect(extraContext(report.matches, report.query)).toContain('with it (40)')
-    const said = summary(report.matches, report.series, report.query)
+    expect(describeMatches(report.matches, report.series).r).toMatchObject({ known: 80, wins: 40, measured: 80 })
+    expect(extraContext(report.matches, report.query, gate(entries))).toBe('Worth checking · Low swept works better. Average +2R with it (40), −1R without (40).')
+    const said = summary(report.matches, report.series, report.query, gate(entries))
     expect(said).toContain('80 close prior trades · 40 W 40 L.')
-    expect(said).toContain('Highest average R · 09:00–09:30 CT on 40 trades.')
+    expect(said).toContain('Worth checking · Low swept')
     expect(said).toMatch(/Win rate: 50%, range \d+–\d+%\./)
+    // The half hour that did best is picked and scored on the same trades: it always looks good, and is not told.
+    expect(said).not.toMatch(/highest|09:00–09:30/i)
   })
 
-  it('still names nothing while a half hour is under the minimum, however many matches there are', async () => {
+  it('still names nothing while a group is under the minimum, however many matches there are', async () => {
     const few = entries.filter((e) => !(e.id.startsWith('b') && Number(e.id.slice(1)) >= MIN_SAMPLE - 1))
     const report = await search({ text: 'MES long FVG', mode: 'tags' }, few, config, series, now)
     expect(report.matches.length).toBe(40 + MIN_SAMPLE - 1)
-    expect(describeMatches(report.matches, report.series).hour).toBeUndefined()
-    expect(extraContext(report.matches, report.query)).toBeUndefined()
+    expect(extraContext(report.matches, report.query, gate(few))).toBeUndefined()
+  })
+
+  it('names nothing that luck could have done, however wide the gap: a few big days among wins and losses at random', async () => {
+    // By turns a win and a loss at both times; six of the swept ones won ten times as much.
+    const chance = days.flatMap((day, i) => [trade('a' + i, day, 540, i % 2 ? -100 : i < 12 ? 2000 : 200), trade('b' + i, day, 570, i % 3 ? -100 : 200)])
+    const report = await search({ text: 'MES long FVG', mode: 'tags' }, chance, config, series, now)
+    expect(report.matches.length).toBe(80)
+    expect(extraContext(report.matches, report.query, gate(chance))).toBeUndefined()
   })
 })
