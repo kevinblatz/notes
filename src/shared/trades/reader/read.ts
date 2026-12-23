@@ -2577,7 +2577,9 @@ class Read {
       }
       if (num.kind === 'time') {
         this.placed.add(i)
-        if (real) this.times.push({ tok, clock: num.ta!, overnight })
+        const beside = this.timeBesideSide(i)
+        if (beside) this.clockRefs.add(i)
+        if (real) this.times.push({ tok, clock: num.ta!, overnight, ...(beside ? { role: 'entry' as const } : {}) })
         continue
       }
       if (num.kind === 'timeRange') {
@@ -2813,6 +2815,13 @@ class Read {
         if (real) this.times.push({ tok, clock, overnight, role: S.timeOfExit.has(before.norm) || before.norm === 'out' ? 'exit' : 'entry' })
         continue
       }
+      // "long mes 835 at 6902", "short 855 from 6904", "835 long 6902": a bare time between the side and its price, or first of all before the side.
+      if (clock && !full && ['none', 'entry'].includes(cue.role) && this.timeBesideSide(i)) {
+        this.placed.add(i)
+        this.clockRefs.add(i)
+        if (real) this.times.push({ tok, clock, overnight, role: 'entry' })
+        continue
+      }
       // "1345 entry at 21705": the time, said right before the word for getting in (or out).
       if (clock && !full && after && (S.timeOfEntry.has(after.norm) || S.timeOfExit.has(after.norm)) && ['none', 'level'].includes(cue.role)) {
         this.placed.add(i)
@@ -2936,6 +2945,23 @@ class Read {
     close()
   }
   labels = new Map<number, { role: PriceRole; cue: Tok }>()
+
+  /** The number at `i` stands beside the side he took and its price follows, with nothing else between them but the market and "at" or "from". */
+  timeBesideSide(i: number): boolean {
+    const clause = this.toks[i]!.clause
+    const sideOrMarket = (at: number): 'dir' | 'inst' | null => (this.toks[at]?.clause !== clause ? null : this.hitAt(at, 'dir') ? 'dir' : this.hitAt(at, 'inst') ? 'inst' : null)
+    let from = i - 1
+    let side = false
+    for (let kind = sideOrMarket(from); kind; kind = sideOrMarket(--from)) side ||= kind === 'dir'
+    // "took profit on my long 920 at 6911", "closed short 955 at 6911": the time and price of something else.
+    if (side && this.toks[from]?.clause === clause && !['a', 'an', 'another', 'quick', 'then', 'went', 'took', 'again'].includes(this.toks[from]!.norm)) return false
+    let to = i + 1
+    // The time first: nothing of the sentence stands before it.
+    if (!side && this.toks[i - 1]?.sentence !== this.toks[i]!.sentence) for (let kind = sideOrMarket(to); kind; kind = sideOrMarket(++to)) side ||= kind === 'dir'
+    if (['at', '@', 'from'].includes(this.toks[to]?.norm ?? '')) to++
+    const price = this.toks[to]
+    return side && price?.clause === clause && price.kind === 'num' && price.num!.kind === 'plain' && price.num!.sign === 0 && this.plausiblePrice(price.num!.value)
+  }
 
   /** The price cue said after the number at `i`: "<price> as my target", "<price> was the stop". `bare`: nothing before it says what it is. */
   cueAfter(i: number, bare = false): { role: PriceRole; cue: Tok } | null {
