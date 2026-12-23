@@ -19,7 +19,7 @@ export const LESSONS = 'tn.q.study.v2'
 /** Made again by each window by itself. */
 export const SIGHTS = 'tn.q.behavior.seen.1'
 
-const sha = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex')
+export const sha = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex')
 
 /** Q's memory with another added to it, as the window does it (state/pageStore.ts `takePageStore`). */
 export function addPage(here: PageStore, page: PageStore): Record<string, string | null> {
@@ -181,6 +181,11 @@ export class Computer {
   }
 
   // ---- what it says
+
+  /** The files on the disk are not what they were. */
+  lookAgain(): void {
+    this.shas.clear()
+  }
 
   /** Which picture an id stands for, read from the disk. */
   picture(id: unknown): string {

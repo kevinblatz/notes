@@ -48,6 +48,9 @@ export const entryKey = (entry: Entry): string => {
   const keys = orderKeys(entry.data)
   return keys.length > 0 ? `order ${keys.sort()[0]}` : entry.id
 }
+const NO_FILE = '"attachmentId":"NO FILE"'
+const withoutPictures = (print: string): string => print.replace(/"attachmentId":"[^"]*"/g, NO_FILE)
+
 /** A note's print, its blocks in no order. */
 function inAnyOrder(print: string): string {
   if (print === '') return ''
@@ -74,6 +77,8 @@ export class Truth {
   /** Who changed a note today. */
   private hands = new Map<string, Set<string>>()
   private blocks = new Map<string, Known>()
+  /** How often a line was there when the day began. */
+  private times = new Map<string, number>()
   /** Words that may be gone: he took them out, or threw away the note they were in. */
   private mayGo = new Set<string>()
   /** Every word that is somewhere, and where he wrote it. */
@@ -87,6 +92,8 @@ export class Truth {
   private accounts = new Set<string>()
   /** Today a computer came in whose past the others do not know, or notes went back in time. */
   private strange = false
+  /** Today notes went back in time on one of them. */
+  private wentBack = false
 
   note(c: Computer, id: string, deed: Deed, how: () => void): void {
     const key = `note/${id}`
@@ -146,6 +153,8 @@ export class Truth {
         if (known) known.loose = true
         for (const word of wordsIn(block.text)) this.mayGo.add(word)
       }
+      // What he took out before that went with the note: another's version may still have it.
+      for (const known of this.blocks.values()) if (known.note === id && known.latest === null) known.loose = true
       return
     }
     const still = new Set(is.flatMap((block) => wordsIn(block.text)))
@@ -207,7 +216,7 @@ export class Truth {
 
   pin(c: Computer, id: string, on: boolean): void {
     const known = this.pins.get(id)
-    this.pins.set(id, { on, by: new Set([...(known?.by ?? []), c.name]) })
+    this.pins.set(id, { on, by: new Set([...(known?.by ?? []), c.name, ...(this.wentBack ? ['the past'] : [])]) })
   }
 
   account(id: string): void {
@@ -226,6 +235,7 @@ export class Truth {
   /** Notes went back in time on this computer: like any change of his, of everything that says something else now. */
   back(c: Computer, before: Record<string, NoteRecord | Entry>, prints: Record<string, string>): void {
     this.strange = true
+    this.wentBack = true
     const now = c.print()
     // Back to nothing at all looks like a lost notes file, and that comes back from the folder.
     const empty = !Object.keys(now).some((key) => key.startsWith('note/') || key.startsWith('entry/'))
@@ -331,14 +341,18 @@ export class Truth {
       if (!key.startsWith('note/')) continue
       const id = key.slice(5)
       const note = db.getNote(id)
-      const mixed = this.mixed.has(key)
       const deeds = this.deeds.get(key)
+      // Thrown away and taken out again on one says what it said before, and is a deed of his all the same.
+      if ((this.hands.get(key)?.size ?? 0) > 1 && deeds?.has('trash') && deeds.has('restore')) this.mixed.add(key)
+      const mixed = this.mixed.has(key)
       if (oneOfMore.has(key)) continue
       if (!mixed) {
         // Deleted for good on one: in Trash on both is as good, when the program was killed on the way.
         if (latest === '' && note && note.deletedAt !== null) continue
         // One moved a line while the other wrote beside it and took that out again: all of it, in either order.
         if ((this.hands.get(key)?.size ?? 0) > 1 && inAnyOrder(c.printNote(note)) === inAnyOrder(latest)) continue
+        // Notes put back without a picture that was deleted since: the cloud may still have had it.
+        if (latest.includes(NO_FILE) && withoutPictures(c.printNote(note)) === withoutPictures(latest)) continue
         if (c.printNote(note) !== latest) wrong.push(`note ${id}: only one computer changed it, and it is not as he left it: ${note ? c.printNote(note) : 'GONE'} instead of ${latest || 'GONE'}`)
         continue
       }
@@ -354,7 +368,8 @@ export class Truth {
       const alive = found.filter((block) => block.live)
       const key = `note/${known.note}`
       const free = oneOfMore.has(key) || (this.mixed.has(key) && [...(this.deeds.get(key) ?? [])].some((deed) => deed !== 'write'))
-      if (alive.length > 4) wrong.push(`${name} is there ${alive.length} times`)
+      // What stood twice and was changed by each of them may stand that often: more is a line that breeds.
+      if (alive.length > Math.max(4, (this.times.get(name) ?? 1) * known.touchedBy.size)) wrong.push(`${name} is there ${alive.length} times`)
       if (known.loose || (known.movedBy.size > 0 && known.touchedBy.size > 0 && this.mixed.has(key))) continue
       if (!this.mixed.has(key) && !oneOfMore.has(key)) continue
       if (known.latest === null) {
@@ -430,11 +445,13 @@ export class Truth {
     this.titles.clear()
     this.tags.clear()
     this.blocks.clear()
+    this.times.clear()
     this.pins.clear()
     const twins = new Set<string>()
     for (const note of notes)
       for (const { name, text } of blocksOf(c, note)) {
         if (this.blocks.has(name)) twins.add(name)
+        this.times.set(name, (this.times.get(name) ?? 0) + 1)
         this.blocks.set(name, { note: note.id, latest: text, loose: false, movedBy: new Set(), touchedBy: new Set() })
       }
     for (const name of twins) this.blocks.get(name)!.loose = true
@@ -452,5 +469,6 @@ export class Truth {
     }
     this.mayGo.clear()
     this.strange = false
+    this.wentBack = false
   }
 }
