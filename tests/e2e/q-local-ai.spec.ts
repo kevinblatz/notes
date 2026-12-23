@@ -95,7 +95,7 @@ test('none on this PC: Q answers by itself at once, and Q settings opens the set
   await onThisPc(ctx.app, null)
   for (const words of ['talk me through waiting', 'talk me through patience']) {
     await tell(page, words)
-    await expect(last(page)).toContainText('I didn’t get that one. Name a day, a setup or a trade and I’ll look.')
+    await expect(last(page)).toContainText(/I didn’t get (?:that one|“\w+”)\. Name a day, a setup or a trade and I’ll look\./)
     await expect(last(page)).toContainText('Built-in')
   }
   expect(await asked(ctx.app)).toEqual(['/api/tags'])

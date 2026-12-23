@@ -340,7 +340,9 @@ test('Q links directly to full external examples, keeps study notes and checks C
   await box.fill('Explain order blocks')
   await box.press('Enter')
   await expect(page.locator('.q-bubble').last()).not.toContainText('Added to the same trade')
-  await expect(page.locator('.q-bubble').last()).toContainText('worked example')
+  // One plain line, and the lesson with its outside examples one click away.
+  await expect(page.locator('.q-bubble').last()).toContainText('The last candle the other way before a strong move')
+  await expect(page.locator('.q-line').last().getByRole('button', { name: /order block/i })).toBeVisible()
   expect(errors).toEqual([])
   await quit()
   removeDataDir(dataDir)
