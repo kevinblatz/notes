@@ -8,7 +8,7 @@ import type { Entry, Leg } from '@shared/trades/types'
 import { findingsOf, verdict } from '../../src/renderer/src/q/findings/level'
 import { tableOf } from '../../src/renderer/src/q/findings/table'
 import { analyze, indexJournal, tally, totals, type Observation } from '../../src/renderer/src/q/insights/model'
-import { buildPatterns, patternBrief } from '../../src/renderer/src/q/insights/patterns'
+import { buildPatterns, patternBrief, patternIntent } from '../../src/renderer/src/q/insights/patterns'
 import { MIN_SAMPLE } from '../../src/renderer/src/q/sample'
 import { journalOf, madeTrades } from './findings-made'
 
@@ -102,6 +102,22 @@ describe('Q patterns on individual journal fills', () => {
     expect(get('hold', [win(0, 20), win(1, 9)])).toBeUndefined()
     expect(get('hold', [win(0, 0.4), loss(2, 1)])!.line).toBe('Winners ran under a minute, losers 1 minute.')
     expect(patternBrief(journal([win(0, 20)]), 'how long do I hold winners?')).toContain('trades that won and trades that lost')
+  })
+  it('takes "too long" for a time and never for his longs, and what holds him back for no holding time', () => {
+    const short = { cues: ['short', 'MES'], title: 'MES short' }
+    const rows = [
+      row(0, 500, { outcome: 'win', end: start + 20 * 60000 }),
+      row(1, 400, { outcome: 'win', end: start + 11 * 60000, ...short }),
+      row(2, -300, { outcome: 'loss', end: start + 8 * 60000 }),
+      row(3, -300, { outcome: 'loss', end: start + 5 * 60000, ...short })
+    ]
+    const asked = (text: string) => patternBrief(journal(rows), text)
+    for (const text of ['Do I sit on losers too long? How long do they run?', 'do I hold winners long enough', 'I hold trades so long', 'am I holding winners too short'])
+      expect(asked(text)).toContain('All accounts · net\nTime in a trade · Winners ran 15 minutes, losers 4 minutes.')
+    // The side is one when he says it.
+    expect(asked('how long do I hold my longs')).toContain('All accounts · long · net\nTime in a trade · Winners ran 20 minutes, losers 6 minutes.')
+    expect(asked('how long do I hold my longs')).toContain('on 1 winner and 1 loser.')
+    for (const text of ['what keeps holding me back', 'what holds my trading back']) expect(patternIntent(text)).toBeNull()
   })
   it('excludes ambiguous timing and incomplete days from session results', () => {
     for (const fields of [{ net: null }, { start: null }, { end: null }, { start: start + 60000 }]) {

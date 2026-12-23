@@ -40,10 +40,12 @@ const topics = {
   },
   size: { label: 'Size per account', ask: /\b(sizing|size|sizes|bigger|larger|oversized|contract count)\b/i },
   fees: { label: 'Fees', ask: /\b(fee|fees|commissions?|transaction cost[s]?)\b/i },
-  hold: { label: 'Time in a trade', ask: /\b(holding|hold|held|duration|how long|time in (a |my )?trades?)\b/i },
+  hold: { label: 'Time in a trade', ask: /\b(?:holding|holds?|held)\b(?!(?: \w+){1,3} back\b)|\b(?:duration|how long|time in (?:a |my )?trades?)\b/i },
   side: { label: 'Long or short', ask: /\b(direction|long vs short|long or short|longs vs shorts|longs or shorts)\b/i }
 }
 type Topic = keyof typeof topics
+/** How long a thing lasts: no side of a trade. */
+const LASTING = /\b(?:how|too|so|as|very) (?:long|short)\b|\b(?:long|short) enough\b/gi
 const list = Object.keys(topics) as Topic[]
 const broad =
   /\b(unusual|uncommon|surprising|what stands out|overlooked|deep(er)? (dive|stats|statistics)|hidden (stats|patterns|trends)|patterns?|blind spots?|what am i missing|leaks?)\b/i
@@ -257,7 +259,7 @@ export function buildPatterns(rows: Observation[], blocked: Set<string>, basis: 
     add(
       'hold',
       `Winners ran ${said(ran(winners))}, losers ${said(ran(losers))}.`,
-      `The average from entry to exit, on ${winners.length} winners and ${losers.length} losers. A stop ends a loser fast, so this says nothing of how long to hold.`,
+      `The average from entry to exit, on ${winners.length} ${winners.length === 1 ? 'winner' : 'winners'} and ${losers.length} ${losers.length === 1 ? 'loser' : 'losers'}. A stop ends a loser fast, so this says nothing of how long to hold.`,
       [
         { name: 'Winners', items: winners },
         { name: 'Losers', items: losers }
@@ -297,8 +299,8 @@ export function patternBrief(j: Journal, text: string, found?: Findings): string
   if (!intent) return ''
   const period = rangeOf(text)
   const all = selectPeriod(j, period)
-  // "How long" describes duration, and a side comparison needs both directions.
-  const filter = intent === 'side' ? text.replace(/\b(longs?|shorts?)\b/gi, '') : text.replace(/\bhow long\b/gi, '')
+  // A side comparison needs both directions.
+  const filter = text.replace(intent === 'side' ? /\b(longs?|shorts?)\b/gi : LASTING, '')
   const match = findMatches(j, all, filter)
   const scoped = match.cues.length > 0
   const rows = scoped ? match.items : all
