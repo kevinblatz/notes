@@ -134,7 +134,10 @@ function DayCell({ cell, wrote, unit, wash, today, focused, onPick, onFocusDay }
           <SummaryFigure summary={cell.summary} unit={unit} className="mday-figure" testId="calendar-day-figure" narrow />
           <span className="mday-counts" data-testid="calendar-day-counts">
             {cellWords(cell.summary, unit).map((words) => (
-              <span key={words}>{words}</span>
+              // A number stays with its letter where a narrow cell breaks the line.
+              <span key={words}>
+                {words.split(/( )(?=\d+ (?:W|L|BE)\b)/).map((part, at) => (part === ' ' ? part : <span key={at} className="mday-pair">{part}</span>))}
+              </span>
             ))}
           </span>
         </span>

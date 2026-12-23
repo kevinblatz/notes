@@ -245,6 +245,12 @@
   .mday-counts {
     flex-direction: column;
     font-size: 10.5px;
+    /* "4 W 3 L 1 BE" is wider than the cell of a narrow window: a second line, never cut. */
+    white-space: normal;
+    text-wrap: balance;
+  }
+  .mday-pair {
+    white-space: nowrap;
   }
 }
 

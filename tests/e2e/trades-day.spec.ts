@@ -674,6 +674,19 @@ test('a write-up typed into the box over the file’s day: words stored on the r
   await page.keyboard.press('Escape')
   await expect(cell(page, WEDNESDAY).getByTestId('calendar-day-counts')).toHaveText('4 W 3 L 1 BE')
   await expect(cell(page, WEDNESDAY).getByTestId('calendar-day-figure')).toHaveText('+$1,017.50')
+  // In a narrow window the counts take a second line: none of them is cut at the cell's edge.
+  const wide = page.viewportSize() ?? (await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight })))
+  await setWindowSize(app, page, 420, 900)
+  const past = (): Promise<number> =>
+    cell(page, WEDNESDAY).evaluate((day) => {
+      const range = document.createRange()
+      range.selectNodeContents(day.querySelector('[data-testid="calendar-day-counts"]')!)
+      return Math.round(range.getBoundingClientRect().right - day.getBoundingClientRect().right)
+    })
+  await expect.poll(past).toBeLessThan(0)
+  // And a number is never parted from its letter: each pair lies on one line.
+  expect(await cell(page, WEDNESDAY).locator('.mday-pair').evaluateAll((pairs) => pairs.map((pair) => [pair.textContent, pair.getClientRects().length]))).toEqual([['4 W', 1], ['3 L', 1], ['1 BE', 1]])
+  await setWindowSize(app, page, wide.width, wide.height)
 
   // Taken back from the calendar, with the day's page closed (Ctrl+Z twice: the edit of the day's words, then the placing):
   // his words are not lost to the Undo, they wait in the day's box.
