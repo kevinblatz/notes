@@ -91,6 +91,8 @@ export class Truth {
     this.latest.set(key, c.printNote(after))
     ;(this.deeds.get(key) ?? this.deeds.set(key, new Set()).get(key)!).add(deed)
     this.compareNote(c, id, before, after)
+    // Its pin goes with it.
+    if (after === null) this.pins.get(id)?.by.add('nobody')
   }
 
   /** A note the app made by itself: its id is known only once it is there. */
@@ -120,6 +122,7 @@ export class Truth {
     const is = after ? blocksOf(c, after) : []
     const key = `note/${id}`
     if (after?.title) (this.titles.get(key) ?? this.titles.set(key, new Set([before?.title ?? ''])).get(key)!).add(after.title)
+    for (const tag of before?.tags ?? []) if (!after?.tags.includes(tag)) this.tags.get(key)?.delete(tag)
     if (after) for (const tag of after.tags) if (!before?.tags.includes(tag)) (this.tags.get(key) ?? this.tags.set(key, new Set()).get(key)!).add(tag)
     if (after === null) {
       for (const block of was) {
@@ -129,6 +132,8 @@ export class Truth {
       }
       return
     }
+    const still = new Set(is.flatMap((block) => wordsIn(block.text)))
+    for (const word of was.flatMap((block) => wordsIn(block.text))) if (!still.has(word)) this.mayGo.add(word)
     for (const block of is) {
       const old = was.find((item) => item.name === block.name)
       const known = this.blocks.get(block.name)
@@ -139,17 +144,16 @@ export class Truth {
         known.touchedBy.add(c.name)
       }
       for (const word of wordsIn(block.text)) this.written.set(word, `${id} on ${c.name}`)
-      for (const word of wordsIn(old?.text ?? '')) if (!wordsIn(block.text).includes(word)) this.mayGo.add(word)
     }
     for (const block of was) {
       if (is.some((item) => item.name === block.name)) continue
       const known = this.blocks.get(block.name)
       if (known) {
-        if (back || known.latest !== block.text || this.strange) known.loose = true
+        // A picture goes with the words under it: he may have written some there on the other computer.
+        if (back || known.latest !== block.text || this.strange || block.text.startsWith(IMAGE_NODE)) known.loose = true
         known.latest = null
         known.touchedBy.add(c.name)
       }
-      for (const word of wordsIn(block.text)) this.mayGo.add(word)
     }
     // Moved past each other: which of them moved is nobody's to say.
     const order = is.filter((item) => was.some((old) => old.name === item.name)).map((item) => item.name)
@@ -167,8 +171,14 @@ export class Truth {
   entry(c: Computer, id: string, deed: Deed, how: () => void): void {
     const get = (): Entry | null => c.library.db.getEntry(id)
     const before = get()
+    const twin = before === null || before.deletedAt === null ? undefined : c.library.db.listLiveEntries().find((one) => entryKey(one) === entryKey(before))
     how()
     const after = get()
+    if (twin && before) {
+      // The other half of one that was made twice: its trade is on the live one.
+      for (const word of entryWords(before)) if (!entryWords(twin).includes(word)) this.mayGo.add(word)
+      return
+    }
     const key = `entry/${entryKey((after ?? before)!)}`
     this.saw(key, c.printEntry(before))
     this.unsure(key)
@@ -192,6 +202,7 @@ export class Truth {
   row(c: Computer, key: string, name: string, value: string | null): void {
     const at = `${key} ${name}`
     const known = this.rows.get(at)
+    if (value === null) for (const word of wordsIn(known?.value ?? '')) this.mayGo.add(word)
     this.rows.set(at, { value, loose: value === null && (this.strange || (known?.loose ?? false)) })
     for (const word of wordsIn(value ?? '')) this.written.set(word, `Q's ${key} on ${c.name}`)
   }
@@ -209,6 +220,8 @@ export class Truth {
         const after = c.library.db.getNote(id)
         ;(this.deeds.get(key) ?? this.deeds.set(key, new Set()).get(key)!).add('restore')
         this.compareNote(c, id, (before[key] as NoteRecord | undefined) ?? null, after, true)
+        // What he had taken out here and not sent goes back in time too.
+        for (const known of this.blocks.values()) if (known.note === id && known.latest === null) known.loose = true
       } else if (key.startsWith('entry/')) {
         const old = before[key] as Entry | undefined
         const after = c.library.db.getEntry(id)
@@ -226,6 +239,11 @@ export class Truth {
     }
     for (const pin of this.pins.values()) pin.by.add('the past')
     this.forgive(c)
+  }
+
+  /** A copy of a whole computer joins: what neither has sent yet has no beginning both know. */
+  copied(): void {
+    this.strange = true
   }
 
   /** Words of this computer that the others had let go of may come back with it. */
