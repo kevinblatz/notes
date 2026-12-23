@@ -557,13 +557,14 @@ class Engine implements Sync {
 
   /** The other computer says the same, or what we said before: both have had that one. */
   private agree(changes: Map<ItemKey, Change>, item: StateItem, known: Kept, is: 'same' | 'keep'): void {
-    if (is === 'keep') {
+    // The same words again, but he had others in between: ours comes after theirs, and they have to hear so.
+    if (is === 'keep' || (known.v !== item.v && knows(known, item.v) && !knows(item, known.v))) {
       // Made from it, and newer than the last one we knew of.
       if (known.base && knows(known.base, item.v)) return
       changes.set(item.key, { ...known, base: this.theirBase(item), baseValue: item.value })
       return
     }
-    const v = item.v > known.v ? item.v : known.v
+    const v = item.v > known.v || (knows(item, known.v) && !knows(known, item.v)) ? item.v : known.v
     const seen = short([...known.seen, ...item.seen, known.v, item.v], v)
     if (v === known.v && known.base?.v === v && seen.length === known.seen.length && seen.every((name) => known.seen.includes(name))) return
     const at = v === item.v ? item.at : known.at
