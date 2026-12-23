@@ -286,7 +286,7 @@ test('the panel says how it stands, in each state', async () => {
   const on = { on: true, place: { name: 'OneDrive', path: '/OneDrive' } }
   const status = panel.getByTestId('sync-status')
   await say(on)
-  await expect(status).toHaveText('Your notes are in OneDrive now. On your other computer: gear, Sync computers, Use OneDrive.')
+  await expect(status).toHaveText("Your notes are in OneDrive now. On your other computer: gear, Sync computers, Use OneDrive.The first time, OneDrive needs a few minutes to carry them over. Its icon shows when it's done.")
   await expect(page.getByTestId('bring-here')).toHaveCount(0)
   await say({ on: true, place: { name: 'My share', path: '/My share' } })
   await expect(status).toContainText('Choose another folder, and pick this same one')
@@ -301,6 +301,8 @@ test('the panel says how it stands, in each state', async () => {
   await expect(status).toHaveText('Putting your notes in OneDrive: 1 picture to go.')
   await say({ ...on, trouble: 'unreachable' })
   await expect(panel.getByRole('alert')).toHaveText("OneDrive can't be reached. What you write is safe on this computer and goes over when it's back.")
+  await say({ ...on, trouble: 'not-allowed' })
+  await expect(panel.getByRole('alert')).toContainText("Your Mac doesn't let Trading Notes into OneDrive.")
   await say({ ...on, trouble: 'full' })
   await expect(panel.getByRole('alert')).toContainText('OneDrive is full.')
   await say({ ...on, peers: [{ id: 'mac', name: 'Mac', lastTakenAt: null }], trouble: 'not-arriving' })

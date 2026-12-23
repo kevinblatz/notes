@@ -167,6 +167,22 @@ test('a long note he reads stays where it is when lines come in above and furthe
   await two.quit()
 })
 
+test('the panel left open on the second one: the first one’s notes show up in it by themselves', async () => {
+  const [one, two] = [await computer(), await computer()]
+  await writeNote(one.page, ['a note'])
+  await openPanel(two.page)
+  await expect(two.page.getByRole('button', { name: 'Use OneDrive' })).toBeVisible()
+  await expect(two.page.getByTestId('sync-bring')).toHaveCount(0)
+  await openPanel(one.page)
+  await one.page.getByRole('button', { name: 'Use OneDrive' }).click()
+  await two.page.getByTestId('sync-bring').click(OVER)
+  await expect(status(two.page)).toContainText('Same as your', OVER)
+  await closePanel(two.page)
+  await expect(notes(two.page)).toHaveCount(1, OVER)
+  await one.quit()
+  await two.quit()
+})
+
 test('the panel says it when syncing is stopped on the other, and which folder his notes go through now', async () => {
   const [one, two] = [await computer(), await computer()]
   await writeNote(one.page, ['a note'])

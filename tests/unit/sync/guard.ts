@@ -10,7 +10,8 @@ import { resolve, sep } from 'node:path'
 /** The disk itself: the false cloud and the tests use this one. */
 export const disk = process.getBuiltinModule('node:fs')
 
-export type Fault = 'gone' | 'full' | 'held' | 'hung'
+/** `refused`: the Mac asked him whether the app may use the folder, and he said no. */
+export type Fault = 'gone' | 'full' | 'held' | 'hung' | 'refused'
 
 export interface Watched {
   root: string
@@ -55,6 +56,7 @@ function ask(name: string, args: unknown[]): void {
   one.onTouch?.(one.touches)
   if (one.dead) throw trouble('EIO', name, args[0])
   if (one.fault === 'gone') throw trouble('ENOENT', name, args[0])
+  if (one.fault === 'refused') throw trouble('EPERM', name, args[0])
   const writes = WRITES.has(name) || (name === 'open' && typeof args[1] === 'string' && args[1] !== 'r')
   if (one.fault === 'full' && writes) throw trouble('ENOSPC', name, args[0])
   if (one.fault === 'held' && one.touches % 3 === 0) throw trouble(one.touches % 2 === 0 ? 'EBUSY' : 'EPERM', name, args[0])

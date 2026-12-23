@@ -2,18 +2,27 @@
  * "Sync computers": his PC and his Mac keep the same notes, through a cloud folder both have. One
  * button turns it on; after that the panel only says how it stands. How it works: docs/SYNC.md.
  */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { SyncPlace } from '@shared/sync/types'
 import { cleanMessage } from '../state/saver'
 import { appNow, useStore } from '../state/store'
-import { startSyncWith, stopSync } from '../state/sync'
+import { lookAgain, startSyncWith, stopSync } from '../state/sync'
 import { Sheet } from './Sheet'
 import { list, syncWords, troubleWords } from './syncWords'
+
+const LOOK_AGAIN_MS = 3000
 
 export function SyncPanel() {
   const state = useStore((s) => s.sync)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  const isOff = state?.on === false
+  useEffect(() => {
+    if (!isOff) return
+    const timer = setInterval(lookAgain, LOOK_AGAIN_MS)
+    return () => clearInterval(timer)
+  }, [isOff])
 
   const run = (work: () => Promise<void>): void => {
     setBusy(true)

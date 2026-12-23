@@ -20,6 +20,7 @@ export const list = (names: string[]): string => (names.length < 2 ? (names[0] ?
 export function troubleWords(trouble: SyncTrouble, place: string, other: string): string {
   if (trouble === 'older-app') return 'Update Trading Notes on this computer. Your other one has a newer version, and until then nothing new comes from it.'
   if (trouble === 'not-arriving') return `What you write here hasn't reached your ${other} for a day. Check that ${place} is running on both computers and has room.`
+  if (trouble === 'not-allowed') return `Your Mac doesn't let Trading Notes into ${place}. Open System Settings, Privacy & Security, Files & Folders, Trading Notes, and turn ${place} on. What you write is safe on this computer.`
   if (trouble === 'full') return `${place} is full. What you write is safe on this computer and goes over when there is room.`
   return `${place} can't be reached. What you write is safe on this computer and goes over when it's back.`
 }
@@ -48,6 +49,7 @@ export function syncWords(state: SyncState, now: number): string[] {
     said.push(state.checking ? `Looking in ${place}…` : `Your notes go to ${place} in a moment.`)
   } else if (!working && !state.trouble) {
     said.push(`Your notes are in ${place} now. On your other computer: gear, Sync computers, ${isKnown(place) ? `Use ${place}` : 'Choose another folder, and pick this same one'}.`)
+    if (isKnown(place)) said.push(`The first time, ${place} needs a few minutes to carry them over. Its icon shows when it's done.`)
   }
   if (working?.way === 'in') said.unshift(`Bringing in your ${working.from ?? 'other computer'}'s notes${pictures(working.pictures)}`)
   if (working?.way === 'out') said.unshift(`Putting your notes in ${place}${pictures(working.pictures)}`)

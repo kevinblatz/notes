@@ -73,6 +73,8 @@ export interface SyncPeer {
 export type SyncTrouble =
   /** The folder is not there or cannot be read or written just now. */
   | 'unreachable'
+  /** The Mac does not let the app into the folder: it asked him, and he said no. */
+  | 'not-allowed'
   /** No room left where the folder is. */
   | 'full'
   /** The other computer has a newer version of the app. */

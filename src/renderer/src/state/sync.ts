@@ -209,6 +209,12 @@ export function openSyncPanel(): void {
   void api.syncLook().then((sync) => setState({ sync }), () => undefined)
 }
 
+/**
+ * While the panel is open and nothing is on: the Mac may still be asking him whether the app may use
+ * the folder, and the other computer's notes may still be on their way. News comes as 'sync-state'.
+ */
+export const lookAgain = (): void => void api.syncLook().catch(() => undefined)
+
 /** Null: he picks a folder himself. */
 export async function startSyncWith(place: SyncPlace | null): Promise<void> {
   setState({ sync: await api.syncStart(place?.id ?? null) })

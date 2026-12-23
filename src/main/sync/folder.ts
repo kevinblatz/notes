@@ -39,6 +39,8 @@ const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(
 /** One for the whole app: the threads are too. */
 let running = 0
 let hanging = 0
+/** A call has not come back: the cloud is off, or the Mac is asking him whether the app may use the folder. */
+export const isHanging = (): boolean => hanging > 0
 const queue: Array<() => void> = []
 /** Whoever waits for the hanging one. */
 const back: Array<() => void> = []

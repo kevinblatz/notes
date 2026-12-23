@@ -21,7 +21,7 @@ import { BACKUP_EXTENSION, exportBackup, timestampForFile } from '../store/backu
 import type { AttachmentRow } from '../store/db'
 import { PUT_BACK_FILE } from '../store/recover'
 import type { Sync, SyncHost, SyncOptions } from './api'
-import { CloudAway, CloudFolder, countersIn, headOf, isFull, isGone, packState, stateName, STATE_FORMAT, TooSlow, unpackState, type StateHead, type StateItem } from './folder'
+import { CloudAway, CloudFolder, countersIn, headOf, isFull, isGone, isHanging, packState, stateName, STATE_FORMAT, TooSlow, unpackState, type StateHead, type StateItem } from './folder'
 import { idOf, Items, kindOf, settleTwins, spareId } from './items'
 import { foundPlaces } from './places'
 import { type Based, hashOf, knows, short, verdict, Versions, type Change, type Kept, type Named } from './versions'
@@ -150,6 +150,8 @@ class Engine implements Sync {
   private swept = false
   /** The cloud folders have been looked for since the start. */
   private looked = false
+  /** They are being looked for: the panel asks again and again while it is open. */
+  private looks: Promise<SyncState> | null = null
   /** A round has gone all the way through since the start. */
   private checked = false
   /** The round under way takes long: whether all is the same is not known. */
@@ -198,7 +200,11 @@ class Engine implements Sync {
     }
   }
 
-  async look(): Promise<SyncState> {
+  look(): Promise<SyncState> {
+    return (this.looks ??= this.lookAround().finally(() => (this.looks = null)))
+  }
+
+  private async lookAround(): Promise<SyncState> {
     if (!this.place && !this.closed) {
       const found = await (this.options.places ?? foundPlaces)().catch(() => [])
       const places: SyncPlace[] = []
@@ -217,7 +223,8 @@ class Engine implements Sync {
         }
       }
       this.places = places
-      this.looked = true
+      // None, and one has not answered: it may well be there.
+      this.looked = places.length > 0 || !isHanging()
       this.say()
     }
     return this.state()
@@ -380,7 +387,7 @@ class Engine implements Sync {
       more = false
       if (error instanceof Stopped || this.closed) return false
       this.prepared = false
-      this.trouble = isFull(error) ? 'full' : isCloud(error) ? 'unreachable' : this.trouble
+      this.trouble = isFull(error) ? 'full' : isCloud(error) ? (this.host.platform === 'darwin' && isRefused(error) ? 'not-allowed' : 'unreachable') : this.trouble
       if (!isFull(error) && !isCloud(error)) throw error
     } finally {
       clearTimeout(timer)
@@ -1493,5 +1500,7 @@ function nothingNew(): SyncApplied {
   return { notes: [], notesGone: [], board: false, pins: false, journal: false }
 }
 
+/** What a Mac answers when he did not let the app into the folder. */
+const isRefused = (error: unknown): boolean => ['EPERM', 'EACCES'].includes(String((error as { code?: unknown } | null)?.code))
 /** Something about the folder, not a mistake of ours. OneDrive that is off answers with codes of all kinds. */
 const isCloud = (error: unknown): boolean => error instanceof CloudAway || (typeof (error as { code?: unknown } | null)?.code === 'string' && typeof (error as { syscall?: unknown }).syscall === 'string')

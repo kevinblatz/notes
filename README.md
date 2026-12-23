@@ -128,6 +128,8 @@ is no server and no account of this app's.
 1. Install this version on both.
 2. On the one with your notes: gear, **Sync computers**, **Use OneDrive** (or the one you have).
 3. On the other, once the cloud program there has caught up: gear, **Sync computers**, **Bring them here**.
+   The panel may stay open meanwhile: the button shows up in it by itself. A Mac asks once whether
+   Trading Notes may use that folder: choose **Allow**.
 
 From then on what you write, log or tell Q on one is on the other within about a minute, while both
 are open or the next time they are. It shows up by itself, also in a note you have open.
