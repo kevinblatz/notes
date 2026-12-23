@@ -4,6 +4,8 @@
  * SQLite each say it their own way ("ENOSPC: no space left on device, write", "database or disk is
  * full", "disk I/O error"); every message he can meet goes through here.
  */
+import { systemName } from '@shared/platform'
+
 export const DISK_FULL = 'The disk is full.'
 export const NOTES_DAMAGED = 'Your notes file is damaged. Quit Trading Notes and start it again: it puts back the newest good copy.'
 
@@ -22,7 +24,7 @@ export function plainReason(error: unknown): string | null {
   if (code === 'EBUSY' || kind === 5 || kind === 6 || /EBUSY|database (?:table )?is locked/.test(text)) return 'Another program is using a file in the notes folder.'
   if (kind === 11 || kind === 26 || /disk image is malformed|file is not a database/.test(text)) return NOTES_DAMAGED
   if (code === 'EROFS' || kind === 8 || /EROFS|readonly database/.test(text)) return 'The folder is on a drive that cannot be written to.'
-  if (code === 'EACCES' || code === 'EPERM' || kind === 3 || /EACCES|EPERM/.test(text)) return 'Windows did not allow it in that folder.'
+  if (code === 'EACCES' || code === 'EPERM' || kind === 3 || /EACCES|EPERM/.test(text)) return `${systemName(process.platform)} did not allow it in that folder.`
   if (code === 'EIO' || kind === 10 || /\bEIO\b|disk I\/O error/.test(text)) return 'The drive could not be read or written.'
   if (code === 'ENOENT' || kind === 14 || /ENOENT|unable to open database file/.test(text)) return 'The folder or the file is not there any more.'
   return null

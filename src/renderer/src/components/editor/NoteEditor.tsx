@@ -36,6 +36,7 @@ import { openDrawing, useDrawingSession } from './drawingSession'
 import { bringBack, versionEntries } from './earlierVersions'
 import { appendLogEntries, buildExtensions, hintAt, openable, positionFromHint, removeImageNode, syncSelectionFromPage } from './extensions'
 import { FormatBar, SelectionBubble } from './FormatBar'
+import { keys } from '../../lib/platform'
 import { useKeyboardHome } from './keyboardHome'
 import { pasteImageFiles } from './pasteImages'
 import { followTitleThroughUndo, isOrganizeShortcut, organizeOpenNote, type TitleAccess } from './organizeAction'
@@ -662,9 +663,9 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
           Back
         </button>
         <SaveStatus state={saveState} onRetry={() => void saverRef.current?.flush()} />
-        <button type="button" className="primary-button" onClick={() => void leaveNote()} title="Log note and return to the board (Ctrl+Enter)">
+        <button type="button" className="primary-button" onClick={() => void leaveNote()} title={keys('Log note and return to the board (Ctrl+Enter)')}>
           Log note
-          <kbd>Ctrl ↵</kbd>
+          <kbd>{keys('Ctrl ↵')}</kbd>
         </button>
       </header>
 

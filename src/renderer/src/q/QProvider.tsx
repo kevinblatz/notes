@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import type { QLocal, QReply, QSettings, QStatus } from '@shared/qAi'
+import { HERE, MAC } from '../lib/platform'
 
 export type { QReply, QStatus, QAnnotation } from '@shared/qAi'
 const CloudEngine = lazy(() => import('./CloudEngine'))
@@ -34,7 +35,7 @@ function state(local: QLocal | null): string {
   if (!local) return ''
   if (!local.on) return ': off'
   if (local.model) return `: ready (${local.model.split('/').at(-1)!.split(':')[0]})`
-  return local.stopped ? ': not running now' : ': not on this PC yet'
+  return local.stopped ? ': not running now' : `: not on ${HERE} yet`
 }
 
 /** The AI on this PC: one line that says what is there, and his switch. It finds itself; there is nothing to type. */
@@ -96,7 +97,7 @@ export default function QProvider({ onChange }: { onChange: (status: QStatus) =>
             {local?.model && !local.sees
               ? 'Answers open questions. This one cannot look at charts.'
               : 'Answers open questions and looks at your charts.'}{' '}
-            It runs on this PC, free, and nothing is sent anywhere.
+            It runs on {HERE}, free, and nothing is sent anywhere.
           </small>
         </span>
         <input type="checkbox" role="switch" aria-label="Local AI" checked={!!local?.on} disabled={!local} onChange={(e) => void look(e.target.checked)} />
@@ -122,9 +123,12 @@ export default function QProvider({ onChange }: { onChange: (status: QStatus) =>
           )}
         </>
       )}
+      {MAC && local?.on && !local.model && !local.stopped && (
+        <p className="qs-feedback">Install the free Ollama app on this Mac and download a model in it. Q finds it by itself.</p>
+      )}
       {!saved.cloud && saved.storedKey && (
         <div className="qs-row" data-testid="q-leftover-key">
-          <p>A key from an earlier version is still saved, encrypted, on this PC. Q never uses it.</p>
+          <p>A key from an earlier version is still saved, encrypted, on {HERE}. Q never uses it.</p>
           <button type="button" className="qs-btn" onClick={() => void save({ provider: saved.provider, model: saved.model, forgetKey: true })}>
             Remove it
           </button>

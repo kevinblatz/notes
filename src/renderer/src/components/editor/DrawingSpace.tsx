@@ -43,6 +43,7 @@ import {
   type DrawTool,
   type Stroke
 } from './drawingInk'
+import { keys as keyNames } from '../../lib/platform'
 import { closeDrawing, forgetSheet, keepSheet, type DrawingTarget } from './drawingSession'
 import { BRUSH_SIZES } from './drawingStroke'
 import { insertDrawingNode, insertMarkedNode, removeDrawingNode, replaceDrawingNode } from './extensions'
@@ -625,7 +626,7 @@ export function DrawingSpace({ editor, noteId, target }: { editor: Editor; noteI
       {empty ? (
         <p className="draw-hint" aria-hidden="true">
           Draw anywhere
-          <span>Done, or Ctrl + Enter, puts it in your note</span>
+          <span>{keyNames('Done, or Ctrl + Enter, puts it in your note')}</span>
         </p>
       ) : null}
 
@@ -674,14 +675,14 @@ export function DrawingSpace({ editor, noteId, target }: { editor: Editor; noteI
         <button
           type="button"
           className="primary-button draw-done"
-          title="Put the drawing in the note (Ctrl+Enter)"
+          title={keyNames('Put the drawing in the note (Ctrl+Enter)')}
           aria-label={busy ? 'Adding the drawing' : 'Done'}
           aria-keyshortcuts="Control+Enter"
           onClick={done}
           disabled={busy || loading}
         >
           {busy ? 'Adding…' : 'Done'}
-          <kbd aria-hidden="true">Ctrl ↵</kbd>
+          <kbd aria-hidden="true">{keyNames('Ctrl ↵')}</kbd>
         </button>
       </div>
 

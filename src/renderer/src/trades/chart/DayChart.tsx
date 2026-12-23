@@ -44,6 +44,7 @@ import type { CandleShot } from './Candles'
 import { Drawing, type DrawnTrade } from './Drawing'
 import { feedMarkets, useFeedDay, type FeedMarket } from './feed'
 import { HandFit } from './HandFit'
+import { MAC } from '../../lib/platform'
 import { coverage, heldBox, missingLines, type ChartShot } from './scene'
 import { drawnOn, useDayMarks, type DayMark } from './useDayMarks'
 import { usePictureSize } from './TradeChart'
@@ -118,7 +119,7 @@ export function DayChart({ day, book, trades, record }: DayChartProps) {
           <div className="day-chart-invite-words">
             <p className="day-chart-invite-title">Paste a chart</p>
             <p className="day-chart-invite-how">
-              <kbd>Ctrl</kbd>+<kbd>V</kbd>, drop it here, or{' '}
+              {MAC ? <kbd>⌘V</kbd> : <><kbd>Ctrl</kbd>+<kbd>V</kbd></>}, drop it here, or{' '}
               <button type="button" className="link-button" data-testid="day-chart-choose" onClick={choose}>
                 choose a file
               </button>

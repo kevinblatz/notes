@@ -6,6 +6,7 @@
  * (tests/unit/upgrade-seed.ts).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { systemName } from '@shared/platform'
 
 /** What to make fail: return an error code ("EPERM") to fail that call, or null to let it run. */
 const faults = vi.hoisted(() => ({
@@ -172,7 +173,7 @@ describe('a restore that stops halfway', () => {
     }
     const report = prepareProfile({ profile, version: '0.9.0', now: T0 + 2 * DAY })
     expect(report.halfway).toBe(false)
-    expect(report.restore).toEqual({ ok: false, name, error: 'The restore could not be finished (Windows did not allow the copy to be written in the notes folder). Everything is as it was before it.' })
+    expect(report.restore).toEqual({ ok: false, name, error: `The restore could not be finished (${systemName(process.platform)} did not allow the copy to be written in the notes folder). Everything is as it was before it.` })
     expect(waits.filter((ms) => ms >= 1000)).toEqual([1000])
     expect(filesOf(profile, STORE_PARTS)).toEqual(live)
     expect(besideStores(profile)).toEqual([])

@@ -432,6 +432,8 @@ export interface MainEvents {
   'candle-close': { at: number; minutes: CandleMinutes }
   /** Test runs only: the app's clock was moved. */
   'clock': { offsetMs: number }
+  /** Undo or Redo in the Mac's menu bar. */
+  'menu-edit': { command: 'undo' | 'redo' }
   /** Something failed outside the window: one plain line for him. It is written down already. */
   'trouble': { text: string }
 }

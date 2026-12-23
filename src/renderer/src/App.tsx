@@ -12,6 +12,7 @@ import { opacityShortcutSteps } from '@shared/preferences'
 import { api } from './lib/api'
 import { overlayDepth } from './lib/escape'
 import { picturesToPaste } from './lib/images'
+import { undoFromMenu } from './lib/menuUndo'
 import { loadSpelling } from './lib/spelling'
 import { BackupPanel } from './components/BackupPanel'
 import { Board } from './components/Board'
@@ -175,6 +176,7 @@ export function App() {
       }),
       api.on('window-status', (status) => setState({ windowStatus: status })),
       api.on('preferences-changed', (next) => setState({ prefs: next })),
+      api.on('menu-edit', ({ command }) => undoFromMenu(command)),
       api.on('trouble', ({ text }) => {
         toast(text, { kind: 'error', duration: 9000 })
         setState((s) => ({ app: s.app && { ...s.app, errors: true } }))

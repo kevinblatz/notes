@@ -21,6 +21,7 @@ import VoicePicker from './voice/VoicePicker'
 import { toast } from '../state/actions'
 import { forget, patch, preference, q, remember, save, useQ, type Fact, type Preferences } from './memory'
 import { exportMemory, restore } from './notesFile'
+import { MAC } from '../lib/platform'
 import { voiceOnOpen, voiceOnOpenKey } from './activation'
 import './qSettings.css'
 
@@ -451,7 +452,8 @@ export default function QSettings({ status, onChange, onBack }: Props) {
       )}
       {section === 'voice' && (
         <div className="qs-card">
-          <label className="qs-toggle">
+          {MAC && <p>To speak to Q, use the Mac’s own dictation: it types into any box. It is in System Settings, Keyboard, Dictation.</p>}
+          {!MAC && <label className="qs-toggle">
             <span>
               Listen when I open Q
               <small>
@@ -474,7 +476,7 @@ export default function QSettings({ status, onChange, onBack }: Props) {
                 }
               }}
             />
-          </label>
+          </label>}
           {problem && <span role="alert">{problem}</span>}
           <VoicePicker status={status} />
         </div>

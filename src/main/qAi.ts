@@ -14,6 +14,7 @@ import { app, ipcMain, safeStorage, shell } from 'electron'
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { z } from 'zod'
+import { isMac } from '@shared/platform'
 import { Q_CHANNEL, Q_CLOUD_SETTING, type QLocal, type QReply, type QRequest, type QStatus, type QResult } from '@shared/qAi'
 import { forgetKeyInCopies } from './store/upgradeCopy'
 import type { WindowManager } from './windowManager'
@@ -113,7 +114,8 @@ function inUse(config: Stored): Stored {
   return config.provider === 'openai' && !cloudAllowed() ? { ...config, provider: 'off', model: '' } : config
 }
 
-const cloudOff = 'Q runs on this PC with no API key. Choose Built-in or a local Ollama model.'
+const HERE = isMac(process.platform) ? 'this Mac' : 'this PC'
+const cloudOff = `Q runs on ${HERE} with no API key. Choose Built-in or a local Ollama model.`
 
 function readConfig(file: string): Stored {
   if (!existsSync(file)) return disabled
@@ -238,7 +240,7 @@ async function abilities(model: string): Promise<string[]> {
   if (!model || /cloud/i.test(model)) throw new QError('Choose an installed local Ollama model.')
   const info = ollamaMetadata.safeParse(await request('/api/show', JSON.stringify({ model })))
   if (!info.success || info.data.error || elsewhere(info.data)) {
-    throw new QError('Choose a local model and check that Ollama is running on this PC.')
+    throw new QError(`Choose a local model and check that Ollama is running on ${HERE}.`)
   }
   return info.data.capabilities
 }
@@ -462,7 +464,7 @@ export function installQAi(windows: Pick<WindowManager, 'window' | 'isTrustedFra
   listen(Q_CHANNEL.george, () => georgeAnswers())
   registerQSpeak(listen, async () => {
     // A voice chosen when it was offered says what to do instead, and never asks for a key.
-    if (!__Q_CLOUD__ || !cloudAllowed()) throw new QError('That voice needed a paid cloud service. Choose George or an installed Windows voice under Voices.')
+    if (!__Q_CLOUD__ || !cloudAllowed()) throw new QError(`That voice needed a paid cloud service. Choose George or an installed ${isMac(process.platform) ? '' : 'Windows '}voice under Voices.`)
     return config.provider === 'openai' ? (await authorization(config)).slice('Bearer '.length) : null
   })
   listen(Q_CHANNEL.probe, () => probe(inUse(config)))

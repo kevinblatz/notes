@@ -1,4 +1,5 @@
 import { X } from 'lucide-react'
+import { keys } from '../lib/platform'
 import { dismissToast } from '../state/actions'
 import { useStore } from '../state/store'
 
@@ -10,7 +11,7 @@ export function Toasts() {
     <div className="toasts" role="status" aria-live="polite">
       {toasts.map((toast) => (
         <div key={toast.id} className={`toast${toast.kind === 'error' ? ' is-error' : ''}`}>
-          <span>{toast.message}</span>
+          <span>{keys(toast.message)}</span>
           {toast.action ? (
             <button
               type="button"

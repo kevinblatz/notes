@@ -1,4 +1,5 @@
 import { playbackChoice, spokenIntro, type PlaybackChoice } from '@shared/qSpeak'
+import { MAC } from '../../lib/platform'
 
 const STORAGE = 'q.speech.v1'
 let current = 0
@@ -84,14 +85,14 @@ async function sayLocally(uri: string, text: string, rate: number, token: number
   const voices = await told()
   if (token !== current) return
   const voice = voices.find((v) => v.voiceURI === uri) ?? voices[0]
-  if (!voice) throw new Error('This PC has no voice to read with.')
+  if (!voice) throw new Error(`${MAC ? 'This Mac' : 'This PC'} has no voice to read with.`)
   return new Promise((resolve, reject) => {
     const speech = new SpeechSynthesisUtterance(text)
     speech.voice = voice
     speech.lang = voice.lang
     speech.rate = rate
     speech.onend = () => resolve()
-    speech.onerror = () => reject(new Error('The local voice could not play. Check Windows speech settings.'))
+    speech.onerror = () => reject(new Error('The local voice could not play. ' + (MAC ? 'Check Spoken Content in System Settings.' : 'Check Windows speech settings.')))
     cancel = () => {
       speech.onend = speech.onerror = null
       window.speechSynthesis.cancel()

@@ -13,6 +13,7 @@ import type { Preferences, SessionInfo } from '@shared/types'
 import appIcon from '../../resources/icon.png?asset'
 import trayIco from '../../resources/tray.ico?asset'
 import trayPng from '../../resources/tray.png?asset'
+import trayMac from '../../resources/tray-mac.png?asset'
 import { applyAutostart, AUTOSTART_ARG, followAutostart } from './autostart'
 import { BannerClock } from './bannerClock'
 import { BannerWindow } from './bannerWindow'
@@ -32,6 +33,7 @@ import { installQShell } from './qShell'
 import { handleAttachmentRequests, registerAttachmentScheme } from './protocol'
 import { ShortcutManager } from './shortcut'
 import { captureChart, type CaptureResult, type GetSources, type ReadGeometry } from './snapshot'
+import { MAC, openedAtLogin, screenAllowed, setAppMenu } from './mac'
 import { recoverNotes } from './recovery'
 import { dailyCopyAtStart, dailyCopyRunning } from './store/dailyCopy'
 import { Library } from './store/library'
@@ -583,6 +585,7 @@ async function main(): Promise<void> {
       cursorDisplay: screen.getDisplayNearestPoint(screen.getCursorScreenPoint()),
       docked: manager.dockedRect(),
       ownTitle: 'Trading Notes',
+      allowed: standIn || screenAllowed(),
       readGeometry: standIn ? testGeometry : lookUpWindowGeometry
     })
     snapshotLog(result)
@@ -715,7 +718,7 @@ async function main(): Promise<void> {
     if (!isTest) void bias.wake()
   })
 
-  const startMode: ShowMode = process.argv.includes('--hidden') ? 'hidden' : process.argv.includes(AUTOSTART_ARG) ? 'inactive' : 'focus'
+  const startMode: ShowMode = process.argv.includes('--hidden') ? 'hidden' : process.argv.includes(AUTOSTART_ARG) || openedAtLogin() ? 'inactive' : 'focus'
   const win = manager.create(startMode)
   windowMade = true
   replay.attach(win)
@@ -769,7 +772,7 @@ async function main(): Promise<void> {
     const previous = lib.getPreferences()
     applyPreferences(previous, lib.setPreferences(patch))
   })
-  tray = new TrayController(process.platform === 'win32' ? trayIco : trayPng, {
+  tray = new TrayController(process.platform === 'win32' ? trayIco : MAC ? trayMac : trayPng, {
     toggle: attempt(() => manager.toggle()),
     isShown: () => manager.isShown(),
     quickNote: attempt(() => hotkeys.beginTyping('quickNote')),
@@ -787,7 +790,7 @@ async function main(): Promise<void> {
     opacity: () => lib.getPreferences().windowOpacity,
     setOpacity: (value) => choose({ windowOpacity: value }),
     quit: attempt(() => quit())
-  })
+  }, MAC)
   try {
     tray.create()
   } catch {
@@ -833,6 +836,24 @@ async function main(): Promise<void> {
     void quit()
   })
   quitNow = () => void quit()
+  if (MAC) {
+    setAppMenu({
+      show: attempt(() => manager.show(true)),
+      hide: attempt(() => manager.hide()),
+      minimize: attempt(() => manager.minimize()),
+      quit: attempt(() => quit()),
+      edit: (command) => manager.send('menu-edit', { command })
+    })
+    // A click on the icon in the Dock. It also comes with the start itself, which shows the notes its own way.
+    app.on('activate', () => {
+      if (!manager.arriving && !manager.isShown()) manager.show(true)
+    })
+    // The Mac is shut down or he logs out: it waits while everything is stored, as at any Quit.
+    powerMonitor.on('shutdown', ((event: Electron.Event) => {
+      event.preventDefault()
+      void quit()
+    }) as () => void)
+  }
   if (pendingQuit) quitNow()
 
   if (isTest) {

@@ -32,6 +32,7 @@ import {
   type SavedWindowState
 } from '@shared/windowBounds'
 import { appUsedLast, foregroundApi, handleFromBuffer, isReturnTarget, SHELL_CLASSES, type WindowHandle } from './foreground'
+import { handBack, letGo, MAC, MAC_WINDOW, onEveryDesktop, unhide } from './mac'
 import { keepPageAlive } from './pageAlive'
 import type { Library } from './store/library'
 import { lockWindow } from './windowLock'
@@ -196,6 +197,7 @@ export class WindowManager {
       ...resolved.bounds,
       minWidth: MIN_WIDTH,
       minHeight: MIN_HEIGHT,
+      ...MAC_WINDOW,
       show: false,
       frame: false,
       title: 'Trading Notes',
@@ -219,7 +221,8 @@ export class WindowManager {
       }
     })
     this.win = win
-    win.setMenu(null)
+    if (MAC) onEveryDesktop(win)
+    else win.setMenu(null)
     this.applyBounds(resolved.bounds)
     this.initOpacity(win, mode)
 
@@ -511,6 +514,7 @@ export class WindowManager {
     // The window that has the keyboard now gets it back when the notes are done with it.
     // Noted before restore(), which activates a minimized window.
     if (focus) this.noteForegroundWindow(win)
+    if (MAC) unhide()
     if (win.isMinimized()) win.restore()
     if (!isUsablyVisible(win.getNormalBounds(), this.displays())) this.reconcileDisplays()
     if (focus) {
@@ -547,6 +551,7 @@ export class WindowManager {
       else this.passKeyboardOnFromShell()
     }
     win.hide()
+    if (MAC) handBack()
     this.options.onStatusChange()
   }
 
@@ -564,6 +569,7 @@ export class WindowManager {
     // The keyboard goes to the window that had it before, rather than wherever Windows picks.
     if (process.platform === 'win32') this.releaseKeyboard()
     this.window?.minimize()
+    if (MAC) handBack()
   }
 
   isFocused(): boolean {
@@ -579,6 +585,7 @@ export class WindowManager {
    * - Without user32 the notes let go with blur(), which on Windows activates the next visible
    *   window below them. An always-on-top window steps out of the always-on-top band for that
    *   moment, so that the next window is the app used last rather than the taskbar.
+   * - On a Mac see mac.ts.
    */
   releaseKeyboard(): KeyboardRelease {
     const win = this.window
@@ -604,7 +611,8 @@ export class WindowManager {
         win.setAlwaysOnTop(true)
         how = 'blur-below'
       } else {
-        win.blur()
+        if (MAC) letGo(win)
+        else win.blur()
         how = 'blur'
       }
     }

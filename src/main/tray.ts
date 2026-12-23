@@ -1,5 +1,6 @@
 /** Notification-area icon: left click shows or hides the notes, right click opens a small menu. */
-import { Menu, nativeImage, Tray, type MenuItem, type MenuItemConstructorOptions } from 'electron'
+import { readFileSync } from 'node:fs'
+import { Menu, nativeImage, Tray, type MenuItem, type MenuItemConstructorOptions, type NativeImage } from 'electron'
 import { formatOpacity, opacityMenuChoices } from '@shared/preferences'
 import type { DockSide } from '@shared/types'
 
@@ -47,16 +48,26 @@ export class TrayController {
 
   constructor(
     private readonly iconPath: string,
-    private readonly actions: TrayActions
+    private readonly actions: TrayActions,
+    private readonly mac = false
   ) {}
+
+  /** On a Mac a drawing in black that the menu bar colours itself, light or dark: 18 points wide, twice as many pixels. */
+  private image(): NativeImage {
+    if (!this.mac) return nativeImage.createFromPath(this.iconPath)
+    const image = nativeImage.createFromBuffer(readFileSync(this.iconPath), { scaleFactor: 2 })
+    image.setTemplateImage(true)
+    return image
+  }
 
   create(): void {
     if (this.tray) return
-    const image = nativeImage.createFromPath(this.iconPath)
+    const image = this.image()
     this.iconLoaded = !image.isEmpty()
     this.tray = new Tray(image)
     this.tray.setToolTip(this.tooltip())
-    this.tray.on('click', () => this.actions.toggle())
+    // In the Mac's menu bar a click opens the menu, whose first line does this.
+    if (!this.mac) this.tray.on('click', () => this.actions.toggle())
     this.refresh()
   }
 
@@ -110,8 +121,9 @@ export class TrayController {
   setRecording(active: boolean): void {
     if (this.recording === active || !this.tray || this.tray.isDestroyed()) return
     this.recording = active
-    const image = nativeImage.createFromPath(this.iconPath)
-    if (active && !image.isEmpty()) {
+    const image = this.image()
+    if (this.mac) this.tray.setTitle(active ? '●' : '')
+    else if (active && !image.isEmpty()) {
       const icon = image.resize({ width: 32, height: 32 })
       const pixels = icon.toBitmap({ scaleFactor: 1 })
       if (pixels.byteLength === 32 * 32 * 4) {
@@ -127,7 +139,7 @@ export class TrayController {
   }
 
   private tooltip(): string {
-    if (this.recording) return 'Trading Notes\nRecording TradingView. Right-click to stop.'
+    if (this.recording) return `Trading Notes\nRecording TradingView. ${this.mac ? 'Click' : 'Right-click'} to stop.`
     return this.status ? `Trading Notes\n${this.status}` : 'Trading Notes'
   }
 

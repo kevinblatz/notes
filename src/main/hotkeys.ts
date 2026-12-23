@@ -8,6 +8,7 @@
  * The snapshot, see-through and candle timer hotkeys never touch the keyboard.
  */
 import type { HotkeyId } from '@shared/hotkeys'
+import { systemName } from '@shared/platform'
 import { seeThroughToggleTarget } from '@shared/preferences'
 import { clockTime, localDateKey, snapshotCaption } from '@shared/sessionLog'
 import type { HotkeyEvent, Preferences, SnapshotEvent } from '@shared/types'
@@ -204,7 +205,7 @@ export class HotkeyController {
     const result = await Promise.race([
       capture(),
       new Promise<CaptureResult>((resolve) => {
-        limit = setTimeout(() => resolve({ ok: false, message: 'Windows did not hand over the picture. Try again.' }), CAPTURE_LIMIT_MS)
+        limit = setTimeout(() => resolve({ ok: false, message: `${systemName(process.platform)} did not hand over the picture. Try again.` }), CAPTURE_LIMIT_MS)
       })
     ]).finally(() => clearTimeout(limit))
     if (!result.ok) {

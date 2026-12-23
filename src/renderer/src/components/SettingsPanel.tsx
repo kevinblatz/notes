@@ -10,6 +10,7 @@ import { api } from '../lib/api'
 import { openPanel, setSolidWhileInUse, toast, updatePreferences } from '../state/actions'
 import { setState, useStore } from '../state/store'
 import { HotkeySettings, TradingSettings } from './HotkeySettings'
+import { keys, MAC } from '../lib/platform'
 import { Sheet } from './Sheet'
 import { OpacitySlider, useShownOpacity } from './TitleBar'
 import { Segmented, Switch } from './ui'
@@ -26,7 +27,7 @@ function OpacitySettings() {
           <div>
             <div className="setting-label">Opacity</div>
             <div className="setting-help">
-              See what is behind the notes. Quicker: scroll over the drop in the title bar, or press {OPACITY_SHORTCUT_LABELS.down} / {OPACITY_SHORTCUT_LABELS.up}.
+              See what is behind the notes. Quicker: scroll over the drop in the title bar, or press {keys(OPACITY_SHORTCUT_LABELS.down)} / {keys(OPACITY_SHORTCUT_LABELS.up)}.
             </div>
           </div>
           <span className="opacity-value" aria-hidden="true">{opacityPercent(value)}%</span>
@@ -55,7 +56,7 @@ function SpellingSettings() {
       <div className="setting-row">
         <div>
           <div className="setting-label">Underline misspelled words</div>
-          <div className="setting-help">The app’s own checker, which knows trading terms like FVG, NWOG and CHoCH. Organize (Ctrl+Shift+O) corrects words either way.</div>
+          <div className="setting-help">The app’s own checker, which knows trading terms like FVG, NWOG and CHoCH. Organize ({keys('Ctrl+Shift+O')}) corrects words either way.</div>
         </div>
         <Switch label="Underline misspelled words" checked={on} onChange={(next) => void updatePreferences({ spellcheck: next })} />
       </div>
@@ -87,6 +88,8 @@ function SpellingSettings() {
     </>
   )
 }
+
+const START = MAC ? 'Open when I log in' : 'Start with Windows'
 
 export function SettingsPanel() {
   const prefs = useStore((s) => s.prefs)
@@ -135,16 +138,16 @@ export function SettingsPanel() {
         <OpacitySettings />
         <div className="setting-row">
           <div>
-            <div className="setting-label">Start with Windows</div>
+            <div className="setting-label">{START}</div>
             <div className="setting-help">{!startupSupported ? 'Available in the installed Windows app.' : startup === 'switched-off' ? 'Windows has it switched off. Turn it on here, and it starts again.' : 'Opens beside your chart when you sign in, without taking keyboard focus.'}</div>
           </div>
           <Switch
-            label="Start with Windows"
+            label={START}
             checked={startup === null ? prefs.launchAtStartup : startup === 'on'}
             disabled={!startupSupported}
             onChange={(next) =>
               void updatePreferences({ launchAtStartup: next }).then(() => {
-                if (next && !useStore.getState().prefs.launchAtStartup) toast('Starting with Windows is only available in the installed app.', { kind: 'error' })
+                if (next && !useStore.getState().prefs.launchAtStartup) toast(MAC ? 'Only the app in your Applications folder can open by itself.' : 'Starting with Windows is only available in the installed app.', { kind: 'error' })
                 askStartup()
               })
             }
@@ -223,7 +226,7 @@ export function SettingsPanel() {
             label="Motion"
             value={prefs.reducedMotion}
             options={[
-              { value: 'system', label: 'Follow Windows' },
+              { value: 'system', label: MAC ? 'Follow the Mac' : 'Follow Windows' },
               { value: 'off', label: 'Normal' },
               { value: 'on', label: 'Reduced' }
             ]}

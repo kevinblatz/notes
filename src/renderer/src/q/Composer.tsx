@@ -24,6 +24,7 @@ import { transcribe, type QStatus } from './QProvider'
 import { recordUtterance } from './localRecorder'
 import { speechCorrections } from './capture/spoken'
 import { handleSpeech } from './speech'
+import { MAC } from '../lib/platform'
 import { voiceOnOpen } from './activation'
 import './localRecorder.css'
 
@@ -391,7 +392,7 @@ export function Composer({ status }: { status: QStatus }) {
       if (event.key === 'Escape') {
         setMenu(false)
       }
-      if (event.key === 'm' && event.ctrlKey && !event.altKey && !event.isComposing && !document.querySelector('[role=dialog]')) {
+      if (!MAC && event.key === 'm' && event.ctrlKey && !event.altKey && !event.isComposing && !document.querySelector('[role=dialog]')) {
         event.preventDefault()
         if (event.repeat) return
         setMenu(false)
@@ -593,7 +594,7 @@ export function Composer({ status }: { status: QStatus }) {
                 {mic.phase === 'Listening' && <progress ref={mic.meter} max={1} value={0} aria-label="Microphone level" />}
               </span>
             )}
-            <button
+            {!MAC && <button
               type="button"
               className="qb-icon qc-mic"
               aria-label={mic.phase ? 'Stop listening' : 'Voice input'}
@@ -605,7 +606,7 @@ export function Composer({ status }: { status: QStatus }) {
               }}
             >
               {mic.phase ? <Square size={14} fill="currentColor" /> : <Mic size={18} />}
-            </button>
+            </button>}
             <button type="button" className="qc-send" disabled={!!busy || empty} aria-label="Send" onClick={submit}>
               {mode === 'ask' ? 'Ask' : 'Save'}
               <ArrowUp size={15} strokeWidth={2.5} />

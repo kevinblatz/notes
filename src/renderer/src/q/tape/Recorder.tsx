@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { CalendarClock, ChevronDown, FolderOpen, MonitorPlay, RefreshCw, Settings2, Square, Video, X } from 'lucide-react'
 import type { ReplaySource } from '@shared/qReplay'
+import { MAC } from '../../lib/platform'
 import { busy, chooseSource, endCapture, moveFolder, setPrefs, startCapture, useTape, withProblem } from './controller'
 import { bytes, duration, gib } from './timeline'
 import { quality, rateLabel, scheduleLabel, schedulePresets, type RecorderPrefs } from './preferences'
@@ -233,7 +234,7 @@ export function Recorder() {
                 : test
                   ? 'The test stops automatically after 12 seconds.'
                   : 'Recording continues in the background until you stop or quit.'}{' '}
-            {phase !== 'stopping' && 'Stop here or from the system tray.'}
+            {phase !== 'stopping' && `Stop here or from the ${MAC ? 'menu bar' : 'system tray'}.`}
           </small>
         </>
       )}

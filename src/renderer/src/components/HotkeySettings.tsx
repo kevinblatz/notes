@@ -5,12 +5,13 @@
  * released, so pressing one is captured here instead of acting.
  */
 import { useLayoutEffect, useState } from 'react'
-import { ALONE_KEY, acceleratorFromEvent, formatAccelerator } from '@shared/accelerator'
+import { ALONE_KEY, acceleratorFromEvent } from '@shared/accelerator'
 import { HOTKEY_IDS, HOTKEY_INFO, type HotkeyId } from '@shared/hotkeys'
 import { dollarsInputText, INSTRUMENT_KEYS, parseDollars, type InstrumentKey, type StopUnit } from '@shared/risk'
 import type { HotkeyStatuses } from '@shared/types'
 import { api } from '../lib/api'
 import { useEscape } from '../lib/escape'
+import { hotkeyText, MAC } from '../lib/platform'
 import { updatePreferences } from '../state/actions'
 import { setState, useStore } from '../state/store'
 import { Segmented, Switch } from './ui'
@@ -43,7 +44,7 @@ function HotkeyRow({ id, recording, onRecord }: { id: HotkeyId; recording: boole
       event.stopPropagation()
       const captured = acceleratorFromEvent(event)
       if (!captured.ok) {
-        if (captured.reason === 'needs-modifier') setMessage({ text: 'Include Ctrl, Alt or the Windows key so the shortcut does not interfere with typing. A function key, or ` on its own, works too.', kind: 'warning' })
+        if (captured.reason === 'needs-modifier') setMessage({ text: `Include ${MAC ? 'Control, Option or Command' : 'Ctrl, Alt or the Windows key'} so the shortcut does not interfere with typing. A function key, or \` on its own, works too.`, kind: 'warning' })
         else if (captured.reason === 'unsupported-key') setMessage({ text: 'That key cannot be used. Try a letter, number, Space or a function key.', kind: 'warning' })
         return
       }
@@ -53,7 +54,7 @@ function HotkeyRow({ id, recording, onRecord }: { id: HotkeyId; recording: boole
           adoptStatuses(statuses)
           if (id === 'toggle') setState({ shortcutNoticeDismissed: false })
           const taken = takenFrom.length > 0 ? ` It was set for ${joinLabels(takenFrom)}, which is now off.` : ''
-          setMessage({ text: `${formatAccelerator(next.accelerator)} now ${info.does}.${taken}`, kind: 'info' })
+          setMessage({ text: `${hotkeyText(next.accelerator)} now ${info.does}.${taken}`, kind: 'info' })
         } else {
           // Whatever was working before is kept; say why the new one was refused.
           setMessage({ text: `${next.error ?? 'That shortcut is not available.'} Choose a different combination.`, kind: 'warning' })
@@ -92,7 +93,7 @@ function HotkeyRow({ id, recording, onRecord }: { id: HotkeyId; recording: boole
       <div className="hotkey-main">
         <div className="hotkey-text">
           <div className="setting-label">{info.label}</div>
-          <div className="setting-help">{info.help}</div>
+          <div className="setting-help">{MAC && id === 'askQ' ? 'Open Q from your chart.' : info.help}</div>
           {status.accelerator === ALONE_KEY ? (
             <div className="setting-help" data-testid={`hotkey-alone-${id}`}>
               While ` is a hotkey, it types nothing in any app.
@@ -102,7 +103,7 @@ function HotkeyRow({ id, recording, onRecord }: { id: HotkeyId; recording: boole
         <button
           type="button"
           className={`shortcut-button hotkey-keys${recording ? ' is-recording' : ''}${failing ? ' is-failing' : ''}`}
-          aria-label={`${info.label}: ${recording ? 'press the new combination' : formatAccelerator(status.accelerator)}. Click to change.`}
+          aria-label={`${info.label}: ${recording ? 'press the new combination' : hotkeyText(status.accelerator)}. Click to change.`}
           onClick={() => {
             setMessage(null)
             if (recording) stop()
@@ -110,7 +111,7 @@ function HotkeyRow({ id, recording, onRecord }: { id: HotkeyId; recording: boole
           }}
           data-testid={id === 'toggle' ? 'shortcut-button' : `hotkey-button-${id}`}
         >
-          {recording ? 'Press keys…' : formatAccelerator(status.accelerator)}
+          {recording ? 'Press keys…' : hotkeyText(status.accelerator)}
         </button>
         <Switch label={`${info.label} hotkey`} checked={status.enabled} onChange={toggle} />
       </div>
@@ -133,7 +134,7 @@ export function HotkeySettings() {
   return (
     <>
       <p className="setting-help hotkey-intro">
-        These work from any app, your chart included. On some keyboard layouts Ctrl+Alt is the same as AltGr: if a hotkey types a character instead, give it another combination.
+        These work from any app, your chart included. {MAC ? '⌃ is Control, ⌥ is Option.' : 'On some keyboard layouts Ctrl+Alt is the same as AltGr: if a hotkey types a character instead, give it another combination.'}
       </p>
       <div className="hotkey-list">
         {HOTKEY_IDS.map((id) => (

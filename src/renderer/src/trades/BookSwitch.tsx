@@ -19,6 +19,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { BOOK_NAME } from '@shared/trades/book'
 import type { Book } from '@shared/trades/types'
 import { motionReduced } from '../lib/flip'
+import { keys } from '../lib/platform'
 import { flipBook } from './actions'
 import { useShowingBook } from './select'
 import { topPage } from './store'
@@ -96,7 +97,7 @@ export function BookSwitch() {
       role="switch"
       aria-checked={book === 'funded'}
       aria-label="Funded calendar"
-      title="Eval or Funded calendar (Ctrl+Shift+E)"
+      title={keys('Eval or Funded calendar (Ctrl+Shift+E)')}
       className="book-switch"
       data-book={book}
       data-testid="book-switch"

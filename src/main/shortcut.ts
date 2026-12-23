@@ -9,6 +9,7 @@
  */
 import { globalShortcut } from 'electron'
 import { formatAccelerator, isValidAccelerator } from '@shared/accelerator'
+import { isMac, systemName } from '@shared/platform'
 import { HOTKEY_IDS, HOTKEY_INFO, type HotkeyBinding, type HotkeyId } from '@shared/hotkeys'
 import type { HotkeyStatus, HotkeyStatuses, ShortcutStatus } from '@shared/types'
 
@@ -54,8 +55,8 @@ export class ShortcutManager {
   }
 
   private conflictMessage(accelerator: string, owner: HotkeyId | null = null): string {
-    if (owner) return `${formatAccelerator(accelerator)} is already set for ${HOTKEY_INFO[owner].label}.`
-    return `${formatAccelerator(accelerator)} is already in use by another app or by Windows.`
+    if (owner) return `${formatAccelerator(accelerator, isMac(process.platform))} is already set for ${HOTKEY_INFO[owner].label}.`
+    return `${formatAccelerator(accelerator, isMac(process.platform))} is already in use by another app or by ${systemName(process.platform)}.`
   }
 
   /** The hotkey of this app other than `id` that is registered with this combination, if any. */

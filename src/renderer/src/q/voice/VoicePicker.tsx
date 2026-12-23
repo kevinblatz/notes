@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Play, Square } from 'lucide-react'
 import { isQVoice, Q_VOICES } from '@shared/qSpeak'
 import type { QStatus } from '@shared/qAi'
+import { HERE, MAC } from '../../lib/platform'
 import { clips } from './clips'
 import { audioState, choice, installed, observeAudio, preview, saveChoice, stopSpeaking } from './playback'
 import './voice.css'
@@ -55,10 +56,10 @@ export function VoicePicker({ status }: { status: QStatus }) {
           Read answers aloud
           <small>
             {!all.length
-              ? 'This PC has no voice to read with.'
+              ? `${MAC ? 'This Mac' : 'This PC'} has no voice to read with.`
               : paid
                 ? 'Sends the words to OpenAI, at a price.'
-                : 'On this PC, in the voice you pick.'}
+                : `On ${HERE}, in the voice you pick.`}
           </small>
         </span>
         <input

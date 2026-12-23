@@ -26,6 +26,7 @@ import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/p
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { finishesWord, fixAsTyped, fixesBetween, keyAfterPutBack, standsWhole, type TypedFix } from '@shared/spelling'
 import { getSpeller, subscribeSpeller } from '../../lib/spelling'
+import { MAC } from '../../lib/platform'
 import { getState } from '../../state/store'
 import { followPutBack, forgetPutBack, holdPutBack, keepPutBack } from '../editMenu'
 import { KEEP_TIMES } from './entryTimes'
@@ -298,7 +299,7 @@ export function autocorrectExtension() {
         endFlash(this.editor)
         return false
       }
-      // Ctrl+Backspace deletes the word before the caret. Tiptap's own takes back the last input
+      // Ctrl+Backspace (on a Mac Option+Delete) deletes the word before the caret. Tiptap's own takes back the last input
       // rule first, so right after a fix it would put back the misspelling: the fix is let go
       // of here (a selection change ends Tiptap's hold on it), and the word goes as usual.
       const deleteWord = (): boolean => {
@@ -306,7 +307,7 @@ export function autocorrectExtension() {
         if (last) view.dispatch(state.tr.setSelection(state.selection).setMeta('addToHistory', false))
         return false
       }
-      return { Enter: finish, 'Shift-Enter': finish, 'Mod-Backspace': deleteWord }
+      return { Enter: finish, 'Shift-Enter': finish, 'Mod-Backspace': deleteWord, ...(MAC ? { 'Alt-Backspace': deleteWord } : {}) }
     },
 
     addProseMirrorPlugins() {

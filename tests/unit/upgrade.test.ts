@@ -106,7 +106,7 @@ describe('when the copy is made', () => {
     expect(readMe).toContain('the first time version 0.9.0 started')
     expect(readMe).toContain('one from before 0.9.0, which did not record its number')
     expect(readMe).toContain(
-      '3. Make a new folder there, for example "before restore", and move into it whichever of these are there: "library\\notes.db", "library\\notes.db-wal", "library\\notes.db-shm", "library\\notes.db-journal", "Local Storage", "IndexedDB", "q-provider.json", "trade-videos.sqlite", "trade-videos.sqlite-wal", "trade-videos.sqlite-shm", "trade-videos.sqlite-journal". Nothing is deleted, so you can go back.\r\n4. Copy everything in this folder except manifest.json and this file into the profile folder.\r\n5. Start Trading Notes.'
+      '3. Make a new folder there, for example "before restore", and move into it whichever of these are there: "library\\notes.db", "library\\notes.db-wal", "library\\notes.db-shm", "library\\notes.db-journal", "Local Storage", "IndexedDB", "q-provider.json", "trade-videos.sqlite", "trade-videos.sqlite-wal", "trade-videos.sqlite-shm", "trade-videos.sqlite-journal". Nothing is deleted, so you can go back.\r\n4. Copy everything in this folder except manifest.json and this file into the profile folder.\r\n5. Start Trading Notes.'.replaceAll('\\', process.platform === 'darwin' ? '/' : '\\')
     )
     expect(readMe).toContain('Settings, Backup and import')
     expect(readMe).not.toContain('Leave "')

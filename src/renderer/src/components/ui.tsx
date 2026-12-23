@@ -13,6 +13,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { useEscape } from '../lib/escape'
+import { keys } from '../lib/platform'
 
 interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   label: string
@@ -29,7 +30,7 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
       className={`icon-button${active ? ' is-active' : ''}${className ? ` ${className}` : ''}`}
       aria-label={label}
       aria-pressed={active === undefined ? undefined : active}
-      title={hint ? `${label} (${hint})` : label}
+      title={hint ? `${label} (${keys(hint)})` : label}
       {...rest}
     >
       {children}
@@ -177,7 +178,7 @@ export function MenuList({ entries, onDone, keepFocus }: { entries: MenuEntry[];
           >
             <span className="menu-icon">{entry.icon}</span>
             <span className="menu-text">{entry.label}</span>
-            {entry.hint ? <span className="menu-hint">{entry.hint}</span> : null}
+            {entry.hint ? <span className="menu-hint">{keys(entry.hint)}</span> : null}
           </button>
         )
       })}

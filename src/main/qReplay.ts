@@ -13,6 +13,8 @@ import { z } from 'zod'
 import { Q_HIDDEN, REPLAY_CHANNEL, REPLAY_STOP, REPLAY_MINUTE } from '@shared/qReplay'
 import { isTradingViewWindow } from '@shared/sessionLog'
 import { replayIdentity, nativeChartPresent } from './qReplayWindow'
+import { SCREEN_NOT_ALLOWED } from '@shared/platform'
+import { screenAllowed } from './mac'
 import { ReplayError, ReplayStore, MAX_CHUNK_BYTES } from './qReplayStore'
 import type { WindowManager } from './windowManager'
 
@@ -81,11 +83,15 @@ export function installQReplay(manager: WindowManager, indicator: (recording: bo
     !!wc && wc === manager.window?.webContents && !!url && manager.isTrustedFrameUrl(url)
   const desktop = async (preview = false) => {
     if (testing) return []
+    const allowed = screenAllowed()
     const sources = await desktopCapturer.getSources({
       types: ['window'],
       thumbnailSize: preview ? { width: 280, height: 158 } : { width: 0, height: 0 },
       fetchWindowIcons: false
+    }).catch((error: unknown) => {
+      throw allowed ? error : new ReplayError(SCREEN_NOT_ALLOWED)
     })
+    if (!allowed) throw new ReplayError(SCREEN_NOT_ALLOWED)
     return sources.filter(valid)
   }
   const source = async (id: string | null) => {

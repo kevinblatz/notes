@@ -15,6 +15,7 @@ import { noteLabel } from '@shared/content'
 import { collectTags, placeOf, searchNotes, type SearchResult, type Segment } from '@shared/search'
 import type { Note } from '@shared/types'
 import { useEscape } from '../lib/escape'
+import { keys } from '../lib/platform'
 import { closePanel, goToNote, openPanel, reorderPins, revealNote, togglePin } from '../state/actions'
 import { appNow, useStore } from '../state/store'
 import { IconButton, useFocusTrap } from './ui'
@@ -376,7 +377,7 @@ export function FindPalette({ mode }: { mode: 'find' | 'pins' }) {
             </div>
             <div className="palette-foot">
               <span><kbd>↵</kbd> show on board</span>
-              <span><kbd>Ctrl ↵</kbd> open</span>
+              <span><kbd>{keys('Ctrl ↵')}</kbd> open</span>
               <span><kbd>Esc</kbd> close</span>
             </div>
           </>

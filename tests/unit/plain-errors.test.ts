@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
+import { systemName } from '@shared/platform'
 import { DISK_FULL, NOTES_DAMAGED, plainError, plainReason, said } from '../../src/main/store/plainError'
 import { cleanupTempDirs, tempDir } from './helpers'
 
@@ -52,7 +53,7 @@ describe('errors in plain words', () => {
     expect(plainReason(full)).toBe(DISK_FULL)
     expect(plainReason(new Error('ENOSPC: no space left on device, write'))).toBe(DISK_FULL)
     expect(plainReason(new Error('EBUSY: resource busy or locked'))).toContain('Another program')
-    expect(plainReason(Object.assign(new Error('EPERM'), { code: 'EPERM' }))).toBe('Windows did not allow it in that folder.')
+    expect(plainReason(Object.assign(new Error('EPERM'), { code: 'EPERM' }))).toBe(`${systemName(process.platform)} did not allow it in that folder.`)
     // Anything else stays as it is: a message made for him is not swallowed.
     expect(plainReason(new Error('This note is no longer in your collection.'))).toBeNull()
     expect(plainError(new Error('This note is no longer in your collection.'))).toBe('This note is no longer in your collection.')

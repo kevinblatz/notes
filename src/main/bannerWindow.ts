@@ -13,6 +13,7 @@
 import { BrowserWindow, screen, type Rectangle } from 'electron'
 import { BANNER_GROUND, BANNER_TEXT, BANNER_TITLE, BANNER_WINDOW_TITLE } from '@shared/dailyBanner'
 import type { ThemeKey } from '@shared/types'
+import { MAC, MAC_WINDOW, onEveryDesktop } from './mac'
 
 /** Where the X points. */
 const CLOSED_HASH = '#closed'
@@ -77,6 +78,7 @@ export class BannerWindow {
       width: area.width,
       height: FIRST_HEIGHT,
       show: false,
+      ...MAC_WINDOW,
       frame: false,
       thickFrame: false,
       roundedCorners: false,
@@ -104,7 +106,8 @@ export class BannerWindow {
     })
     this.win = win
     this.visible = false
-    win.setMenu(null)
+    if (MAC) onEveryDesktop(win)
+    else win.setMenu(null)
     // Above the taskbar and every other always-on-top window, the notes included.
     win.setAlwaysOnTop(true, 'screen-saver')
 

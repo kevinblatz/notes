@@ -12,6 +12,7 @@ import { Download, Upload } from 'lucide-react'
 import { CT } from '@shared/bias/clock'
 import { tradingDayAt } from '@shared/trades/time'
 import type { Entry } from '@shared/trades/types'
+import { HERE } from '../../lib/platform'
 import {
   backupText,
   CHECKIN_KEY,
@@ -100,7 +101,7 @@ export function EarlierCheckins({ notes, zone, today, save, unreadable }: { note
         </ul>
       ) : none ? (
         <p data-testid="earlier-checkins-none">
-          No earlier check-ins on this PC. If you exported them before, choose Merge backup to bring them back.
+          No earlier check-ins on {HERE}. If you exported them before, choose Merge backup to bring them back.
         </p>
       ) : null}
       {unreadable ? null : (

@@ -1,4 +1,5 @@
 import { Q_SPEAK, Q_MAX_SPEECH, Q_VOICES } from '@shared/qSpeak'
+import { isMac } from '@shared/platform'
 import { z } from 'zod'
 import { QError } from './qAi'
 
@@ -54,7 +55,7 @@ export function registerQSpeak(register: Register, getKey: () => Promise<string 
         await response.body?.cancel()
         throw new QError(
           local
-            ? 'George does not answer on this PC.'
+            ? `George does not answer on this ${isMac(process.platform) ? 'Mac' : 'PC'}.`
             : 'OpenAI could not generate speech. Check your model access, key and usage limit.'
         )
       }
@@ -71,7 +72,7 @@ export function registerQSpeak(register: Register, getKey: () => Promise<string 
       if (error instanceof QError) throw error
       throw new QError(
         local
-          ? 'George does not answer on this PC.'
+          ? `George does not answer on this ${isMac(process.platform) ? 'Mac' : 'PC'}.`
           : 'Speech is unavailable. Check your connection or use an installed voice.'
       )
     }

@@ -101,6 +101,7 @@ import {
   type UpgradeCopy,
   type UpgradeCopyItem
 } from '@shared/upgrade'
+import { isMac, systemName } from '@shared/platform'
 import { timestampForFile } from './backup'
 import { SCHEMA_VERSION } from './db'
 import type { Library } from './library'
@@ -255,7 +256,7 @@ const pause = (ms: number): void => void Atomics.wait(new Int32Array(new SharedA
 export function copyError(error: unknown): string {
   const code = (error as NodeJS.ErrnoException | undefined)?.code
   if (code === 'ENOSPC') return 'The disk is full.'
-  if (code === 'EACCES' || code === 'EPERM') return 'Windows did not allow the copy to be written in the notes folder.'
+  if (code === 'EACCES' || code === 'EPERM') return `${systemName(process.platform)} did not allow the copy to be written in the notes folder.`
   if (code === 'EBUSY') return 'Another program is using a file in the notes folder.'
   if (code === 'EEXIST' || code === 'ENOTDIR') return 'Something that is not a folder is in the way of the backups folder.'
   if (code === 'EROFS') return 'The notes folder is on a drive that cannot be written to.'
@@ -788,7 +789,7 @@ function listRecordings(profile: string): CopyManifest['recordings'] {
 }
 
 /** A "/" path as Explorer shows it: "library\notes.db". */
-const windowsPath = (path: string): string => path.split('/').join('\\')
+const shownPath = (path: string): string => (isMac(process.platform) ? path : path.split('/').join('\\'))
 
 /**
  * The steps to put a copy back without the app, for exactly what this copy holds: what is in the
@@ -797,11 +798,13 @@ const windowsPath = (path: string): string => path.split('/').join('\\')
 function byHand(manifest: CopyManifest): string[] {
   const copied = manifest.items.filter((item) => item.state === 'copied').map((item) => ITEMS[item.id])
   // A database goes with the files SQLite keeps beside it: left beside the copy's file, they would not belong to it.
-  const inTheWay = copied.flatMap((spec) => (spec.kind === 'database' ? slotPaths(spec) : [spec.path])).map((path) => `"${windowsPath(path)}"`)
+  const inTheWay = copied.flatMap((spec) => (spec.kind === 'database' ? slotPaths(spec) : [spec.path])).map((path) => `"${shownPath(path)}"`)
   const leftOut = manifest.items.filter((item) => item.state === 'skipped' && item.bytes > 0).map((item) => `"${COPY_ITEM_LABELS[item.id].name}"`)
   const steps = [
-    'Quit Trading Notes: right-click its tray icon, then Quit.',
-    'Open the profile folder: the folder that holds "library" (this copy is in its library\\backups folder). Usually it is %APPDATA%\\Trading Notes: type that in the Explorer address bar.',
+    isMac(process.platform) ? 'Quit Trading Notes: click its icon in the menu bar, then Quit.' : 'Quit Trading Notes: right-click its tray icon, then Quit.',
+    isMac(process.platform)
+      ? 'Open the profile folder: the folder that holds "library" (this copy is in its library/backups folder). Usually it is ~/Library/Application Support/Trading Notes: in the Finder choose Go, Go to Folder, and type that.'
+      : 'Open the profile folder: the folder that holds "library" (this copy is in its library\\backups folder). Usually it is %APPDATA%\\Trading Notes: type that in the Explorer address bar.',
     `Make a new folder there, for example "before restore", and move into it whichever of these are there: ${inTheWay.join(', ')}. Nothing is deleted, so you can go back.`,
     leftOut.length > 0 ? `Leave ${leftOut.join(' and ')} where ${leftOut.length === 1 ? 'it is' : 'they are'}: this copy does not hold ${leftOut.length === 1 ? 'it' : 'them'}.` : null,
     'Copy everything in this folder except manifest.json and this file into the profile folder.',

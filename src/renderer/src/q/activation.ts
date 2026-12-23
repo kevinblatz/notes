@@ -1,7 +1,10 @@
+import { MAC } from '../lib/platform'
 import { patch, q } from './memory'
 
 export const voiceOnOpenKey = 'tn.q.voiceOnOpen'
 export function voiceOnOpen() {
+  // The engine that hears him is a Windows program; a Mac has its own dictation.
+  if (MAC) return false
   try {
     return localStorage.getItem(voiceOnOpenKey) !== 'off'
   } catch {

@@ -83,8 +83,11 @@ export function isValidAccelerator(value: unknown): value is string {
   return strong || isFunctionKey || (key === ALONE_KEY && mods.length === 0)
 }
 
-/** "Control+Shift+Space" -> "Ctrl + Shift + Space" */
-export function formatAccelerator(accelerator: string): string {
+const MAC_SIGNS: Record<Modifier, string> = { Control: '⌃', Alt: '⌥', Shift: '⇧', Super: '⌘' }
+
+/** "Control+Shift+Space" -> "Ctrl + Shift + Space"; on a Mac "⌃⇧Space", as its own menus have it. */
+export function formatAccelerator(accelerator: string, mac = false): string {
+  if (mac) return accelerator.split('+').map((part) => MAC_SIGNS[part as Modifier] ?? part).join('')
   return accelerator
     .split('+')
     .map((part) => (part === 'Control' ? 'Ctrl' : part === 'Super' ? 'Win' : part))

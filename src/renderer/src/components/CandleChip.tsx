@@ -5,7 +5,7 @@
  * futures are closed there is no candle to count, and it says so.
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { formatAccelerator } from '@shared/accelerator'
+import { hotkeyText } from '../lib/platform'
 import { marketOpen } from '@shared/bias/dates'
 import { CANDLE_MINUTES, CANDLE_URGENT_MS, candleLabel, formatCountdown, nextCandleClose, type CandleMinutes } from '@shared/candles'
 import { updatePreferences } from '../state/actions'
@@ -62,7 +62,7 @@ function CandleCountdown() {
   const closed = !marketOpen(now)
   const countdown = formatCountdown(remaining)
   const urgent = !closed && remaining <= CANDLE_URGENT_MS
-  const keys = hotkey.enabled && hotkey.registered ? ` (${formatAccelerator(hotkey.accelerator)} hides it)` : ''
+  const keys = hotkey.enabled && hotkey.registered ? ` (${hotkeyText(hotkey.accelerator)} hides it)` : ''
 
   const entries: MenuEntry[] = [
     { kind: 'label', label: 'Candle' },

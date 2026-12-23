@@ -15,7 +15,6 @@ import {
   type PointerEvent as ReactPointerEvent,
   type WheelEvent as ReactWheelEvent
 } from 'react'
-import { formatAccelerator } from '@shared/accelerator'
 import {
   MIN_WINDOW_OPACITY,
   OPACITY_PRESETS,
@@ -42,6 +41,7 @@ import {
   subscribeOpacity,
   switchTab
 } from '../state/actions'
+import { hotkeyText, keys, MAC } from '../lib/platform'
 import { openQFromUser } from '../state/hotkeys'
 import { useStore, type Tab } from '../state/store'
 import { CandleChip } from './CandleChip'
@@ -209,7 +209,7 @@ function OpacityPanel() {
         <Switch label="Solid while I use it" checked={solidWhileInUse} onChange={setSolidWhileInUse} />
       </div>
       <p className="opacity-keys">
-        Scroll over the drop to change it quickly, or press {OPACITY_SHORTCUT_LABELS.down} / Plus.
+        Scroll over the drop to change it quickly, or press {keys(OPACITY_SHORTCUT_LABELS.down)} / Plus.
       </p>
     </div>
   )
@@ -244,7 +244,7 @@ function OpacityControl() {
     if (steps !== 0) stepWindowOpacity(steps, 'wheel')
   }
 
-  const title = `Window opacity: ${percent}%\nScroll over this, or ${OPACITY_SHORTCUT_LABELS.down} / ${OPACITY_SHORTCUT_LABELS.up}`
+  const title = keys(`Window opacity: ${percent}%\nScroll over this, or ${OPACITY_SHORTCUT_LABELS.down} / ${OPACITY_SHORTCUT_LABELS.up}`)
 
   return (
     <span className="opacity-control">
@@ -272,6 +272,9 @@ function OpacityControl() {
     </span>
   )
 }
+
+/** Where the notes go: the tray, and on a Mac simply out of sight. */
+const HIDE = MAC ? 'Hide' : 'Hide to tray'
 
 const TABS: ReadonlyArray<{ tab: Tab; label: string; keys: string }> = [
   { tab: 'notes', label: 'Notes', keys: 'Ctrl+1' },
@@ -306,7 +309,7 @@ function TitleTabs() {
           aria-selected={tab === item.tab}
           tabIndex={tab === item.tab ? 0 : -1}
           className={tab === item.tab ? 'is-selected' : ''}
-          title={`${item.label} (${item.keys})`}
+          title={keys(`${item.label} (${item.keys})`)}
           // Pressed while Notes is in front, it leaves the caret in the note he is writing.
           onMouseDown={(event) => { if (item.tab === 'notes' && tab === 'notes') event.preventDefault() }}
           onClick={() => item.tab === 'q' ? void openQFromUser() : void switchTab(item.tab)}
@@ -343,7 +346,7 @@ export function TitleBar() {
       onSelect: () => void switchTab('trades').then((switched) => (switched ? journal().then((actions) => actions.openSetup('accounts')) : undefined))
     },
     { kind: 'separator' },
-    { label: 'Hide to tray', icon: <EyeOff size={15} />, hint: shortcut.registered ? formatAccelerator(shortcut.accelerator) : undefined, onSelect: hide },
+    { label: HIDE, icon: <EyeOff size={15} />, hint: shortcut.registered ? hotkeyText(shortcut.accelerator) : undefined, onSelect: hide },
     { label: 'Quit Trading Notes', icon: <Power size={15} />, onSelect: () => void api.windowAction('quit') }
   ]
 
@@ -363,7 +366,7 @@ export function TitleBar() {
         <IconButton label="Minimize" className="window-control" onClick={() => void api.windowAction('minimize')}>
           <Minus size={16} />
         </IconButton>
-        <IconButton label="Hide to tray" className="window-control" onClick={hide} data-testid="hide-window">
+        <IconButton label={HIDE} className="window-control" onClick={hide} data-testid="hide-window">
           <X size={16} />
         </IconButton>
       </div>

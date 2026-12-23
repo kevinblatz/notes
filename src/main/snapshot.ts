@@ -11,6 +11,7 @@
  * Electron's window capture pictures, so that it is pixel for pixel what is on screen.
  */
 import type { Display, NativeImage, SourcesOptions } from 'electron'
+import { SCREEN_NOT_ALLOWED } from '@shared/platform'
 import { captureSize, keepsWholePicture, pageCrop, type Size, type WindowGeometry } from '@shared/pageCrop'
 import { isTradingViewWindow, parseTradingViewTitle } from '@shared/sessionLog'
 import type { Rect } from '@shared/windowBounds'
@@ -35,6 +36,8 @@ export interface CaptureContext {
   cursorDisplay: Display
   /** The notes window when it is visible and docked to a half of a display, else null. */
   docked: { bounds: Rect; displayId: number } | null
+  /** False while macOS has not allowed the app to see the screen. */
+  allowed?: boolean
   /** Windows with this title are the app's own and never captured. */
   ownTitle: string
   readGeometry: ReadGeometry
@@ -121,6 +124,11 @@ export function cropToPage(picture: NativeImage, lookup: ReturnType<ReadGeometry
 
 export async function captureChart(context: CaptureContext): Promise<CaptureResult> {
   try {
+    if (context.allowed === false) {
+      // Asking is what makes macOS put its question, and Trading Notes on its list. What it hands over until then is his empty desktop.
+      void context.getSources({ types: ['window'], thumbnailSize: { width: 0, height: 0 } }).catch(() => undefined)
+      return { ok: false, message: SCREEN_NOT_ALLOWED }
+    }
     // Names only first (no pictures), to find the chart cheaply.
     const listed = await context.getSources({ types: ['window'], thumbnailSize: { width: 0, height: 0 }, fetchWindowIcons: false })
     const chart = chooseChartWindow(listed, context.ownTitle)

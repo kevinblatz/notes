@@ -38,6 +38,7 @@ import { EntryChart, useDayChartRecord, useDrawnOn } from '../chart/TradeChart'
 import { clock } from '../format'
 import { useConfig, useEntry } from '../select'
 import { getTrades } from '../store'
+import { keys } from '../../lib/platform'
 import { ShotImage } from '../ui/ShotImage'
 import { Stage, StagePicture } from '../ui/Stage'
 import { oneLine, orderedShots, ROLE_NAMES, withoutShot, withShotBack, withShotCaption, withShotRole } from './model'
@@ -119,7 +120,7 @@ export function Pictures({ entryId }: { entryId: string }) {
           <ImagePlus size={22} strokeWidth={1.6} aria-hidden="true" />
           <p className="trade-stage-invite">Paste a chart</p>
           <p className="trade-stage-how">
-            Ctrl+V, drop a picture here, or{' '}
+            {keys('Ctrl+V')}, drop a picture here, or{' '}
             <button type="button" className="link-button" data-testid="entry-add-picture" onClick={pick}>
               choose a file
             </button>
