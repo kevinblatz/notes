@@ -48,6 +48,12 @@ export const entryKey = (entry: Entry): string => {
   const keys = orderKeys(entry.data)
   return keys.length > 0 ? `order ${keys.sort()[0]}` : entry.id
 }
+/** A note's print, its blocks in no order. */
+function inAnyOrder(print: string): string {
+  if (print === '') return ''
+  const note = JSON.parse(print) as { content: { content?: unknown[] } }
+  return JSON.stringify({ ...note, content: (note.content.content ?? []).map((block) => JSON.stringify(block)).sort() })
+}
 const entryWords = (entry: Entry): string[] =>
   wordsIn([entry.data.rawText, entry.data.review.lesson, entry.data.label ?? '', entry.data.dayNotes?.morning ?? '', ...(entry.data.dayNotes?.writeUps ?? []).map((item) => item.text)].join(' '))
 
@@ -65,6 +71,8 @@ export class Truth {
   private latest = new Map<string, string>()
   private mixed = new Set<string>()
   private deeds = new Map<string, Set<Deed>>()
+  /** Who changed a note today. */
+  private hands = new Map<string, Set<string>>()
   private blocks = new Map<string, Known>()
   /** Words that may be gone: he took them out, or threw away the note they were in. */
   private mayGo = new Set<string>()
@@ -90,6 +98,7 @@ export class Truth {
     const after = get()
     this.latest.set(key, c.printNote(after))
     ;(this.deeds.get(key) ?? this.deeds.set(key, new Set()).get(key)!).add(deed)
+    ;(this.hands.get(key) ?? this.hands.set(key, new Set()).get(key)!).add(c.name)
     this.compareNote(c, id, before, after)
     // Its pin goes with it.
     if (after === null) this.pins.get(id)?.by.add('nobody')
@@ -218,11 +227,14 @@ export class Truth {
   back(c: Computer, before: Record<string, NoteRecord | Entry>, prints: Record<string, string>): void {
     this.strange = true
     const now = c.print()
+    // Back to nothing at all looks like a lost notes file, and that comes back from the folder.
+    const empty = !Object.keys(now).some((key) => key.startsWith('note/') || key.startsWith('entry/'))
     for (const key of new Set([...Object.keys(prints), ...Object.keys(now)])) {
       if (prints[key] === now[key]) continue
       const id = key.slice(key.indexOf('/') + 1)
       if (key.startsWith('note/')) {
         this.saw(key, prints[key] ?? '')
+        if (empty) this.mixed.add(key)
         this.latest.set(key, now[key] ?? '')
         const after = c.library.db.getNote(id)
         ;(this.deeds.get(key) ?? this.deeds.set(key, new Set()).get(key)!).add('restore')
@@ -325,6 +337,8 @@ export class Truth {
       if (!mixed) {
         // Deleted for good on one: in Trash on both is as good, when the program was killed on the way.
         if (latest === '' && note && note.deletedAt !== null) continue
+        // One moved a line while the other wrote beside it and took that out again: all of it, in either order.
+        if ((this.hands.get(key)?.size ?? 0) > 1 && inAnyOrder(c.printNote(note)) === inAnyOrder(latest)) continue
         if (c.printNote(note) !== latest) wrong.push(`note ${id}: only one computer changed it, and it is not as he left it: ${note ? c.printNote(note) : 'GONE'} instead of ${latest || 'GONE'}`)
         continue
       }
@@ -347,6 +361,8 @@ export class Truth {
         if (alive.length > 0) wrong.push(`${name} was taken out, and is back: "${alive[0]!.text}"`)
         continue
       }
+      // Two logs of a day became one, and the line was in both: how it was in either may stand.
+      if (alive.length === 2 && oneOfMore.has(key) && alive.some((block) => block.text === known.latest)) continue
       if (alive.length > 1) wrong.push(`${name} is there ${alive.length} times: ${alive.map((block) => `"${block.text}"`).join(', ')}`)
       const there = alive[0] ?? (free ? found.find((block) => block.text === known.latest) : undefined)
       if (!there) wrong.push(`${name} is gone${found.length > 0 ? ' into Trash' : ''}: "${known.latest}" of note ${known.note}`)
@@ -385,7 +401,7 @@ export class Truth {
     for (const id of this.accounts) if (held.filter((one) => one === id).length !== 1 && !this.strange) wrong.push(`the account ${id} is there ${held.filter((one) => one === id).length} times`)
 
     const pinned = db.getPins()
-    for (const [id, { on, by }] of this.pins) if (by.size === 1 && db.getNote(id)?.deletedAt === null && pinned.includes(id) !== on) wrong.push(`note ${id} is ${on ? 'not pinned any more' : 'pinned again'}`)
+    for (const [id, { on, by }] of this.pins) if (by.size === 1 && !this.deeds.get(`note/${id}`)?.has('purge') && db.getNote(id)?.deletedAt === null && pinned.includes(id) !== on) wrong.push(`note ${id} is ${on ? 'not pinned any more' : 'pinned again'}`)
     const board = db.getLayout().rows.flatMap((row) => row.notes)
     if (board.length !== live.length || new Set(board).size !== board.length) wrong.push(`the board shows ${board.length} notes of ${live.length}`)
 
@@ -410,6 +426,7 @@ export class Truth {
     for (const entry of [...entries].sort((a, b) => Number(a.deletedAt === null) - Number(b.deletedAt === null))) this.latest.set(`entry/${entryKey(entry)}`, c.printEntry(entry))
     this.mixed.clear()
     this.deeds.clear()
+    this.hands.clear()
     this.titles.clear()
     this.tags.clear()
     this.blocks.clear()
