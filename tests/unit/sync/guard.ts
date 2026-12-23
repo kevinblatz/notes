@@ -27,11 +27,15 @@ export interface Watched {
   most: number
   /** Lets go of what hangs. */
   release: Array<() => void>
+  /** What was deleted in it. */
+  removed: string[]
+  /** Files that cannot be opened for writing just now: the cloud's own program is at them. */
+  holds: RegExp | null
 }
 
 const watched = new Set<Watched>()
 export function watch(root: string): Watched {
-  const one: Watched = { root: resolve(root), fault: null, dead: false, touches: 0, onTouch: null, froze: [], open: 0, most: 0, release: [] }
+  const one: Watched = { root: resolve(root), fault: null, dead: false, touches: 0, onTouch: null, froze: [], open: 0, most: 0, release: [], removed: [], holds: null }
   watched.add(one)
   return one
 }
@@ -58,6 +62,7 @@ function ask(name: string, args: unknown[]): void {
   if (one.fault === 'gone') throw trouble('ENOENT', name, args[0])
   if (one.fault === 'refused') throw trouble('EPERM', name, args[0])
   const writes = WRITES.has(name) || (name === 'open' && typeof args[1] === 'string' && args[1] !== 'r')
+  if (one.holds && name === 'open' && writes && one.holds.test(String(args[0]))) throw trouble('EBUSY', name, args[0])
   if (one.fault === 'full' && writes) throw trouble('ENOSPC', name, args[0])
   if (one.fault === 'held' && one.touches % 3 === 0) throw trouble(one.touches % 2 === 0 ? 'EBUSY' : 'EPERM', name, args[0])
 }
@@ -76,6 +81,7 @@ export function guardedPromises<T extends object>(real: T): T {
               const one = under(args[0]) ?? under(args[1])
               if (!one) return (value as Any)(...args)
               one.most = Math.max(one.most, ++one.open)
+              if (['rm', 'unlink'].includes(name)) one.removed.push(String(args[0]))
               try {
                 // OneDrive off: opening a file that is only a name there never comes back.
                 if (one.fault === 'hung') await new Promise<void>((resolve) => one.release.push(resolve))

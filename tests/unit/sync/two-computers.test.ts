@@ -439,6 +439,23 @@ describe('while he works', () => {
       const each = new Map<string, number>()
       for (const file of states(world, pc)) each.set(file.split('/').at(-2)!, (each.get(file.split('/').at(-2)!) ?? 0) + 1)
       expect([...each.values()].every((n) => n <= 3)).toBe(true)
+      // More than three were written on each, and none was deleted: that would fill the cloud's own bin.
+      expect(states(world, pc).filter((file) => Number(/state-(\d+)/.exec(file)![1]) > 5).length).toBeGreaterThan(1)
+      expect([pc, mac].flatMap((one) => one.cloud.removed).filter((path) => path.endsWith('.tnsync'))).toEqual([])
+    }))
+
+  it('a state the cloud’s own program holds just now is left alone: the next one is a file of its own', () =>
+    two(async ({ world, pc, same }) => {
+      for (let n = 0; n < 5; n++) {
+        world.add2(pc, A!, 1)
+        await same()
+      }
+      pc.cloud.removed.length = 0
+      pc.cloud.holds = /\.tnsync$/
+      world.add2(pc, B!, 1)
+      await same()
+      expect(pc.sync!.state().trouble).toBeNull()
+      expect(pc.cloud.removed.filter((path) => path.endsWith('.tnsync')).length).toBeGreaterThan(0)
     }))
 
   it('it says "Same as your Mac" with when, and stopping deletes nothing', () =>

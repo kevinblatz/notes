@@ -184,19 +184,52 @@ export class CloudFolder {
           await file.close()
         }
       }, LONG_MS)
-      for (let attempt = 0; ; attempt++) {
-        try {
-          await limited(() => rename(temp, this.at(dir, name)))
-          return
-        } catch (error) {
-          if (attempt >= 10 || !isHeld(error)) throw error
-          await wait(100)
-        }
-      }
+      await this.rename(dir, temp, name)
     } catch (error) {
       if (!(error instanceof TooSlow)) await limited(() => rm(temp, { force: true })).catch(() => undefined)
       throw error
     }
+  }
+
+  /** The cloud's own program holds a file for a moment while it carries it. */
+  private async rename(dir: string, from: string, name: string): Promise<void> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await limited(() => rename(from, this.at(dir, name)))
+      } catch (error) {
+        if (attempt >= 10 || !isHeld(error)) throw error
+        await wait(100)
+      }
+    }
+  }
+
+  /**
+   * A new file made out of an old one of ours: other bytes, then the new name. What is deleted lies in
+   * the cloud's own bin for a month and takes room there, of the 5 GB a free OneDrive has: a day of
+   * writing would leave 90 MB in it. A file that changes leaves nothing. Under its old name nobody
+   * reads it any more, and one that is cut short or has the wrong name is not taken for a whole one.
+   * False: it is held just now, or not on this disk, and nothing was done.
+   */
+  async writeOver(dir: string, old: string, name: string, bytes: Uint8Array): Promise<boolean> {
+    if (!(await this.stampOf(dir, old))) return false
+    let opened = false
+    try {
+      await limited(async () => {
+        const file = await open(this.at(dir, old), 'w')
+        opened = true
+        try {
+          await file.writeFile(bytes)
+          await file.sync()
+        } finally {
+          await file.close()
+        }
+      }, LONG_MS)
+    } catch (error) {
+      if (!opened && isHeld(error)) return false
+      throw error
+    }
+    await this.rename(dir, this.at(dir, old), name)
+    return true
   }
 
   /** Half-written files of a round that was cut short. In our own folder nobody else writes; elsewhere only old ones are surely nobody's. */

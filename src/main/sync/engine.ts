@@ -1399,7 +1399,11 @@ class Engine implements Sync {
       versions.set('counter', counter)
       versions.set('written', { counter, size: bytes.length })
     })
-    await this.wait(folder.write(join('computers', this.computer), stateName(counter), bytes))
+    const home = join('computers', this.computer)
+    const old = own.filter((number) => number <= counter - KEEP_STATES).sort((a, b) => a - b)
+    const over = old.length > 0 && (await this.wait(folder.writeOver(home, stateName(old[0]!), stateName(counter), bytes)))
+    if (over) old.shift()
+    else await this.wait(folder.write(home, stateName(counter), bytes))
     const sent = [...names]
     for (let from = 0; from < sent.length; from += 4 * BREATH_ITEMS) {
       if (from > 0) await this.breathe()
@@ -1409,7 +1413,6 @@ class Engine implements Sync {
     this.unsent = [...versions.items].some(([key, item]) => names.get(key) !== item.v)
     this.dirtyAt = this.unsent ? now : null
     // One at a time as new ones come: OneDrive has something to say when many files go at once.
-    const old = own.filter((number) => number <= counter - KEEP_STATES).sort((a, b) => a - b)
     for (const number of old.slice(0, 2)) await this.wait(folder.remove('computers', this.computer, stateName(number)))
     return false
   }

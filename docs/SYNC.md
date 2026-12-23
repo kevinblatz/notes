@@ -8,7 +8,7 @@ No server, no account of ours, nothing paid: a **cloud folder both computers alr
 
 In the folder: `Trading Notes Sync/`
 - `Read me.txt` (one paragraph: what this is, leave it alone)
-- `computers/<device id>/state-<counter, 10 digits>.tnsync`: everything that computer has, whole: gzip JSON with a format number, a checksum of the content and the list of pictures it needs. **Written once, never changed.** A computer writes only in its own folder, so the cloud never sees two writers of one file. It keeps its newest 3 and removes its older ones.
+- `computers/<device id>/state-<counter, 10 digits>.tnsync`: everything that computer has, whole: gzip JSON with a format number, a checksum of the content and the list of pictures it needs. **Once under its name, a state never changes.** A computer writes only in its own folder, so the cloud never sees two writers of one file. It keeps its newest 3: the next one is written over the oldest, which then gets the new name. (What is deleted lies in OneDrive's own bin for a month and takes room, 90 MB for a day of writing; a file that changes does not.)
 - `pictures/<sha256>`: a picture (or its small preview), written once, named by its content.
 
 **Items.** What is kept the same, each on its own (key = `kind/id`): `note/<id>`, `entry/<id>` (trades, missed setups, day pages, the box's draft excluded), `config/all` (journal setup: accounts, both calendars), `board/all` (arrangement: rows of note ids), `pins/all`, `page/<key>` (Q's memory, check-ins, lessons, and the day rows of its chat and of what he told it), `candles/<day>|<symbol>` (finished trading days only).
