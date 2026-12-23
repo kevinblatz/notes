@@ -75,7 +75,11 @@ describe('3,000 notes and 3,000 trades', () => {
     await round(pc, 'send one')
     await round(mac, 'take one')
     expect(JSON.stringify(mac.library.db.getNote('note-7-many')!.content)).toContain('changed')
-    process.stderr.write(JSON.stringify([told, quiet], null, 1) + '\n')
+    // Measured: 0.5 ms for a round with nothing new, 40 ms the longest stretch for one changed note.
+    // The bounds leave room for a machine that has other things to do.
+    expect(quiet.sort((a, b) => a - b)[5]).toBeLessThan(20)
+    for (const what of ['send one', 'take one']) expect(told[what]!.longest, what).toBeLessThan(250)
+    expect(told.take!.longest).toBeLessThan(1000)
     await pc.close()
     await mac.close()
     pc.gone()

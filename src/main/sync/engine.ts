@@ -21,7 +21,7 @@ import type { Sync, SyncHost, SyncOptions } from './api'
 import { CloudAway, CloudFolder, countersIn, headOf, isFull, isGone, packState, stateName, STATE_FORMAT, TooSlow, unpackState, type StateHead, type StateItem } from './folder'
 import { idOf, Items, kindOf, settleTwins, spareId } from './items'
 import { foundPlaces } from './places'
-import { hashOf, knows, short, verdict, Versions, type Change, type Kept, type Named } from './versions'
+import { type Based, hashOf, knows, short, verdict, Versions, type Change, type Kept, type Named } from './versions'
 
 /** He has paused: what he wrote goes over. At most this long after the first change. */
 const QUIET_MS = 8_000
@@ -30,6 +30,9 @@ const LONGEST_MS = 45_000
 const PICTURES_MS = 120_000
 /** The main process is held no longer than this at a time (his typing, his hotkeys). */
 const BREATH_MS = 25
+const MOST_BASES = 4
+/** And as many versions written at once as take no longer. */
+const BREATH_ITEMS = 500
 /** Pictures of one round, in real time: then what is ready goes in, and the rest goes on at once. */
 const PICTURE_ROUND_MS = 20_000
 /** Moving more notes or trades than this to Trash is done after a whole backup. */
@@ -317,12 +320,19 @@ class Engine implements Sync {
     const changes = new Map<ItemKey, Change>()
     let since = performance.now()
     const breath = async (): Promise<void> => {
-      if (performance.now() - since < BREATH_MS) return
+      if (performance.now() - since < BREATH_MS && changes.size < BREATH_ITEMS) return
       versions.write(changes)
       changes.clear()
       await this.breathe()
       since = performance.now()
     }
+    // The program was stopped after these were put in and before it was written down: they are no words of his.
+    for (const [key, change] of versions.expected()) {
+      const now = items.read(key)
+      if (now && versions.items.get(key)?.v !== change.v && hashOf(now.text) === (change.local ?? change.h)) changes.set(key, { ...change, stamp: now.stamp })
+    }
+    versions.write(changes, true)
+    changes.clear()
     // Nothing of his is here yet: the setup and the rest are what every app starts with, and never stand against another computer's.
     const fresh = ![...here.keys()].some((key) => key.startsWith('note/') || key.startsWith('entry/')) && ![...versions.items.keys()].some((key) => key.startsWith('note/') || key.startsWith('entry/'))
     for (const [key, stamp] of here) {
@@ -355,13 +365,10 @@ class Engine implements Sync {
   }
 
   /** A version of an item that was made here from the one before it. */
-  private after(key: ItemKey, known: Kept | undefined): Pick<Change, 'v' | 'seen' | 'base' | 'baseValue' | 'sent'> {
+  private after(key: ItemKey, known: Kept | undefined): Pick<Change, 'v' | 'seen' | 'bases' | 'sent'> {
     const v = this.versions.nextName()
-    if (!known) return { v, seen: [], base: null, sent: null }
-    const next = { v, seen: short([...known.seen, known.v], v), sent: known.sent }
-    if (known.base || known.gone) return { ...next, base: known.base }
-    // No other computer has had any yet that we know of. One this profile was copied to has: this is where the two parted (`baseOf` asks).
-    return { ...next, base: { v: known.v, h: known.h, at: known.at, seen: known.seen }, baseValue: this.versions.value(key) }
+    if (!known) return { v, seen: [], bases: [], sent: null }
+    return { v, seen: short([...known.seen, known.v], v), bases: this.versions.mayBeThere(known) ? basesWith(known, ownBase(known)) : known.bases, sent: known.sent }
   }
 
   private changed(changes: Map<ItemKey, Change>, key: ItemKey, known: Kept | undefined, read: { text: string; stamp: string; at: number | null }, fresh: boolean): void {
@@ -485,6 +492,7 @@ class Engine implements Sync {
         const before = this.peers[id]
         this.peers[id] = { id, name: head.name, taken: before?.taken ?? 0, at: head.at, lastTakenAt: before?.lastTakenAt ?? null, was: head.was }
         this.versions.set('peers', this.peers)
+        for (const item of read.items) item.from = id
         this.incoming.set(id, { counter, items: read.items })
         for (const key of [...this.unread.keys()]) if (key.startsWith(`computers/${id}/`)) this.unread.delete(key)
         arriving = this.heard(head) ?? arriving
@@ -533,10 +541,6 @@ class Engine implements Sync {
     return more
   }
 
-  private theirBase(item: StateItem): Named {
-    return { v: item.v, h: item.h, at: item.at, seen: item.seen }
-  }
-
   /** What needs no change of the library: the same words, or older ones. What is left has to come in. */
   private async settleSame(state: Incoming): Promise<void> {
     const changes = new Map<ItemKey, Change>()
@@ -548,7 +552,7 @@ class Engine implements Sync {
       if (known && (is === 'same' || is === 'keep')) this.agree(changes, item, known, is)
       else if (!known && item.gone) changes.set(item.key, this.tombstone(item, known))
       else left.push(item)
-      if (performance.now() - since > BREATH_MS) {
+      if (performance.now() - since > BREATH_MS || changes.size >= BREATH_ITEMS) {
         this.versions.write(changes)
         changes.clear()
         await this.breathe()
@@ -564,21 +568,21 @@ class Engine implements Sync {
     // The same words again, but he had others in between: ours comes after theirs, and they have to hear so.
     if (is === 'keep' || (known.v !== item.v && knows(known, item.v) && !knows(item, known.v))) {
       // Made from it, and newer than the last one we knew of.
-      if (known.base && knows(known.base, item.v)) return
-      changes.set(item.key, { ...known, base: this.theirBase(item), baseValue: item.value })
+      if (known.bases.some((base) => base.of === item.from && knows(base, item.v))) return
+      changes.set(item.key, { ...known, bases: basesWith(known, theirBase(item)) })
       return
     }
     // Said on both without either knowing: each keeps its own name for it. Under the other's, what
     // came before it here would be forgotten, and could come back.
     const v = knows(item, known.v) && !knows(known, item.v) ? item.v : known.v
     const seen = short([...known.seen, ...item.seen, known.v, item.v], v)
-    if (v === known.v && known.base && knows(known.base, item.v) && seen.length === known.seen.length && seen.every((name) => known.seen.includes(name))) return
+    if (v === known.v && known.bases.some((base) => base.of === item.from && knows(base, item.v)) && seen.length === known.seen.length && seen.every((name) => known.seen.includes(name))) return
     // They have these words already: a new name for them alone is no reason to write.
-    changes.set(item.key, { ...known, v, at: v === item.v ? item.at : known.at, seen, base: this.theirBase(item), baseValue: item.value, sent: known.sent === known.v ? v : known.sent })
+    changes.set(item.key, { ...known, v, at: v === item.v ? item.at : known.at, seen, bases: basesWith(known, theirBase(item)), sent: known.sent === known.v ? v : known.sent })
   }
 
   private tombstone(item: StateItem, known: Kept | undefined): Change {
-    return { v: item.v, h: item.h, at: item.at, seen: short([...(known ? [...known.seen, known.v] : []), ...item.seen], item.v), gone: true, binned: item.binned, base: this.theirBase(item), local: null, stamp: '', sent: known?.sent ?? null }
+    return { v: item.v, h: item.h, at: item.at, seen: short([...(known ? [...known.seen, known.v] : []), ...item.seen], item.v), gone: true, binned: item.binned, bases: basesWith(known, theirBase(item)), local: null, stamp: '', sent: known?.sent ?? null }
   }
 
   private async takeFrom(folder: CloudFolder, from: string, state: Incoming): Promise<boolean> {
@@ -589,6 +593,7 @@ class Engine implements Sync {
     const settled = await this.settled()
     if (!settled) return false
     const { rows, notHere, rushed } = pictures
+    await this.breathe()
     this.before = this.boardNow()
     const ready = (item: StateItem): boolean => !notHere.has(item.key) && !settled.leave.has(idOf(item.key))
     const rank = (item: StateItem): number => ['note', 'entry', 'candles', 'config', 'page', 'board', 'pins'].indexOf(kindOf(item.key))
@@ -785,24 +790,29 @@ class Engine implements Sync {
         const item = jobs[left]!
         const kind = kindOf(item.key)
         if ((kind === 'board' || kind === 'pins') && boardIsOld) {
+          // Of thousands of notes that alone is a breath.
+          if (left > 0 && performance.now() - since > BREATH_MS / 5) break
           library.db.saveLayout(library.db.getLayout())
           boardIsOld = false
         }
         left++
+        const live = (): boolean => kind === 'note' && library.db.getNote(idOf(item.key))?.deletedAt === null
+        const was = live()
         if (!this.putOne(item, changes, purge, news, twins, rows, pictures)) continue
         taken.push(item)
-        if (kind === 'note') boardIsOld = true
+        if (live() !== was) boardIsOld = true
       }
       const settled = settleTwins(library, this.items, [...twins, ...this.twins], leave)
       this.twins = new Set(settled.later)
       for (const key of settled.touched) this.note(news, key)
       for (const key of settled.drop) purge.push({ key, item: null })
       // At the last of them, or a board of thousands is put right again and again.
-      if (left === jobs.length && (news.board || boardIsOld || settled.touched.length > 0)) library.db.saveLayout(library.db.getLayout())
+      if (left === jobs.length && (boardIsOld || settled.touched.length > 0)) library.db.saveLayout(library.db.getLayout())
+      this.versions.expect(changes)
     })
     for (const [id, { ref, missing }] of pictures) this.versions.keepPicture(id, ref, missing)
     this.purge(purge, changes, taken)
-    this.versions.write(changes)
+    this.versions.write(changes, true)
     // They have to hear that this one has it: what both have had is the base of the next merge.
     if (taken.length > 0) this.mark(this.host.now())
     jobs.splice(0, left)
@@ -866,7 +876,7 @@ class Engine implements Sync {
       if (is === 'clash') {
         // He went on with it here: it stays, and lives on there too.
         const v = this.versions.nextName()
-        changes.set(key, { ...known!, v, seen: short(seen, v), base: null })
+        changes.set(key, { ...known!, v, seen: short(seen, v), bases: [] })
         this.alive.add(idOf(key))
         return true
       }
@@ -886,7 +896,8 @@ class Engine implements Sync {
     let value = theirs
     let mine: { v: string; at: number } | null = null
     const ours = known && !known.gone ? this.versions.value(key) : null
-    if (is === 'clash' && ours !== null) {
+    // Of a day of the market the fuller one stays, whichever is the later: an older copy of the notes can have fewer minutes.
+    if ((is === 'clash' || kind === 'candles') && ours !== null) {
       // The setup every app starts with never stands against one he has made.
       if (kind !== 'board' && kind !== 'pins' && known!.at > 0 !== item.at > 0) {
         if (known!.at > 0) {
@@ -899,12 +910,13 @@ class Engine implements Sync {
         const at = Math.max(known!.at, item.at)
         if (merged.spare !== undefined) this.keepSpare(key, merged.spare, at, news)
         if (h === known!.h && !(kind === 'pins' && this.alive.size > 0)) {
-          changes.set(key, { ...known!, seen: short(seen, known!.v), base: this.theirBase(item), baseValue: item.value })
+          const v = is === 'clash' ? known!.v : this.versions.nextName()
+          changes.set(key, { ...known!, v, seen: short(seen, v), bases: basesWith(known, theirBase(item)) })
           return true
         }
         // Also when it comes out as they have it: under their name nobody would know that ours is in it.
         value = h === item.h ? theirs : merged.value
-        mine = { v: this.versions.nextName(), at }
+        if (is === 'clash') mine = { v: this.versions.nextName(), at }
       }
     }
     if (kind === 'note') this.before?.put.add(idOf(key))
@@ -921,14 +933,14 @@ class Engine implements Sync {
     if (!now) return true
     const h = hashOf(now.text)
     const at = mine?.at ?? item.at
-    const base = this.theirBase(item)
+    const bases = basesWith(known, theirBase(item))
     const sent = known?.sent ?? null
     if (mine || ((kind === 'board' || kind === 'pins') && h !== item.h)) {
       // Made out of both. (Of the board: with the notes that are only here.)
       const v = mine?.v ?? this.versions.nextName()
-      changes.set(key, { v, h, at, seen: short([...seen, item.v], v), gone: false, binned: false, base, baseValue: item.value, local: null, stamp: now.stamp, sent, value: now.text })
+      changes.set(key, { v, h, at, seen: short([...seen, item.v], v), gone: false, binned: false, bases: known && this.versions.mayBeThere(known) ? basesWith(known, theirBase(item), ownBase(known)) : bases, local: null, stamp: now.stamp, sent, value: now.text })
     } else {
-      changes.set(key, { v: item.v, h: item.h, at, seen: short(seen, item.v), gone: false, binned: false, base, local: h === item.h ? null : h, stamp: now.stamp, sent, value: item.value! })
+      changes.set(key, { v: item.v, h: item.h, at, seen: short(seen, item.v), gone: false, binned: false, bases, local: h === item.h ? null : h, stamp: now.stamp, sent, value: item.value! })
     }
     return true
   }
@@ -956,19 +968,27 @@ class Engine implements Sync {
   }
 
   /**
-   * The newest version both have had, of the one we know of and the one they do. Where each knows of
-   * another (both put the two together, and went on), it is the two of them in one: what either had,
-   * and is not in one side any more, was taken away there.
+   * The newest version both have had. Where there are two and neither was made from the other (both
+   * computers put the same two together, and went on), it is the two of them in one: what either
+   * had, and is not in one side any more, was taken away there. Both computers find the same.
    */
   private baseOf(key: ItemKey, known: Kept, item: StateItem): unknown {
-    const both = (base: Named | null): base is Named => base !== null && knows(known, base.v) && knows(item, base.v)
-    const read = (text: string | null): unknown => (text === null ? null : JSON.parse(text))
-    const [ours, theirs] = [both(known.base) ? known.base : null, both(item.base) ? item.base : null]
-    const own = ours && read(this.versions.baseValue(key))
-    const its = theirs && read(theirs.h === item.h ? item.value : item.baseValue)
-    if (!ours || own === null || (theirs && its !== null && knows(theirs, ours.v))) return its
-    if (!theirs || its === null || knows(ours, theirs.v)) return own
-    return this.items.merge(key, { base: null, here: own, hereAt: ours.at, theirs: its, theirsAt: theirs.at })?.value ?? (isLater(ours, theirs) ? own : its)
+    const found = new Map<string, { base: Based; value: unknown }>()
+    const add = (bases: readonly Based[], values: () => unknown[], own: { h: string; value: () => string | null }): void => {
+      let list: unknown[] | null = null
+      for (const [nth, base] of bases.entries()) {
+        if (found.has(base.v) || !knows(known, base.v) || !knows(item, base.v)) continue
+        const said = base.h === own.h ? own.value() : null
+        const value: unknown = said !== null ? JSON.parse(said) : (list ??= values())[nth]
+        if (value !== null && value !== undefined) found.set(base.v, { base, value })
+      }
+    }
+    add(known.bases, () => this.versions.baseValues(key), { h: known.h, value: () => this.versions.value(key) })
+    add(item.bases, () => (item.baseValues ? (JSON.parse(item.baseValues) as unknown[]) : []), { h: item.h, value: () => item.value })
+    const all = [...found.values()]
+    const last = all.filter(({ base }) => !all.some((other) => other.base.v !== base.v && knows(other.base, base.v) && !(knows(base, other.base.v) && base.v > other.base.v))).sort((a, b) => (isLater(a.base, b.base) ? 1 : -1))
+    if (last.length === 0) return null
+    return last.reduce((one, { base, value }) => ({ base, value: this.items.merge(key, { base: null, here: one.value, hereAt: one.base.at, theirs: value, theirsAt: base.at })?.value ?? value })).value
   }
 
   /** What one of them wrote and the one value has no place for: in Trash, under the same id on both. */
@@ -1047,7 +1067,7 @@ class Engine implements Sync {
       } else if (theirs === null || (item.at === 0 && known!.at > 0)) {
         // Ours has gone on since, or theirs is only what every app starts with.
         const v = theirs === null ? this.versions.nextName() : known!.v
-        changes.set(item.key, { ...known!, v, seen: short([...known!.seen, known!.v, ...item.seen, item.v], v), base: null })
+        changes.set(item.key, { ...known!, v, seen: short([...known!.seen, known!.v, ...item.seen, item.v], v), bases: [] })
         done.push(item)
       } else {
         const merged = this.items.merge(item.key, { base: this.baseOf(item.key, known!, item), here: JSON.parse(ours), hereAt: known!.at, theirs, theirsAt: item.at })
@@ -1079,7 +1099,7 @@ class Engine implements Sync {
     const now = this.items.read(item.key)
     const is = verdict(known, item)
     const seen = [...(known ? [...known.seen, known.v] : []), ...item.seen]
-    const base = this.theirBase(item)
+    const bases = basesWith(known, theirBase(item))
     const sent = known?.sent ?? null
     done.push(item)
     if (is !== 'clash' || known!.at === 0) {
@@ -1089,13 +1109,13 @@ class Engine implements Sync {
         return
       }
       const h = hashOf(now.text)
-      changes.set(item.key, { v: item.v, h: item.h, at: item.at, seen: short(seen, item.v), gone: false, binned: false, base, local: h === item.h ? null : h, stamp: now.stamp, sent, value: item.value! })
+      changes.set(item.key, { v: item.v, h: item.h, at: item.at, seen: short(seen, item.v), gone: false, binned: false, bases, local: h === item.h ? null : h, stamp: now.stamp, sent, value: item.value! })
       return
     }
     const v = this.versions.nextName()
     const text = now?.text ?? GONE_TEXT
     const h = hashOf(text)
-    changes.set(item.key, { v, h, at: Math.max(known!.at, item.at), seen: short([...seen, item.v], v), gone: !now, binned: false, base, baseValue: item.value, local: null, stamp: now?.stamp ?? '', sent, value: text })
+    changes.set(item.key, { v, h, at: Math.max(known!.at, item.at), seen: short([...seen, item.v], v), gone: !now, binned: false, bases: this.versions.mayBeThere(known!) ? basesWith(known, theirBase(item), ownBase(known!)) : basesWith(known, theirBase(item)), local: null, stamp: now?.stamp ?? '', sent, value: text })
   }
 
   // ---------------------------------------------------------------- telling the window
@@ -1156,7 +1176,11 @@ class Engine implements Sync {
       versions.set('written', { counter, size: bytes.length })
     })
     await this.wait(folder.write(join('computers', this.computer), stateName(counter), bytes))
-    versions.allSent(names)
+    const sent = [...names]
+    for (let from = 0; from < sent.length; from += 4 * BREATH_ITEMS) {
+      if (from > 0) await this.breathe()
+      versions.allSent(sent.slice(from, from + 4 * BREATH_ITEMS))
+    }
     if (!versions.get('unheard')) versions.set('unheard', { counter, at: now })
     this.unsent = [...versions.items].some(([key, item]) => names.get(key) !== item.v)
     this.dirtyAt = this.unsent ? now : null
@@ -1172,8 +1196,8 @@ class Engine implements Sync {
       const rows = this.versions.page(after, 50)
       if (rows.length === 0) return
       for (const { key, value, base } of rows) {
-        const { v, h, at, seen, gone, binned, base: named } = this.versions.items.get(key)!
-        yield { key, v, h, at, seen, gone, binned, base: named, value, baseValue: base }
+        const { v, h, at, seen, gone, binned, bases } = this.versions.items.get(key)!
+        yield { key, v, h, at, seen, gone, binned, bases, value, baseValues: base }
       }
       after = rows[rows.length - 1]!.key
       await this.breathe()
@@ -1222,6 +1246,15 @@ function withPins(pins: string[], here: string[], theirs: string[], alive: Reado
     }
   }
   return out
+}
+
+type WithValue = Change['bases'][number]
+const theirBase = (item: StateItem): WithValue => ({ v: item.v, h: item.h, at: item.at, seen: item.seen, of: item.from!, value: item.value })
+/** One of ours, before it goes on: another computer may have gone on from it too. */
+const ownBase = ({ v, h, at, seen }: Kept): WithValue => ({ v, h, at, seen, of: '' })
+/** Of each computer the newest. */
+function basesWith(known: Kept | undefined, ...more: WithValue[]): WithValue[] {
+  return [...more, ...(known?.bases ?? []).filter((base) => !more.some((one) => one.of === base.of))].slice(0, MOST_BASES)
 }
 
 /** Whether two arrangements say the same of the notes that are in both. */

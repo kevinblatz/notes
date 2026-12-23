@@ -61,6 +61,8 @@ export class Computer {
   linked = false
   /** Once, right after the window has said that nothing is under way. */
   settled: (() => void) | null = null
+  /** What Q had when the window last said that nothing is under way. */
+  private told: PageStore = {}
   private life = 0
   private readonly shas = new Map<string, string>()
 
@@ -102,6 +104,7 @@ export class Computer {
             this.busy--
             return null
           }
+          this.told = library.getPageStore()
           const then = this.settled
           this.settled = null
           if (then) setImmediate(() => alive() && then())
@@ -116,11 +119,15 @@ export class Computer {
             return false
           }
           for (const key of [...Object.keys(page), ...gone]) if (!isPageKey(key)) this.thrown.push(`the window was given a key that is not its own: ${key}`)
+          // He told Q something since: not now.
+          const now = library.getPageStore()
+          if ([...Object.keys(page), ...gone].some((key) => now[key] !== this.told[key])) return false
           const changes: Record<string, string | null> = mode === 'replace' ? { ...page, ...Object.fromEntries(gone.map((key) => [key, null])) } : addPage(library.getPageStore(), page)
           // It writes the memory its own way: what is only its own stays.
           const mine = library.getPageStore()[MEMORY]
           if (mode === 'replace' && page[MEMORY] !== undefined && mine !== undefined) changes[MEMORY] = JSON.stringify({ ...(JSON.parse(mine) as object), facts: (JSON.parse(page[MEMORY]) as { facts: unknown }).facts })
           library.savePageStore(changes, { at: this.now() })
+          this.told = library.getPageStore()
           return true
         },
         changed: () => undefined

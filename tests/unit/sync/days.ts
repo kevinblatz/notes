@@ -144,6 +144,7 @@ export class World {
         const block = blocks.find((one) => this.holds(one, name))!
         return blocks.filter((one) => one !== block).toSpliced(to, 0, block)
       })
+      this.truth.moved(c, name)
       this.say(c, `moves the line ${name} of ${id} to line ${to + 1}`)
     } else if (kind < 0.9) {
       const attachmentId = this.picture(c, roll)
@@ -375,26 +376,37 @@ export class World {
   }
 
   /**
-   * The program is killed in a round. `between`: his notes had what came in, the record beside them
-   * did not. Else at the nth touch of the cloud folder.
+   * The program is killed in a round: the moment his notes have what came in, or at the nth touch of
+   * the cloud folder. All that is on the disk is of that one moment.
    */
   async crash(c: Computer, roll: () => number): Promise<void> {
     if (!c.linked || c.cloud.fault) return
     const photo = join(tempDir('tn-crash-'), 'library')
     if (roll() < 0.4) {
-      const record = join(tempDir('tn-crash-record-'), 'sync')
-      disk.mkdirSync(record)
-      for (const end of ['', '-wal', '-shm']) if (disk.existsSync(join(c.dir, `sync.db${end}`))) disk.copyFileSync(join(c.dir, `sync.db${end}`), join(record, `sync.db${end}`))
+      // The disk as it is the moment his notes have something new, maybe the second or third time.
+      let left = 1 + Math.floor(roll() * 3)
+      let depth = 0
+      let taken = false
+      const { db } = c.library
+      const real = db.transaction.bind(db)
+      db.transaction = ((fn: () => unknown) => {
+        depth++
+        try {
+          return real(fn)
+        } finally {
+          if (--depth === 0 && --left === 0) {
+            taken = true
+            c.photograph(photo)
+          }
+        }
+      }) as typeof db.transaction
+      // Nothing it says after that moment may reach the others.
       c.cloud.fault = 'full'
       await c.tick('now')
-      c.photograph(photo)
-      for (const end of ['', '-wal', '-shm']) {
-        disk.rmSync(join(photo, `sync.db${end}`), { force: true })
-        if (disk.existsSync(join(record, `sync.db${end}`))) disk.copyFileSync(join(record, `sync.db${end}`), join(photo, `sync.db${end}`))
-      }
+      if (!taken) c.photograph(photo)
       await c.die(photo)
       c.cloud.fault = null
-      this.say(c, 'is killed after a round put things into its notes and before it wrote that down')
+      this.say(c, 'is killed the moment a round put things into its notes')
     } else {
       const last = c.cloud.touches + 1 + Math.floor(roll() * 25)
       let dying: Promise<void> | null = null
@@ -472,8 +484,9 @@ export class World {
       c.cloud.fault = null
       this.cloud.away(c.cloudDir, false)
       if (!c.linked) {
+        const empty = c.library.db.listAll().length === 0 && c.library.db.listAllEntries().length === 0
         await c.link()
-        if (c.library.listLive().length > 0 && this.computers.indexOf(c) > 0) this.truth.stranger(c, this.computers)
+        if (!empty && this.computers.indexOf(c) > 0) this.truth.stranger(c, this.computers)
       }
     }
     const shows = (): string => JSON.stringify(this.computers.map((c) => [c.print(), this.cloud.files(c.cloudDir)]))
@@ -601,10 +614,9 @@ export async function live(plan: Plan, openSync: OpenSync, seed: number, seen?: 
         if (c.linked || plan.start !== 'empty' || c === pc) world.act(c, roll)
       } else if (what === 'link') {
         if (!c.linked) {
-          const full = c.library.listLive().length > 0 || c.library.loadJournal().entries.length > 0
           await c.link()
           world.story.push(`${world.story.length + 1}. ${c.name} is linked`)
-          if (full && c !== pc) world.truth.stranger(c, world.computers)
+          if (c !== pc && plan.start !== 'empty') world.truth.stranger(c, world.computers)
         }
       } else if (what === 'round') await world.round(c, roll)
       else if (what === 'busy round') await world.round(c, roll, true)
