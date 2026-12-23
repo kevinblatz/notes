@@ -15,7 +15,7 @@ async function waitForImages(page: Launched['page'], selector: string, count: nu
   await expect.poll(async () => (await loaded(selector)(page)).every((width) => width > 0)).toBe(true)
 }
 
-test('paste a screenshot, add text, import another image; everything survives a restart', async () => {
+test('paste a screenshot, add text, import another image; everything survives a restart', { tag: '@mac' }, async () => {
   const dataDir = freshDataDir()
   let ctx = await launch({ dataDir, size: { width: 960, height: 1000 } })
   let errors = await collectConsoleErrors(ctx.page)

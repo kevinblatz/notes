@@ -60,7 +60,7 @@ const AFTER = 'Out at the target, clean.'
 const LATER = ' Should have held for the high.'
 const LUNCH = 'Lunch soon, done for the day.'
 
-test('a trade’s page lists his notes around the trade with their times, asks no check-in, and a note switched off leaves it at once', async () => {
+test('a trade’s page lists his notes around the trade with their times, asks no check-in, and a note switched off leaves it at once', { tag: '@mac' }, async () => {
   const { app, page, quit, dataDir } = await launch({ size: { width: 1100, height: 1000 } })
   const errors = await collectConsoleErrors(page)
   try {

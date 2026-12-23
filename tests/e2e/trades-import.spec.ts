@@ -218,7 +218,7 @@ async function idleActivity(page: Page, ms = 2500): Promise<{ setInterval: numbe
 
 // ---------------------------------------------------------------- the four-account day
 
-test('a dropped four-account file: the review equals the engine’s plan; Import stores four accounts and every trade exactly, says so and opens the day; Undo, Ctrl+Z and the same file again', async () => {
+test('a dropped four-account file: the review equals the engine’s plan; Import stores four accounts and every trade exactly, says so and opens the day; Undo, Ctrl+Z and the same file again', { tag: '@mac' }, async () => {
   const { app, page } = await start()
   const expected = enginePlan(['day-four-accounts.csv'], defaultJournalConfig(CHICAGO, WEDNESDAY_AFTERNOON))
   expect(expected.plan.entries).toHaveLength(8)

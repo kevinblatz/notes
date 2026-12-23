@@ -771,7 +771,7 @@ test('export writes one archive with every note, image, the arrangement, pins an
   expect(JSON.stringify(data.notes).length).toBeLessThan(20_000)
 })
 
-test('restore into a brand-new profile: preview first, Add is the default, Replace needs confirming, and everything comes back', async () => {
+test('restore into a brand-new profile: preview first, Add is the default, Replace needs confirming, and everything comes back', { tag: '@mac' }, async () => {
   const source = await sourceBackup()
   const dataDir = freshDataDir()
   let ctx = await launch({ dataDir, size: SIZE })
@@ -880,7 +880,7 @@ test('restore into a brand-new profile: preview first, Add is the default, Repla
   removeDataDir(dataDir)
 })
 
-test('Replace on a profile with notes: nothing changes before the confirmation, a safety backup is written first, and it restores the old notes', async () => {
+test('Replace on a profile with notes: nothing changes before the confirmation, a safety backup is written first, and it restores the old notes', { tag: '@mac' }, async () => {
   const source = await sourceBackup()
   const dataDir = freshDataDir()
   const ctx = await launch({ dataDir, size: SIZE })
@@ -1002,7 +1002,7 @@ test('Replace on a profile with notes: nothing changes before the confirmation, 
   removeDataDir(dataDir)
 })
 
-test('Add to my notes keeps what is here, appends the backup in its own order, and adds nothing the second time', async () => {
+test('Add to my notes keeps what is here, appends the backup in its own order, and adds nothing the second time', { tag: '@mac' }, async () => {
   const source = await sourceBackup()
   const dataDir = freshDataDir()
   let ctx = await launch({ dataDir, size: SIZE })

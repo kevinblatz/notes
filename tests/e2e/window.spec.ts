@@ -99,7 +99,7 @@ test('the window starts with nothing in its console: every font it comes with is
   for (const face of fonts) expect(face).toMatch(/src:url\(\.?\/?[\w./-]+\.woff2\)/)
 })
 
-test('first launch: one always-on-top window on the right half of the work area', async () => {
+test('first launch: one always-on-top window on the right half of the work area', { tag: '@mac' }, async () => {
   const { app } = await start()
   expect(await windowCount(app)).toBe(1)
   const area = await workArea(app)
@@ -405,7 +405,7 @@ test('--quit where no app runs starts nothing and leaves nothing behind', async 
   removeDataDir(dataDir)
 })
 
-test('quitting while typing keeps the text', async () => {
+test('quitting while typing keeps the text', { tag: '@mac' }, async () => {
   let ctx = await start({ size: { width: 960, height: 1000 } })
   await openDraft(ctx.page, 'Typed a moment before quitting')
   await stop(ctx)

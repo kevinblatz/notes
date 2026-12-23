@@ -290,7 +290,7 @@ test('one- and two-column layouts: pairs stack when narrow and return side by si
   await page.screenshot({ path: 'tests/e2e/shots/width-420.png' })
 })
 
-test('arrangement survives editing, adding notes and a restart', async () => {
+test('arrangement survives editing, adding notes and a restart', { tag: '@mac' }, async () => {
   const { page, app, dataDir } = ctx
   await seed(page, ['Alpha', 'Bravo', 'Charlie'])
   await dragNote(page, 'Charlie note', 'Alpha note', 0.06, 0.5)

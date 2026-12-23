@@ -32,7 +32,8 @@ const uploads = (job: Job): Step[] => job.steps.filter((step) => step.uses?.star
 
 describe('the build on GitHub', () => {
   it('puts the setup and the portable app up only after every other job has passed', () => {
-    const tried = Object.keys(jobs).filter((name) => name !== 'offer' && name !== 'release')
+    // The Mac's jobs are beside these: see below.
+    const tried = Object.keys(jobs).filter((name) => name !== 'offer' && name !== 'release' && !name.startsWith('mac'))
     expect(tried).toEqual(['package', 'desktop'])
     expect(needs(jobs.offer)).toEqual(tried)
     expect(jobs.offer!.if).toBe(undefined)
@@ -40,6 +41,29 @@ describe('the build on GitHub', () => {
     expect(uploads(jobs.offer!).map((step) => step.with?.path)).toEqual(['files/Trading-Notes-Setup-*.exe', 'files/Trading-Notes-Portable-*.exe'])
     // What the others put up holds no program under a name that runs.
     for (const name of tried) for (const step of uploads(jobs[name]!)) expect(String(step.with?.path)).not.toMatch(/release|\.exe/)
+  })
+
+  it('puts the Mac’s two up only after both of its jobs have passed, and neither side waits for the other', () => {
+    const tried = Object.keys(jobs).filter((name) => name.startsWith('mac') && !/offer|release/.test(name))
+    expect(tried).toEqual(['mac', 'mac-desktop'])
+    expect(needs(jobs['mac-offer'])).toEqual(tried)
+    expect(jobs['mac-offer']!.if).toBe(undefined)
+    expect(uploads(jobs['mac-offer']!).map((step) => [step.with?.name, step.with?.path])).toEqual([
+      ['Trading-Notes-Mac-Apple-chip', 'files/Trading-Notes-Mac-*-apple-chip.dmg'],
+      ['Trading-Notes-Mac-Intel', 'files/Trading-Notes-Mac-*-intel.dmg']
+    ])
+    for (const name of tried) for (const step of uploads(jobs[name]!)) expect(String(step.with?.path)).not.toMatch(/release|\.dmg/)
+    for (const [name, job] of Object.entries(jobs)) if (!name.startsWith('mac')) expect(needs(job).filter((other) => other.startsWith('mac')), name).toEqual([])
+    // It is added to a release that is there, which waits for the Windows files alone.
+    expect(needs(jobs['mac-release'])).toEqual(['mac-offer', 'release'])
+  })
+
+  it('hands over the very Mac downloads whose app was looked into and started', () => {
+    const steps = jobs.mac!.steps
+    const order = ['npm run typecheck', 'npm test', 'electron-builder --mac', 'codesign --verify --deep --strict', 'check-package.cjs', 'packed.spec.ts', '.untested'].map((command) => steps.findIndex((step) => step.run?.includes(command)))
+    expect(order).not.toContain(-1)
+    expect(order).toEqual([...order].sort((a, b) => a - b))
+    expect(steps.slice(order.at(-1)).map((step) => step.if)).toEqual([undefined, undefined])
   })
 
   it('hands over the very files that were looked into, installed, started and uninstalled', () => {
@@ -67,7 +91,10 @@ describe('the build on GitHub', () => {
 
   it('may only read, but for the release', () => {
     expect(permissions).toEqual({ contents: 'read' })
-    expect(Object.entries(jobs).filter(([, job]) => job.permissions).map(([name, job]) => [name, job.permissions])).toEqual([['release', { contents: 'write' }]])
+    expect(Object.entries(jobs).filter(([, job]) => job.permissions).map(([name, job]) => [name, job.permissions])).toEqual([
+      ['release', { contents: 'write' }],
+      ['mac-release', { contents: 'write' }]
+    ])
   })
 
   it('names the actions by their commit, all but the one whose commit no run has shown yet', () => {

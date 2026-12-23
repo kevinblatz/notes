@@ -241,7 +241,7 @@ test('a dated trade note and a session log are on, a lecture note is off; the sw
 
 // ---------------------------------------------------------------- q reads nothing of a note switched off
 
-test('a session log switched off gives q nothing: it leaves the day page and the trade page, and comes back when switched on', async () => {
+test('a session log switched off gives q nothing: it leaves the day page and the trade page, and comes back when switched on', { tag: '@mac' }, async () => {
   const ctx = await started()
   const { app, page, dataDir } = ctx
   const errors = await collectConsoleErrors(page)

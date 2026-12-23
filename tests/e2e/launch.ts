@@ -97,6 +97,25 @@ function killTree(app: ElectronApplication): void {
   killHard(app)
 }
 
+/** A key as he presses it on this computer: "Control+Z" is Command+Z on a Mac, and the line's end is Command+Right. */
+export function keyHere(key: string): string {
+  if (process.platform !== 'darwin' || key.startsWith('Control+Alt+')) return key
+  if (/^Control\+y$/i.test(key)) return 'Meta+Shift+z'
+  const mac = key.replace(/^Control(?=\+|$)/, 'Meta')
+  if (mac === 'Meta+Home' || mac === 'Meta+End') return mac === 'Meta+End' ? 'Meta+ArrowDown' : 'Meta+ArrowUp'
+  return mac.replace(/(^|\+)End$/, '$1Meta+ArrowRight').replace(/(^|\+)Home$/, '$1Meta+ArrowLeft')
+}
+
+/** The one place where the tests' keys become a Mac's. */
+function pressAsHere(page: Page): void {
+  if (process.platform !== 'darwin') return
+  const { keyboard } = page
+  for (const name of ['press', 'down', 'up'] as const) {
+    const plain = keyboard[name].bind(keyboard) as (key: string, options?: object) => Promise<void>
+    keyboard[name] = (key: string, options?: object) => plain(keyHere(key), options)
+  }
+}
+
 const running = new Set<ElectronApplication>()
 
 /** What went wrong inside the app's windows during this test, and what the test said it expects. */
@@ -177,6 +196,7 @@ export async function launch(options: LaunchOptions = {}): Promise<Launched> {
   })
   mainPids.set(app, await app.evaluate(() => process.pid))
   const page = await app.firstWindow()
+  pressAsHere(page)
   await page.waitForSelector('.app[data-ready="true"]')
   // The window shows itself a moment after its page is ready. On a busy machine a test's first hotkey came in between, and hid the window again when it was done.
   if (!options.args?.includes('--hidden')) await waitForWindow(app)

@@ -119,7 +119,7 @@ function pngSize(bytes: Buffer): { width: number; height: number } {
   return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) }
 }
 
-test('a drawing goes into the note like a pasted screenshot, survives a restart, and is edited in place', async () => {
+test('a drawing goes into the note like a pasted screenshot, survives a restart, and is edited in place', { tag: '@mac' }, async () => {
   const dataDir = freshDataDir()
   let ctx = await launch({ dataDir, size: SIZE })
   let errors = await collectConsoleErrors(ctx.page)
@@ -133,7 +133,7 @@ test('a drawing goes into the note like a pasted screenshot, survives a restart,
   await editorBody(page).locator('p').first().click()
   await page.keyboard.press('End')
 
-  await expect(formatBar(page).getByRole('button', { name: 'Draw' })).toHaveAttribute('title', 'Draw (Ctrl+Shift+D)')
+  await expect(formatBar(page).getByRole('button', { name: 'Draw' })).toHaveAttribute('title', process.platform === 'darwin' ? 'Draw (⇧⌘D)' : 'Draw (Ctrl+Shift+D)')
   await openDrawingSpace(page)
   // It is part of this window, below the title bar, and covers all of it.
   const layer = (await space(page).boundingBox())!

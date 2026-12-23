@@ -15,7 +15,7 @@ test.afterEach(async () => {
   ctx = null
 })
 
-test('non-stop typing is saved while it is still going on', async () => {
+test('non-stop typing is saved while it is still going on', { tag: '@mac' }, async () => {
   ctx = await launch()
   const { app, page } = ctx
   await clickEmptySpace(page)

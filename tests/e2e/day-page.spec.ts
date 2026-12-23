@@ -56,7 +56,7 @@ const order = async (page: Page, ids: string[]): Promise<string[]> => {
   return tops.sort((a, b) => a.top - b.top).map(({ id }) => id)
 }
 
-test('a day with trades: the money, the trades, one box, one place for pictures, and nothing asks for one', async () => {
+test('a day with trades: the money, the trades, one box, one place for pictures, and nothing asks for one', { tag: '@mac' }, async () => {
   const { page } = await start([traded(DAY, 9 * 60 + 41, 5000), traded(DAY, 10 * 60 + 5, -2500)], at(15, 10))
   await openDay(page)
   const day = dayPage(page)

@@ -13,8 +13,10 @@
   "include": [
     "tests/e2e/**/*",
     "tests/install/**/*",
+    "tests/mac/**/*",
     "playwright.config.ts",
     "playwright.install.config.ts",
+    "playwright.mac.config.ts",
     "src/shared/**/*",
     "src/preload/api.d.ts"
   ]
