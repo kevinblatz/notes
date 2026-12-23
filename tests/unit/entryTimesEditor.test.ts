@@ -497,10 +497,12 @@ describe('pictures and the session log', () => {
 
 describe('the faint labels of the open note', () => {
   /** The labels drawn: for each, the words of the entry it belongs to and what it says. */
-  function labels(e: Editor): Array<[string, string]> {
+  function decorations(e: Editor): Decoration[] {
     const plugin = e.state.plugins.find((one) => (one as unknown as { key: string }).key.startsWith('entryTimeLabels'))!
-    const set = plugin.getState(e.state) as DecorationSet
-    return [...set.find()].sort((a, b) => a.from - b.from).map((decoration) => {
+    return [...(plugin.getState(e.state) as DecorationSet).find()].sort((a, b) => a.from - b.from)
+  }
+  function labels(e: Editor): Array<[string, string]> {
+    return decorations(e).map((decoration) => {
       const node = e.state.doc.nodeAt(decoration.from)
       const block = node && !node.isText ? node : e.state.doc.resolve(decoration.from).parent
       const what = block.type.name === 'noteImage' ? `[${String(block.attrs.attachmentId)}]` : block.textContent
@@ -510,6 +512,49 @@ describe('the faint labels of the open note', () => {
     })
   }
   const clock = (ms: number): string => new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', hourCycle: 'h12' }).format(ms).replace(/\s/g, ' ')
+
+  it('a letter typed moves the labels that are there; a new entry has them worked out again', () => {
+    const e = open(doc(...Array.from({ length: 40 }, (_, k) => p(`line ${k}`, T0 + k * MINUTE))), T0)
+    // What a label is made of stays the same thing as long as it is only moved.
+    const made = (): unknown[] => decorations(e).map((decoration) => (decoration as unknown as { type: unknown }).type)
+    const same = (before: unknown[]): number => made().filter((label) => before.includes(label)).length
+    const before = made()
+    expect(before).toHaveLength(40)
+    clockAt(T0 + 21 * MINUTE)
+    caret(e, startOf(e, 'line 20') + 7)
+    for (const letter of ' swept') type(e, letter)
+    expect(labels(e)[20]![0]).toBe('line 20 swept')
+    expect(same(before)).toBe(40)
+    caret(e, e.state.doc.content.size - 1)
+    e.commands.splitBlock()
+    type(e, 'and back')
+    expect(labels(e)).toHaveLength(41)
+    expect(same(before)).toBe(0)
+  })
+
+  it('a line keeps its label when he goes on with it an hour later, and when it becomes another heading', () => {
+    const e = open(doc(p('swept the low', T0), p('back above', T1)), T0)
+    const [first, second] = labels(e)
+    clockAt(T0 + 60 * MINUTE)
+    caret(e, startOf(e, 'swept the low') + 13)
+    for (const letter of ' twice') type(e, letter)
+    expect(labels(e)).toEqual([['swept the low twice', first![1]], second])
+    for (const level of [1, 2, 3] as const) {
+      e.commands.setHeading({ level })
+      expect(labels(e), `heading ${level}`).toEqual([['swept the low twice', first![1]], second])
+    }
+  })
+
+  it('a picture keeps its label when it gets a caption or another width', () => {
+    const e = open(doc(p('swept the low', T0), { type: 'noteImage', attrs: { attachmentId: PICTURE, width: 100, caption: '', writtenAt: T1 } }, p('')), T0)
+    const before = labels(e)
+    expect(before.map(([what]) => what)).toEqual(['swept the low', `[${PICTURE}]`])
+    for (const change of [{ caption: 'the' }, { caption: 'the sweep' }, { width: 60 }]) {
+      const at = pictureAt(e, PICTURE)
+      dispatch(e, (state) => state.tr.setNodeMarkup(at, undefined, { ...state.doc.nodeAt(at)!.attrs, ...change }))
+      expect(labels(e), JSON.stringify(change)).toEqual(before)
+    }
+  })
 
   it('one label per minute, none on a line or a picture that shows its own clock, none on an entry with no time', () => {
     const quick = T0 + 3 * MINUTE

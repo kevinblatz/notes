@@ -392,12 +392,23 @@ function sameEntries(before: PMNode, after: PMNode): boolean {
   return read(before, start, toBefore) === read(after, start, toAfter)
 }
 
+/**
+ * The labels where a change has moved them, or null when it took one away: a line written on later
+ * (it gets its `editedAt`) or a picture given a caption is put in anew, and its label goes with the
+ * old one.
+ */
+function movedLabels(labels: DecorationSet, tr: Transaction): DecorationSet | null {
+  let lost = false
+  const moved = labels.map(tr.mapping, tr.doc, { onRemove: () => void (lost = true) })
+  return lost ? null : moved
+}
+
 function labelsPlugin(options: EntryTimesOptions): Plugin<DecorationSet> {
   return new Plugin<DecorationSet>({
     key: labelsKey,
     state: {
       init: (_config, state) => labelsFor(state.doc, options),
-      apply: (tr, labels, old, state) => (!tr.docChanged ? labels : sameEntries(old.doc, state.doc) ? labels.map(tr.mapping, tr.doc) : labelsFor(state.doc, options))
+      apply: (tr, labels, old, state) => (!tr.docChanged ? labels : ((sameEntries(old.doc, state.doc) ? movedLabels(labels, tr) : null) ?? labelsFor(state.doc, options)))
     },
     props: {
       decorations: (state) => labelsKey.getState(state),
