@@ -116,7 +116,7 @@ export function compareWhen(a: Entry, b: Entry, zone: string): number {
 // ---------------------------------------------------------------- tells
 
 /** Minis count ten micros, so a size can be compared across the two. */
-const microsPer = (instrument: InstrumentKey | null): number => (instrument === 'ES' || instrument === 'NQ' ? 10 : 1)
+export const microsPer = (instrument: InstrumentKey | null): number => (instrument === 'ES' || instrument === 'NQ' ? 10 : 1)
 
 /** How big he traded, in micro contracts over every account taken; null when a size is not known. */
 export function sizeOf(data: EntryData): number | null {
@@ -131,7 +131,8 @@ export function sizeOf(data: EntryData): number | null {
   return size
 }
 
-const QUICK_REENTRY_MIN = 15
+/** Back in quickly: under this many minutes after the last exit. The one meaning of it in Stats and in Q. */
+export const QUICK_REENTRY_MIN = 15
 const BIG_SIZE_LOOKS_BACK = 20
 const BIG_SIZE_NEEDS = 5
 
