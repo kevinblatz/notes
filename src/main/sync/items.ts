@@ -348,6 +348,9 @@ function mergeDays({ base, here, theirs }: Sides<string>): string {
 
 // ------------------------------------------------------------------ the same thing made twice
 
+/** The same on both computers, so that what is kept beside comes once. */
+export const spareId = (key: ItemKey, spare: unknown): string => `kept-${hashOf(key + canon(spare))}`
+
 export interface Settled {
   /** What was looked at and has to wait: one of the two is open. */
   later: ItemKey[]
@@ -402,10 +405,17 @@ export function settleTwins(library: Library, items: Items, keys: Iterable<ItemK
       const [first, ...others] = same.sort((a, b) => (a.id < b.id ? -1 : 1)) as [Entry, ...Entry[]]
       let keep = first
       for (const other of others) {
-        const joined = isDay ? mergeDayData(keep.data, other.data) : oneTrade(keep, other)
+        const trade = isDay ? null : oneTrade(keep, other)
+        const joined = trade ? trade.data : mergeDayData(keep.data, other.data)
         // Too much for one page: both stay, nothing of his is cut.
         if (joined === null) continue
         const at = Math.max(keep.updatedAt, other.updatedAt)
+        if (trade?.lost) {
+          // The one that stays said something else in a field that holds one thing: as it was, in Trash.
+          const id = spareId(`entry/${keep.id}`, keep.data)
+          if (!db.getEntry(id)) db.putEntry({ ...keep, id, updatedAt: at, deletedAt: at })
+          out.touched.push(`entry/${id}`)
+        }
         db.putEntry({ ...keep, data: joined, updatedAt: at })
         db.putEntry({ ...other, deletedAt: at })
         keep = db.getEntry(keep.id)!
@@ -419,11 +429,15 @@ export function settleTwins(library: Library, items: Items, keys: Iterable<ItemK
 }
 
 /** One trade of a file, brought in on both computers: his words from whichever has them, the numbers from the one with more accounts. */
-function oneTrade(keep: Entry, other: Entry): EntryData {
+function oneTrade(keep: Entry, other: Entry): { data: EntryData; lost: boolean } {
   const [own, its] = [orderKeys(keep.data), orderKeys(other.data)]
   const fuller = its.length > own.length && own.every((key) => its.includes(key)) ? other.data : keep.data
-  if (!hasHisOwn(other.data)) return fuller === keep.data ? keep.data : withNumbersOf(keep.data, fuller)
-  if (!hasHisOwn(keep.data)) return withNumbersOf(other.data, fuller)
-  const side = (entry: Entry): EntryValue => ({ data: entry.data, createdAt: 0, deletedAt: null, pictures: {} })
-  return withNumbersOf(mergeEntry({ base: null, here: side(keep), hereAt: keep.updatedAt, theirs: side(other), theirsAt: other.updatedAt }).value.data, fuller)
+  if (!hasHisOwn(other.data)) return { data: fuller === keep.data ? keep.data : withNumbersOf(keep.data, fuller), lost: false }
+  if (!hasHisOwn(keep.data)) return { data: withNumbersOf(other.data, fuller), lost: false }
+  // What he wrote on both, one under the other; of the rest each field from whichever has it, the later where both do.
+  const words = [keep.data.rawText, other.data.rawText].map((text) => text.trim())
+  const rawText = words[0]!.includes(words[1]!) ? keep.data.rawText : words[1]!.includes(words[0]!) ? other.data.rawText : `${words[0]}\n\n${words[1]}`
+  const side = (entry: Entry): EntryValue => ({ data: withNumbersOf({ ...entry.data, rawText, loggedAt: keep.data.loggedAt }, fuller), createdAt: 0, deletedAt: null, pictures: {} })
+  const { value, spare } = mergeEntry({ base: null, here: side(keep), hereAt: keep.updatedAt, theirs: side(other), theirsAt: other.updatedAt })
+  return { data: value.data, lost: spare !== undefined && canon(spare.data) === canon(side(keep).data) }
 }

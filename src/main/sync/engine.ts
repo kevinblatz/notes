@@ -19,7 +19,7 @@ import { BACKUP_EXTENSION, exportBackup, timestampForFile } from '../store/backu
 import type { AttachmentRow } from '../store/db'
 import type { Sync, SyncHost, SyncOptions } from './api'
 import { CloudAway, CloudFolder, countersIn, headOf, isFull, isGone, packState, stateName, STATE_FORMAT, TooSlow, unpackState, type StateHead, type StateItem } from './folder'
-import { idOf, Items, kindOf, settleTwins } from './items'
+import { idOf, Items, kindOf, settleTwins, spareId } from './items'
 import { foundPlaces } from './places'
 import { hashOf, knows, short, verdict, Versions, type Change, type Kept, type Named } from './versions'
 
@@ -90,8 +90,6 @@ class Engine implements Sync {
   private twins = new Set<ItemKey>()
   /** The board and the pins as they were before notes began to come in, and which came: what that did to them is not a change of his. */
   private before: { board: BoardValue; pins: string[]; put: Set<string> } | null = null
-  /** Deleted for good by the engine itself: it is meant there too. */
-  private readonly meant = new Set<ItemKey>()
   private working: SyncState['working'] = null
   private trouble: SyncTrouble | null = null
   private notArriving = false
@@ -337,7 +335,7 @@ class Engine implements Sync {
       if (kind === 'config' || kind === 'candles') items.put(key, JSON.parse(versions.value(key)!), known.at)
       if (kind !== 'note' && kind !== 'entry' && kind !== 'page') continue
       const value = kind === 'page' ? null : (JSON.parse(versions.value(key) ?? GONE_TEXT) as { deletedAt?: number | null } | null)
-      const binned = this.meant.delete(key) || (value?.deletedAt ?? null) !== null
+      const binned = this.host.library.thrownAway.has(idOf(key)) || (value?.deletedAt ?? null) !== null
       this.mark(this.host.now())
       changes.set(key, { ...this.after(known), h: GONE, at: this.host.now(), gone: true, binned, local: null, stamp: '' })
       await breath()
@@ -379,7 +377,7 @@ class Engine implements Sync {
   private isLost(here: ReadonlyMap<ItemKey, string>): boolean {
     let live = 0
     for (const key of here.keys()) if (key.startsWith('note/') || key.startsWith('entry/')) return false
-    for (const [key, known] of this.versions.items) if (!known.gone && (key.startsWith('note/') || key.startsWith('entry/')) && !this.meant.has(key)) live++
+    for (const [key, known] of this.versions.items) if (!known.gone && (key.startsWith('note/') || key.startsWith('entry/')) && !this.host.library.thrownAway.has(idOf(key))) live++
     if (live <= 3) return false
     let binned = 0
     for (const [key, known] of this.versions.items) {
@@ -804,11 +802,9 @@ class Engine implements Sync {
     if (purge.length === 0) return
     this.host.library.purge(purge.map(({ key }) => idOf(key)))
     for (const { key, item } of purge) {
-      if (item === null) this.meant.add(key)
-      else {
-        changes.set(key, this.tombstone(item, this.versions.items.get(key)))
-        taken.push(item)
-      }
+      if (item === null) continue
+      changes.set(key, this.tombstone(item, this.versions.items.get(key)))
+      taken.push(item)
     }
   }
 
@@ -879,12 +875,12 @@ class Engine implements Sync {
       } else {
         const merged = this.items.merge(key, { base: this.baseOf(key, known!, item), here: JSON.parse(ours), hereAt: known!.at, theirs, theirsAt: item.at })!
         const h = hashOf(canon(merged.value))
+        const at = Math.max(known!.at, item.at)
+        if (merged.spare !== undefined) this.keepSpare(key, merged.spare, at, news)
         if (h === known!.h) {
           changes.set(key, { ...known!, seen: short(seen, known!.v), base: this.theirBase(item), baseValue: item.value })
           return true
         }
-        const at = Math.max(known!.at, item.at)
-        if (merged.spare !== undefined) this.keepSpare(key, merged.spare, at, news)
         if (h !== item.h) {
           value = merged.value
           mine = { v: this.versions.nextName(), at }
@@ -945,7 +941,7 @@ class Engine implements Sync {
   private keepSpare(key: ItemKey, spare: unknown, at: number, news: SyncApplied): void {
     const { db } = this.host.library
     const kind = kindOf(key)
-    const id = `kept-${hashOf(key + canon(spare))}`
+    const id = spareId(key, spare)
     if ((kind !== 'note' && kind !== 'entry') || (kind === 'note' ? db.getNote(id) : db.getEntry(id))) return
     this.items.put(`${kind}/${id}`, { ...(spare as NoteValue | EntryValue), deletedAt: at, ...(kind === 'note' ? { trashOrigin: null } : {}) }, at)
     this.note(news, `${kind}/${id}`)

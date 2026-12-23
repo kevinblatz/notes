@@ -83,6 +83,8 @@ export class Library {
   readonly attachments: AttachmentStore
   /** Earlier versions of his notes, in a file of their own. */
   readonly history: NoteHistory
+  /** What he deleted for good since the start, for his other computer (main/sync): something that is only gone, as after an older copy was put back, is not in it. */
+  readonly thrownAway = new Set<string>()
 
   constructor(
     public readonly dataDir: string,
@@ -220,6 +222,7 @@ export class Library {
    */
   purge(ids: string[] | 'all'): LayoutResult {
     const gone = new Set(this.db.purgeable(ids))
+    const all = this.db.stamps('trades')
     const kept = this.history.pictures((noteId) => !gone.has(noteId))
     const earlier = this.history.pictures((noteId) => gone.has(noteId))
     const orphans = this.db.transaction(() => {
@@ -227,6 +230,8 @@ export class Library {
       this.history.forget([...gone])
       return dropped
     })
+    for (const id of gone) this.thrownAway.add(id)
+    for (const id of all.keys()) if (this.db.stampOf('trades', id) === null) this.thrownAway.add(id)
     this.removeFiles(orphans)
     return this.layoutState()
   }
