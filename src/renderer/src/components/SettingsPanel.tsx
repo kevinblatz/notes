@@ -139,7 +139,7 @@ export function SettingsPanel() {
         <div className="setting-row">
           <div>
             <div className="setting-label">{START}</div>
-            <div className="setting-help">{!startupSupported ? 'Available in the installed Windows app.' : startup === 'switched-off' ? 'Windows has it switched off. Turn it on here, and it starts again.' : 'Opens beside your chart when you sign in, without taking keyboard focus.'}</div>
+            <div className="setting-help">{!startupSupported ? `Available in the installed ${MAC ? '' : 'Windows '}app.` : startup === 'switched-off' ? 'Windows has it switched off. Turn it on here, and it starts again.' : 'Opens beside your chart when you sign in, without taking keyboard focus.'}</div>
           </div>
           <Switch
             label={START}
