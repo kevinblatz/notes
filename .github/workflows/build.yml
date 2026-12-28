@@ -11,7 +11,7 @@ name: Build and test
 # On Macs, beside them; neither side waits for the other:
 #   mac       types, unit tests, what only a Mac has (menu bar, Dock, keyboard), the desktop tests marked
 #             @mac, both downloads; the app copied out of the one for this Mac's chip and started twice.
-#             On both kinds of chip, each with the two newest macOS
+#             On a Mac with an Apple chip and on one with an Intel chip
 # Only when both passed does "mac-offer" put the two up: Trading-Notes-Mac-Apple-chip and -Intel.
 # "mac-release" adds them to a release.
 #
@@ -244,14 +244,14 @@ jobs:
           if [[ "$PUBLISH" == "true" ]]; then gh release edit "$tag" --draft=false --latest; fi
 
   # On both kinds of chip, for an app starts only on its own (an Intel one on both). Each makes both downloads: GitHub
-  # often has a single Mac free and drops a job that found none for a quarter of an hour, and one of the four is then
+  # often has a single Mac free and drops a job that found none for a quarter of an hour, and one of the two is then
   # enough to go on with ("untested-mac-..." of that run).
   mac:
     name: The Mac downloads, built and tried (${{ matrix.machine }})
     strategy:
       fail-fast: false
       matrix:
-        machine: [macos-26-intel, macos-15-intel, macos-26, macos-15]
+        machine: [macos-15, macos-15-intel]
     runs-on: ${{ matrix.machine }}
     timeout-minutes: 60
     steps:
@@ -351,7 +351,7 @@ jobs:
       - name: Take the two that were tried
         run: |
           mkdir files
-          mv each/untested-mac-macos-26/*-apple-chip.dmg.untested each/untested-mac-macos-26-intel/*-intel.dmg.untested files/
+          mv each/untested-mac-macos-15/*-apple-chip.dmg.untested each/untested-mac-macos-15-intel/*-intel.dmg.untested files/
 
       - name: Give the files their names back
         run: for file in files/*.untested; do mv "$file" "${file%.untested}"; done

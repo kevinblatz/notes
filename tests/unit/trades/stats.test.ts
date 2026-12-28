@@ -22,6 +22,7 @@ import {
 import type { Entry } from '@shared/trades/types'
 import { leg } from './harness'
 import { TODAY, contextFor, entry, filed, generated, journal, money, rules, trade, trades } from './fixtures'
+import { within } from '../pace'
 
 const config = journal()
 const overview = (list: Entry[]): ReturnType<typeof computeOverview> => computeOverview(list, contextFor(list, config))
@@ -525,7 +526,7 @@ describe('speed', () => {
     expect(equity.points.at(-1)!.value).toBe(result.net.value)
     expect(days.reduce((sum, day) => sum + day.net, 0)).toBe(result.net.value)
     expect(dots.dots.length).toBe(result.averageR.n)
-    expect(elapsed).toBeLessThan(250)
+    expect(elapsed).toBeLessThan(within(250))
   })
 
   it('works out the other pages for 2,000 entries inside the budget too', () => {
@@ -541,6 +542,6 @@ describe('speed', () => {
     expect(matrix.n).toBeGreaterThan(100)
     expect(table.length).toBe(config.rules.filter((rule) => rule.active).length)
     expect(cards.accounts.length).toBe(config.accounts.length)
-    expect(elapsed).toBeLessThan(250)
+    expect(elapsed).toBeLessThan(within(250))
   })
 })

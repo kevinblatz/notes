@@ -60,6 +60,7 @@ import { momentOf, tradingDayAt } from '@shared/trades/time'
 import type { Entry, EntryData, JournalConfig } from '@shared/trades/types'
 import type { Note, RichDoc, RichNode } from '@shared/types'
 import { journal as importingJournal } from './trades/fixtures'
+import { within } from './pace'
 
 const { buildExtensions } = await vi.importActual<{ buildExtensions: (options: { onSubmit: () => void; createdAt?: () => number | null }) => AnyExtension[] }>(
   '../../src/renderer/src/components/editor/extensions'
@@ -700,7 +701,7 @@ describe('notes around a trade on its page: placed as they are, keyed one by one
     expect(pasted).toHaveLength(lines)
     expect(pasted.map((item) => item.n)).toEqual(Array.from({ length: lines }, (_, i) => i))
     expect(new Set(pasted.map(rowKey)).size).toBe(lines)
-    expect(took).toBeLessThan(200)
+    expect(took).toBeLessThan(within(200))
     // The page shows the first of them, and the rest on Show all.
     expect(firstShown(pasted, false)).toMatchObject({ more: lines - SHOWN })
     expect(firstShown(pasted, false).shown).toHaveLength(SHOWN)

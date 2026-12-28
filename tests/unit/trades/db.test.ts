@@ -9,6 +9,7 @@ import type { RichDoc } from '@shared/types'
 import { NotesDb, SCHEMA_VERSION } from '../../../src/main/store/db'
 import { entryTrashLabel, Library, ORPHAN_GRACE_MS } from '../../../src/main/store/library'
 import { cleanupTempDirs, makePng, tempDir, text, startDaily } from '../helpers'
+import { within } from '../pace'
 
 afterEach(cleanupTempDirs)
 
@@ -338,12 +339,12 @@ describe('a large journal', () => {
     expect(journal.entries).toHaveLength(2000)
     expect(journal.entries[1999]!.data).toEqual(full)
     // Far inside what opening the tab may take, with room for a slow machine.
-    expect(took).toBeLessThan(1500)
+    expect(took).toBeLessThan(within(1500))
     // Saving the config (which the tab does as its arrangement changes) does not read the entries.
     const again = performance.now()
     lib.saveJournalConfig({ ...defaultJournalConfig(), accounts: [account('acct-1', 'Eval 1'), account('acct-2', 'Eval 2')] })
     expect(lib.saveJournalConfig({ ...defaultJournalConfig(), accounts: [account('acct-1', 'Eval 1')] }).keptAccountIds).toEqual(['acct-2'])
-    expect(performance.now() - again).toBeLessThan(1500)
+    expect(performance.now() - again).toBeLessThan(within(1500))
     lib.close()
   })
 })

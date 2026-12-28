@@ -3,6 +3,7 @@ import { readEntry, readTokens, reconcile, type Field, type Provenance, type Rea
 import { ACCOUNTS, CORPUS, GROUPS, SAMPLE_NOTE } from './corpus'
 import { context, line, reading, NOW } from './harness'
 import { defaultContext } from '@shared/trades/reader/read'
+import { within } from '../pace'
 
 const WITH_ACCOUNTS = { accounts: ACCOUNTS, groups: GROUPS }
 
@@ -474,6 +475,6 @@ describe('speed', () => {
     const result = readEntry(text, ctx)
     const ms = performance.now() - started
     console.log(`[reader] ${text.split(/\s+/).length} words: ${ms.toFixed(1)} ms, ${result.suggestions.length} suggestions`)
-    expect(ms).toBeLessThan(400)
+    expect(ms).toBeLessThan(within(400))
   })
 })

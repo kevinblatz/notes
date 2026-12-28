@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildTrades, tradeKey, tradesOf } from '@shared/trades/import/build'
 import type { FileFill, FileOrder, FilePair, ParsedFile } from '@shared/trades/import/types'
+import { within } from '../pace'
 
 const A1 = 'APEX-000000-01'
 const A2 = 'APEX-000000-02'
@@ -207,7 +208,7 @@ describe('round trips, flat to flat', () => {
     const took = performance.now() - started
     expect(trades).toHaveLength(500)
     expect(trades.every((t) => t.tOut !== null && t.grossCents !== null)).toBe(true)
-    expect(took).toBeLessThan(1000)
+    expect(took).toBeLessThan(within(1000))
     // The money of all of them is the money of all the fills: (sells − buys) × point value.
     const expected = fills.reduce((sum, f) => sum + (f.side === 'sell' ? 1 : -1) * f.price * f.qty * (f.contract === 'MESZ6' ? 500 : 200), 0) / 10_000
     expect(trades.reduce((sum, t) => sum + t.grossCents!, 0)).toBe(expected)

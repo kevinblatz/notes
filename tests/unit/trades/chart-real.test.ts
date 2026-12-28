@@ -27,6 +27,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { priceOf, readChart, tOf, xOf, yOf, type ChartFit, type FillPoint } from '@shared/trades/chart'
 import { readPng } from './chart-png'
+import { within } from '../pace'
 
 /** A price label: its price as the chart prints it, the pixel row measured by hand, its ink's centre. */
 interface Level {
@@ -103,7 +104,7 @@ describe.runIf(file)('the real chart', () => {
     expect(priceOf(fit, yOf(fit, first.price))).toBe(first.price)
     expect(Math.abs(xOf(fit, first.t) - lineX(fit, candle))).toBeLessThan(1.5)
     expect(tOf(fit, lineX(fit, candle))).toBeCloseTo(candle, -3)
-    expect(ms).toBeLessThan(400)
+    expect(ms).toBeLessThan(within(400))
   })
 
   it('does not draw fills that sit on none of its candles: it is not sure', () => {

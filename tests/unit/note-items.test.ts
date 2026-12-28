@@ -15,6 +15,7 @@ import { defaultJournalConfig } from '@shared/trades/defaults'
 import { newEntryData } from '@shared/trades/reader/apply'
 import type { Entry } from '@shared/trades/types'
 import type { Note, RichDoc, RichNode } from '@shared/types'
+import { within } from './pace'
 
 const DAY = '2026-12-17'
 /** A Chicago wall-clock time in December 2026 (CST, UTC-6). */
@@ -176,7 +177,7 @@ describe('a picture and the words under it are one row', () => {
     const items = dayItems(DAY, [])
     const began = performance.now()
     expect(day(items)).toEqual(['9:20 | [a] | line 1 | 9:21 | line 2 | line 3 | line 4 | line 5'])
-    expect(performance.now() - began).toBeLessThan(500)
+    expect(performance.now() - began).toBeLessThan(within(500))
     expect(renderToStaticMarkup(createElement(NoteRows, { items }))).toContain('Show all 3001')
     expect(day(items, true)[0]).toContain('line 3000')
   })

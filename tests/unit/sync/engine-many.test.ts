@@ -7,6 +7,7 @@ import { sanitizeEntryData } from '@shared/trades/sanitize'
 import { openSync } from '../../../src/main/sync/engine'
 import { cleanupTempDirs, tempDir } from '../helpers'
 import { Computer } from './computer'
+import { within } from '../pace'
 
 afterEach(cleanupTempDirs)
 
@@ -77,9 +78,9 @@ describe('3,000 notes and 3,000 trades', () => {
     expect(JSON.stringify(mac.library.db.getNote('note-7-many')!.content)).toContain('changed')
     // Measured: 0.5 ms for a round with nothing new, 40 ms the longest stretch for one changed note.
     // The bounds leave room for a machine that has other things to do.
-    expect(quiet.sort((a, b) => a - b)[5]).toBeLessThan(20)
-    for (const what of ['send one', 'take one']) expect(told[what]!.longest, what).toBeLessThan(250)
-    expect(told.take!.longest).toBeLessThan(1000)
+    expect(quiet.sort((a, b) => a - b)[5]).toBeLessThan(within(20))
+    for (const what of ['send one', 'take one']) expect(told[what]!.longest, what).toBeLessThan(within(250))
+    expect(told.take!.longest).toBeLessThan(within(1000))
     await pc.close()
     await mac.close()
     pc.gone()

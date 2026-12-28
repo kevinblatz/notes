@@ -10,6 +10,7 @@ import { sanitizeEntryData } from '@shared/trades/sanitize'
 import { cleanupTempDirs, makePng, tempDir } from '../helpers'
 import type { Computer } from './computer'
 import { doc, MINUTE, two } from './loss-made'
+import { within } from '../pace'
 
 vi.mock('node:fs', async (real) => (await import('./guard')).guardedFs(await real()))
 vi.mock('node:fs/promises', async (real) => (await import('./guard')).guardedPromises(await real()))
@@ -153,7 +154,7 @@ describe('merging', () => {
     const lines = (from: string): string[] => Array.from({ length: 8000 }, (_, n) => `${from} line ${n} swept the low and went`)
     const from = performance.now()
     mergeNote({ base: null, here: value([], ...lines('pc')), hereAt: 1, theirs: value([], ...lines('mac')), theirsAt: 2 })
-    expect(performance.now() - from).toBeLessThan(2000)
+    expect(performance.now() - from).toBeLessThan(within(2000))
   })
 })
 

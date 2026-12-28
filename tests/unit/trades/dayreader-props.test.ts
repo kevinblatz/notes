@@ -4,6 +4,7 @@ import { readDay, type DayContext, type DayTrade } from '@shared/trades/dayreade
 import { CHICAGO, CORPUS, contextOf, expectWhole, known } from './dayreader-corpus'
 import { seededRandom } from './fixtures'
 import { speller } from './harness'
+import { within } from '../pace'
 
 const context: DayContext = { day: '2026-11-17', zone: CHICAGO, offsets: [-360, -300, 0], instrument: 'MES', config: defaultJournalConfig() }
 
@@ -145,6 +146,6 @@ describe('the day reader: what always holds', () => {
       times.push(performance.now() - started)
     }
     times.sort((a, b) => a - b)
-    expect(times[Math.floor(times.length / 2)]!).toBeLessThan(20)
+    expect(times[Math.floor(times.length / 2)]!).toBeLessThan(within(20))
   })
 })

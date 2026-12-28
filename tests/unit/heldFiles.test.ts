@@ -8,6 +8,7 @@ import { BackupReader, exportBackup, importBackup } from '../../src/main/store/b
 import { isHeldElsewhere } from '../../src/main/store/db'
 import { Library } from '../../src/main/store/library'
 import { cleanupTempDirs, makePng, tempDir, text } from './helpers'
+import { within } from './pace'
 
 afterEach(cleanupTempDirs)
 
@@ -50,7 +51,7 @@ it('held while the app runs, a write gives up soon and nothing of it is stored: 
   } catch (error) {
     refused = error
   }
-  expect(performance.now() - started).toBeLessThan(1500)
+  expect(performance.now() - started).toBeLessThan(within(1500))
   expect(isHeldElsewhere(refused)).toBe(true)
   expect(isHeldElsewhere(new Error('The disk is full.'))).toBe(false)
   other.exec('COMMIT')

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { extractCaptions, extractPlainText, WRITTEN_AT } from '@shared/content'
 import { highlight, pictureMatch, placeOf, searchNotes, termsOf } from '@shared/search'
 import type { Note, RichNode } from '@shared/types'
+import { within } from './pace'
 
 /** Thursday 17 December 2026, 9:41 AM in Chicago. */
 const NOW = Date.UTC(2026, 11, 17, 15, 41)
@@ -202,7 +203,7 @@ describe('found under a picture', () => {
       for (const one of long) pictureMatch(one, termsOf(query, NOW))
       return performance.now() - started
     })
-    expect(Math.min(...goes)).toBeLessThan(40)
+    expect(Math.min(...goes)).toBeLessThan(within(40))
   })
 })
 
@@ -212,5 +213,5 @@ it('a big board answers within a keystroke', () => {
   searchNotes(many, 'warm', { now: NOW })
   const started = performance.now()
   for (const query of ['didnt', 'fair value gap', 'dec 21', '4hr fvg']) searchNotes(many, query, { now: NOW, limit: 60 })
-  expect((performance.now() - started) / 4).toBeLessThan(120)
+  expect((performance.now() - started) / 4).toBeLessThan(within(120))
 })

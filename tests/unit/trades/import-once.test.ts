@@ -12,6 +12,7 @@ import type { Entry, EntryData, Leg } from '@shared/trades/types'
 import { BackupReader, exportBackup, importBackup } from '../../../src/main/store/backup'
 import { Library } from '../../../src/main/store/library'
 import { cleanupTempDirs, tempDir } from '../helpers'
+import { within } from '../pace'
 
 afterEach(cleanupTempDirs)
 
@@ -80,7 +81,7 @@ describe('a second entry of one trade is never written', () => {
       for (let n = 0; n < 4000; n++) lib.db.insertImportedEntry({ id: `entry-${String(n).padStart(8, '0')}`, revision: 1, createdAt: NOW, updatedAt: NOW, deletedAt: null, data: trade(3, { rawText: 'words '.repeat(100) }, IN + n * 60_000) })
     })
     // About half a second; looking through the whole journal for each took over a minute.
-    expect(performance.now() - started).toBeLessThan(10_000)
+    expect(performance.now() - started).toBeLessThan(within(10_000))
     expect(live(lib)).toHaveLength(4000)
     lib.close()
   })

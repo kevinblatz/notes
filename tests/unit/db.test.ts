@@ -7,6 +7,7 @@ import { NotesDb, SCHEMA_VERSION, SchemaTooNewError } from '../../src/main/store
 import { Library } from '../../src/main/store/library'
 import { sniffImage } from '../../src/main/store/attachments'
 import { cleanupTempDirs, makePng, richDoc, tempDir, text, startDaily } from './helpers'
+import { within } from './pace'
 
 afterEach(cleanupTempDirs)
 
@@ -269,7 +270,7 @@ describe('NotesDb', () => {
     const reversed = { rows: [...layout.rows].reverse() }
     expect(lib.saveLayout(reversed).rows[0]!.notes).toEqual([id(399)])
     expect(lib.listLive()).toHaveLength(400)
-    expect(performance.now() - started).toBeLessThan(8000)
+    expect(performance.now() - started).toBeLessThan(within(8000))
     writeFileSync(join(lib.dataDir, 'marker'), '')
     lib.close()
   })

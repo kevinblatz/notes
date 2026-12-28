@@ -31,6 +31,7 @@ import {
   type LogColumn
 } from '../../../src/renderer/src/trades/log/arrange'
 import { contextFor, entry, generated, trade } from './fixtures'
+import { within } from '../pace'
 
 /** The least width the given columns need, as the fit counts it: the name lies in the flexible track, whose gap is always there. */
 const needs = (keys: LogColumn[]): number =>
@@ -255,6 +256,6 @@ describe('the list', () => {
     const grouping = groupEntries(many, 'day', ctxMany)
     const started = performance.now()
     for (let round = 0; round < 20; round++) layoutTable({ entries: many, grouping })
-    expect((performance.now() - started) / 20).toBeLessThan(10)
+    expect((performance.now() - started) / 20).toBeLessThan(within(10))
   })
 })

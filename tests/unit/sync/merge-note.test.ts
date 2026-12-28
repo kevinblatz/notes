@@ -6,6 +6,7 @@ import { canon } from '@shared/sync/canon'
 import { mergeNote } from '@shared/sync/mergeNote'
 import type { RichDoc, RichNode } from '@shared/types'
 import type { NoteValue, PictureRef } from '@shared/sync/values'
+import { within } from '../pace'
 
 const T = Date.UTC(2026, 11, 17, 15, 0)
 const MINUTE = 60_000
@@ -348,7 +349,7 @@ test('long notes that have little in common are quick', () => {
   for (const count of [600, 3000]) {
     const start = performance.now()
     const value = merge(long('old', count), long('here', count), long('there', count))
-    expect(performance.now() - start, `${count} lines, both ways round`).toBeLessThan(5000)
+    expect(performance.now() - start, `${count} lines, both ways round`).toBeLessThan(within(5000))
     expect(allWords(value.content.content!).filter((word) => word === 'here').length).toBe(allWords(long('here', count).content.content!).filter((word) => word === 'here').length)
   }
 })

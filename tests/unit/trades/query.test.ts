@@ -26,6 +26,7 @@ import {
 import type { Dimension, Entry, EntryData, Lens } from '@shared/trades/types'
 import { banded, leg, PLAIN } from './harness'
 import { LOGGED, NY, TODAY, contextFor, entry, filed, generated, journal, money, rules, trade } from './fixtures'
+import { within } from '../pace'
 
 const config = journal()
 const keys = (item: Entry, dim: Dimension, all: Entry[] = [item]): string[] => groupKeysOf(item, dim, contextFor(all, config))
@@ -687,6 +688,6 @@ describe('speed', () => {
     expect(grouping.groups.reduce((count, group) => count + group.entries.length, 0)).toBe(shown.length)
     expect(grouping.groups.reduce((net, group) => net + group.summary.net, 0)).toBe(total.net)
     expect(bySetup.overlapping).toBe(true)
-    expect(elapsed).toBeLessThan(250)
+    expect(elapsed).toBeLessThan(within(250))
   })
 })

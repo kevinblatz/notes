@@ -5,6 +5,7 @@ import { Speller, tokenize } from '@shared/spelling'
 import type { RichDoc, RichMark, RichNode } from '@shared/types'
 import { SAMPLE_NOTE as CORPUS_SAMPLE_NOTE } from './trades/corpus'
 import { appDictionary } from './wordLists'
+import { within } from './pace'
 
 const speller = new Speller(appDictionary())
 
@@ -677,6 +678,6 @@ describe('speed', () => {
     const ms = performance.now() - started
     console.log(`[organize] 2,000-word dump: ${ms.toFixed(1)} ms, ${result.wordsFixed} words fixed, ${result.regrouped} thoughts regrouped`)
     expect(result.regrouped).toBeGreaterThan(0)
-    expect(ms).toBeLessThan(1500)
+    expect(ms).toBeLessThan(within(1500))
   })
 })

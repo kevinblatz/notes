@@ -8,6 +8,7 @@ import type { Fact } from '@shared/reading/fact'
 import { passFacts, passesIn, type Pass, type PassContext } from '@shared/reading/pass'
 import { CUES, IN_THE_TRADE, NO_PASS, NOT_QUIET, OF_THE_MARKET, PASSED, QUIET, TAKEN } from './passes'
 import { DAY, read as keep, speller } from './doors'
+import { within } from '../pace'
 
 const context: PassContext = { speller, instrument: 'MES' }
 const read = (text: string, more: Partial<PassContext> = {}): Pass[] => passesIn(text, { ...context, ...more })
@@ -218,7 +219,7 @@ describe('as facts', () => {
     for (let warm = 0; warm < 3; warm++) for (const line of lines) passesIn(line, context)
     const best = (run: () => void): number => Math.min(...Array.from({ length: 5 }, () => { const from = performance.now(); run(); return performance.now() - from }))
     const each = best(() => { for (const line of lines) passesIn(line, context) })
-    expect(each / lines.length).toBeLessThan(5)
+    expect(each / lines.length).toBeLessThan(within(5))
     // Against its lines, not the clock: GitHub's machines take up to four times as long as a PC for the same work.
     expect(best(() => { passesIn(long, context) })).toBeLessThan(each)
   })

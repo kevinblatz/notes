@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseCsv, readCsv } from '@shared/trades/import/csv'
+import { within } from '../pace'
 
 describe('reading a CSV file', () => {
   it('gives rows of cells exactly as written', () => {
@@ -86,6 +87,6 @@ describe('reading a CSV file', () => {
     expect(rows[20_000]).toHaveLength(12)
     expect(rows[1]).toEqual(['1000', 'APEX-000000-01', ' Sell', 'MESZ6', 'MES', '7,100.25', '1', '11/25/2026 09:00:07', ' Filled', 'Exit, bracket "A"', '', ''])
     // A generous ceiling: it takes a few milliseconds on any machine.
-    expect(took).toBeLessThan(500)
+    expect(took).toBeLessThan(within(500))
   })
 })

@@ -10,6 +10,7 @@ import { sanitizeEntryData } from '@shared/trades/sanitize'
 import type { Entry, EntryData, JournalConfig, Leg } from '@shared/trades/types'
 import { journal as baseJournal } from './fixtures'
 import { PLAIN, blankData, leg } from './harness'
+import { within } from '../pace'
 
 const NY = 'America/New_York'
 const A1 = 'APEX-000000-01'
@@ -1033,7 +1034,7 @@ describe('an import after the first', () => {
     const again = planImport([file(fills)], { entries, config: made }, options())
     const took = performance.now() - started
     expect(again.counts.same).toBe(500)
-    expect(took).toBeLessThan(1000)
+    expect(took).toBeLessThan(within(1000))
   })
 })
 

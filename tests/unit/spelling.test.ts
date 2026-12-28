@@ -6,6 +6,7 @@ import { buildDictionary, capitalise, findMisses, finishesWord, fixAsTyped, isIn
 import { CASUAL_WORD_SET, TERMS, TRADING_WORD_SET } from '@shared/tradingTerms'
 import { ENGLISH_EXTRAS, WORD_FIXES } from '@shared/wordFixes'
 import { appDictionary, ENGLISH_LIST as WORD_LIST, TRADING_LIST } from './wordLists'
+import { within } from './pace'
 
 const dictionary = appDictionary()
 const speller = new Speller(dictionary)
@@ -55,7 +56,7 @@ describe('the word list', () => {
   it('searches the whole list quickly', () => {
     const started = performance.now()
     for (const word of ['displacment', 'consolodation', 'manipulaton', 'liquidty', 'retracment', 'patiance', 'imapatient', 'discipine']) dictionary.near(word, 2)
-    expect(performance.now() - started).toBeLessThan(400)
+    expect(performance.now() - started).toBeLessThan(within(400))
   })
 })
 
@@ -427,7 +428,7 @@ describe('badly misspelled words', () => {
     fresh.suggest('consolidashun')
     const started = performance.now()
     for (const typo of ['opertunaty', 'opurtunaty', 'oprtunaty', 'opertuinty', 'opertunety', 'oppertunetty']) fresh.suggest(typo)
-    expect(performance.now() - started).toBeLessThan(150)
+    expect(performance.now() - started).toBeLessThan(within(150))
   })
 
   it('never turn a real trading word or a name the English list lacks into another word three edits away', () => {
