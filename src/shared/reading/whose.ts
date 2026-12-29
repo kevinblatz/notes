@@ -119,7 +119,7 @@ const SUPPOSED_NOT = LX.SUPPOSED.not.split('|').map((phrase) => phrase.split(' '
 const SUPPOSED_ENDS = set(...LX.SUPPOSED.ends.split('|').filter((word) => !word.includes(' ')))
 /** Nothing here without one of these: most lines are done at a glance. */
 const ANY = new RegExp(
-  `\\?|(?<![\\p{L}])(?:yesterday|yday|last night|day before|other day|he|she|he['’]?s|she['’]?s|he['’]d|him|her|them|his|their|they|model [a-z]|said|says|saying|screamed|screams|we|we['’]re|every|each|all|most|longs|shorts|trades|setups|entries|\\d+ +(?:for|out of) +\\d+|did|does|is|are|has|will|was|am|should|could|would|do|dont|don['’]t|never|always|only|no|max|per|unless|until|imagine|picture|suppose|lets|everything|above|below|over|under|waiting|need|then|went|ran|tomorrow|tmrw|tmr|tmw|limits?|scenario|bias|dol|levels?|zones?|ladder|range|alert|signal|callout|=|model|rules?|checklist|criteria|playbook|recipe|strategy|mantra|reminder|lessons?|goals?|routine|have|had|can|were|if|${[LX.WHOSE.people, LX.WHOSE.places, LX.WHOSE.tools, LX.WHOSE.crowd, 'price|market'].join('|')}|${LX.PRACTICE.words})['’]?s?(?![\\p{L}])`,
+  `\\?|(?<![\\p{L}])(?:yesterday|yday|last night|day before|other day|he|she|he['’]?s|she['’]?s|he['’]d|him|her|them|his|their|they|model [a-z]|said|says|saying|screamed|screams|we|we['’]re|every|each|all|most|longs|shorts|trades|setups|entries|\\d+ +(?:for|out of) +\\d+|did|does|is|are|has|will|was|am|should|could|would|do|dont|don['’]t|never|always|only|no|max|per|unless|until|imagine|picture|suppose|lets|everything|above|below|over|under|waiting|need|then|went|ran|tomorrow|tmrw|tmr|tmw|limits?|scenarios?|plans?|gameplan|watchlist|prep|looking|watching|bias|dol|levels?|zones?|ladder|range|alert|signal|callout|=|model|rules?|checklist|criteria|playbook|recipe|strategy|mantra|reminder|lessons?|goals?|routine|have|had|can|were|if|${[LX.WHOSE.people, LX.WHOSE.places, LX.WHOSE.tools, LX.WHOSE.crowd, 'price|market'].join('|')}|${LX.PRACTICE.words})['’]?s?(?![\\p{L}])`,
   'iu'
 )
 
@@ -186,7 +186,7 @@ function ownersOf(toks: Tok[], typed: readonly string[]): Owned {
     sentences.push([t0, i])
   }
   // "Jakes trades today", "plan for tomorrow", and the list under it.
-  for (const { t0, t1, of } of listsUnder(toks, typed)) who.fill(of === 'theirs' ? 'other' : of === 'to come' ? 'supposed' : 'other day', t0, t1)
+  for (const { t0, t1, of } of listsUnder(toks, typed)) who.fill(of === 'theirs' ? 'other' : 'other day', t0, t1)
   others(toks, n, sentences, who)
   crowds(toks, n, sentences, who)
   followed(toks, n, who)

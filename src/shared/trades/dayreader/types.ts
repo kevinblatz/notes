@@ -88,6 +88,8 @@ export interface WordTrade {
   outcome: Outcome | null
   /** How it went is said of it beside another ("first hit tp, second stopped"): its own words are not asked again, as the other's ending may stand in them. */
   toldApart?: true
+  /** How it ended as a second reading has it, and whether that stands in the very line that tells the trade (reading/account.ts). */
+  seems?: { ended: Outcome; own: boolean; words: string }
   /** What it made, when a list says it for several ("winners 2r, losers 1r"); in hundredths of R. */
   r: R100 | null
   /** Its market: told by his words or its price, or only standing in (the last one traded). Null: none, or a price that fits none of his. */

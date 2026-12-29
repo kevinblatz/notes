@@ -53,8 +53,10 @@ export function wordsOf(toks: readonly Tok[], norm: readonly string[]): Word[] {
     const small = one(plain[i])
     return hourOk(small) ? small : -1
   }
+  /** ("It dropped 30 / good day overall": what the next line begins with is no unit of the number that ends this one.) */
   const unitAt = (i: number, glued = ''): Said['unit'] => {
-    const word = glued || (/^(?:more|easy|full|clean|whole|good|fat|big|extra|straight)$/.test(plain[i] ?? '') ? plain[i + 1] : plain[i]) || ''
+    const here = (n: number): string => (toks[n]?.sentence === toks[i - 1]?.sentence ? plain[n] ?? '' : '')
+    const word = glued || (/^(?:more|easy|full|clean|whole|good|fat|big|extra|straight)$/.test(here(i)) ? here(i + 1) : here(i))
     return UNIT.test(word) ? (/^tick/.test(word) ? 'ticks' : 'points') : OTHER_UNIT.test(word) ? 'other' : null
   }
   for (let i = 0; i < toks.length; ) {
@@ -104,7 +106,9 @@ export function wordsOf(toks: readonly Tok[], norm: readonly string[]): Word[] {
 }
 
 /** What he says while he thinks. "Like" is one unless it is what something looks or feels like. */
-const FILLERS = new Set('like|basically|literally|actually|kinda|sorta|honestly|really|totally|obviously|whatever|man|um|uh|er|hm|hmm|okay|ok|well|yeah|yep|anyway|just|even|probably|prob|ngl|tbh|lol|lmao|lmfao|fml|smh|dude|bro|apparently|simply|freaking|fucking|fuckin|damn|def|definitely|completely|then|somehow|sadly|ofc|clearly'.split('|'))
+const FILLERS = new Set('like|basically|literally|actually|kinda|sorta|honestly|really|totally|obviously|whatever|man|um|uh|er|hm|hmm|okay|ok|well|yeah|yep|anyway|just|even|probably|prob|ngl|tbh|lol|lmao|lmfao|fml|smh|dude|bro|apparently|simply|freaking|fucking|fuckin|damn|def|definitely|completely|then|somehow|sadly|ofc|clearly|own'.split('|'))
+const MARKETS = new Set(['es', 'mes', 'nq', 'mnq', 'ym', 'mym', 'rty', 'm2k'])
+const BESIDE_A_SIDE = /^(?:longs?|shorts?|#[tp])$/
 const PAIRS = /^(?:i mean|you know|of course|kind of|sort of|i guess|i think|for real|or something|or whatever|at least|pretty much)$/
 const OPENS_A_PAIR = new Set(['i', 'you', 'of', 'kind', 'sort', 'for', 'or', 'at', 'pretty'])
 
@@ -144,13 +148,51 @@ const SHOULD_OF = / (should|would|could)(?: of|of|ov) (?!course )/g
 const HOW_MUCH = /^(?:be|been|being|was|were|wasnt|is|are|am|im|get|got|getting|felt|feel|feeling|not|never|why|always)$/
 /** "Hesitated too long on the short": a length of time, which is no side of his. It reads "too lengthy" from here on. */
 const HOW_LONG = / (too|how) (long|short)(?= )/g
+/** "Off the stop hunt", "after a stop run", "the liquidity grab": a sweep, and nobody's own stop. */
+/** "A failed breakout", "the failed reclaim": what price did. */
+const FAILED_MOVE = / failed (?:breakouts?|breakdowns?|break|reclaim|auction|retest|swing|high|low|bounce|rally|push|move|sweep|hold|rejection)(?= )/g
+/** "Run on buy stops", "sell stops under pdl": where the others stand. */
+const BUY_STOPS = / (?:buy|sell) stops(?= )/g
+const BUY_MODEL = / market makers? (?:buy|sell) models?(?= )/g
+const STOP_HUNT = /(?<! my) (?:stops?|liquidity|liq) (?:hunts?|runs?|raids?|grabs?|sweeps?)(?= )/g
 
 /** "Missed both the long at 9:20 and the short at 10:05" says no more than "missed the long at 9:20 and the short at 10:05", and "both longs" does. */
 const ONE_OF_BOTH = /^(?:(?:the|my|that|a) )*(?:(?!of |longs |shorts )[^ ]+ ){0,3}?(?:long|short)(?! (?:setups|trades|ideas|entries|ones|plays|scalps|positions|sides?))(?: |$)/
 
+/** What a time in front of it only names: "the 10am reversal", "the 9:50 macro", "9:30 low". */
+const NAMED_BY_TIME = new Set('reversal|macro|macros|open|opening|candle|candles|bar|killzone|session|silver|news|cpi|ppi|fomc|range|low|high|lows|highs|drop|dump|pump|pop|spike|sweep|gap|fvg|ifvg|ob|block|breaker|box|level|wick|close|model'.split('|'))
+/** "9:52 long off the 9:50 macro", "the 10am reversal long at 10:12": where a sentence tells the time of the trade, one that is part of a name is no time. */
+function timesThatName(words: Word[], toks: readonly Tok[]): Word[] {
+  const isTime = (word: Word | undefined): boolean => word?.said?.kind === 't'
+  const isSide = (word: Word | undefined): boolean => word !== undefined && /^(?:long|short)$/.test(word.w)
+  const same = (a: Word, b: Word | undefined): boolean => b !== undefined && toks[a.k]!.sentence === toks[b.k]!.sentence
+  const isName = (at: number): boolean => NAMED_BY_TIME.has(words[at + 1]?.w ?? '') && same(words[at]!, words[at + 1])
+  const own = new Set<number>()
+  const names: number[] = []
+  words.forEach((word, n) => {
+    if (!isTime(word)) return
+    const [next, prev] = [words[n + 1], words[n - 1]]
+    if ((same(word, next) && isSide(next)) || (same(word, prev) && /^(?:at|@|around|about)$/.test(prev!.w) && isSide(words[n - 2])) || (same(word, next) && isTime(next) && NAMED_BY_TIME.has(words[n + 2]?.w ?? ''))) own.add(n)
+    else if (isName(n)) names.push(n)
+    // ("Short off the 10am reversal at 9:42".)
+    else if (same(word, prev) && /^(?:at|@|around|about)$/.test(prev!.w) && words.some((other, at) => at !== n && isTime(other) && same(word, other) && isName(at))) own.add(n)
+  })
+  if (own.size === 0 || names.length === 0) return words
+  const drop = new Set(names.filter((n) => {
+    const word = words[n]!
+    // "10:05 low sweep short": the time of that one, unless it is told behind it or right in front.
+    const side = [2, 3, 4].map((far) => n + far).find((at) => isSide(words[at]) && words.slice(n + 1, at).every((one) => /[a-z]/.test(one.w)))
+    const told = side !== undefined && /^(?:at|@|around|about)$/.test(words[side + 1]?.w ?? '') && isTime(words[side + 2])
+    return (side === undefined || told || own.has(n - 1)) && [...own].some((at) => same(word, words[at]))
+  }))
+  return drop.size === 0 ? words : words.map((word, n) => (drop.has(n) ? { ...word, w: '', said: null } : word))
+}
 /** His words a clause at a time. */
+/** A time and a side, and at most how it went. */
+const LET_ONE_GO = / (?:missed|skipped|passed on|didnt (?:take|get|click)|never (?:took|got)) (?:\S+ ){0,6}?(?:long|short) /
+const ONE_LOGGED = /^(?:(?:and|then|took|had|caught|got|traded|the|a|my|today) )*#t (?:long|short)(?: (?:#n(?: (?:points?|pts?|ticks?|handles?))?|win|loss|winner|loser|won|lost|tp|stopped(?: out)?|sl|be|green|red))*$/
 export function beatsOf(text: string, toks: readonly Tok[], norm: readonly string[]): Beat[] {
-  const words = wordsOf(toks, norm)
+  const words = timesThatName(wordsOf(toks, norm), toks)
   const out: Beat[] = []
   let para = 0
   let stamp: number | null = null
@@ -164,9 +206,11 @@ export function beatsOf(text: string, toks: readonly Tok[], norm: readonly strin
         if (word.w === 'both' && ONE_OF_BOTH.test(open.slice(n + 1).map((other) => other.w).join(' '))) return false
         const [prev, after] = [open[n - 1]?.w ?? '', open[n + 1]?.w ?? '']
         if ((OPENS_A_PAIR.has(word.w) && PAIRS.test(`${word.w} ${after}`)) || (OPENS_A_PAIR.has(prev) && PAIRS.test(`${prev} ${word.w}`))) return false
+        // ("9:41 short nq +30": the market is told by its price, and by the day. "2 mnq" is how many, and "i only had es open" is why.)
+        if (MARKETS.has(word.w) && prev !== '#n' && (BESIDE_A_SIDE.test(prev) || BESIDE_A_SIDE.test(after))) return false
         return !FILLERS.has(word.w) || (word.w === 'like' && /^(?:looks?|looked|feels?|felt|didnt|dont|i)$/.test(prev)) || (word.w === 'well' && /^(?:as|very|went)$/.test(prev))
       })
-      if (kept.length > 0) out.push({ t0: open[0]!.k, t1: next, sentence: toks[open[0]!.k]!.sentence, para, opens, stamp, s: ` ${kept.map((word) => word.w).join(' ')} `.replace(SHOULD_OF, ' $1ve ').replace(HOW_LONG, (_, much: string, word: string) => ` ${much} ${word === 'long' ? 'lengthy' : 'brief'}`), words: kept, asks: false })
+      if (kept.length > 0) out.push({ t0: open[0]!.k, t1: next, sentence: toks[open[0]!.k]!.sentence, para, opens, stamp, s: ` ${kept.map((word) => word.w).join(' ')} `.replace(SHOULD_OF, ' $1ve ').replace(STOP_HUNT, ' sweep').replace(BUY_MODEL, ' model').replace(FAILED_MOVE, ' sweep').replace(BUY_STOPS, ' liquidity').replace(HOW_LONG, (_, much: string, word: string) => ` ${much} ${word === 'long' ? 'lengthy' : 'brief'}`), words: kept, asks: false })
       else if (out.length > 0) out.at(-1)!.t1 = next
       opens = false
     }
@@ -201,6 +245,10 @@ export function beatsOf(text: string, toks: readonly Tok[], norm: readonly strin
     else if (open.length >= 3 && word.said?.kind === 'n' && /^(?:trades?|today|it|them|one|anything)$/.test(open.at(-1)!.w) && / (?:ideas|setups|longs|shorts|trades|calls) /.test(` ${words.slice(n + 1, n + 6).map((other) => other.w).join(' ')} `) && !/ (?:took|missed|had|made|lost|won) /.test(` ${open.map((other) => other.w).join(' ')} `)) close(word.k)
     // "First one green second one red": one after the other.
     else if (open.length >= 2 && open.length <= 5 && NEXT_PLACE.has(word.w) && FIRST_WENT.test(open.map((other) => other.w).join(' '))) close(word.k)
+    // "9:36 long 9:58 short": the next one begins there.
+    else if (word.said?.kind === 't' && /^(?:long|short)$/.test(next) && ONE_LOGGED.test(open.map((other) => other.w).join(' '))) close(word.k)
+    // "Missed the 9:42 long after i got stopped on a short": what kept the trader from it is another thing.
+    else if (word.w === 'after' && /^(?:i|getting|being|having|taking|my)$/.test(next) && LET_ONE_GO.test(` ${open.map((other) => other.w).join(' ')} `)) close(word.k)
     // "That short ran 100 ticks wish i took it".
     else if (open.length >= 3 && word.w === 'wish' && next === 'i' && !/^(?:i|just|really|do|still|and|but|so)$/.test(open.at(-1)!.w)) close(word.k)
     open.push(word)

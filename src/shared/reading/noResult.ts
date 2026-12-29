@@ -10,7 +10,7 @@ const NONE = new RegExp(`(?<![\\w'’])(?:${Object.values(LX.NO_RESULT).join('|'
 export function noResultAt(words: readonly string[]): Set<number> {
   const out = new Set<number>()
   const text = words.join(' ')
-  if (!/\b(?:one|1|need|want|got|hop|pray|go|look|hunt|til|until|after|since|follow|com|b?c|cuz|because|from|off|lost|scratch)/.test(text)) return out
+  if (!/\b(?:one|1|need|want|got|hop|pray|go|look|hunt|til|until|after|since|follow|com|b?c|cuz|because|from|off|lost|won|back|closed|scratch)/.test(text)) return out
   for (const match of text.matchAll(NONE)) {
     const first = match.index === 0 ? 0 : text.slice(0, match.index).trimEnd().split(' ').length
     for (let i = 0; i < match[0].split(' ').length; i++) out.add(first + i)

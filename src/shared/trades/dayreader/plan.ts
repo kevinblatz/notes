@@ -4,7 +4,8 @@
  * the day's own words and the whole write-up onto the day record. Pure: the window hands the result to one batch (one Undo).
  */
 import type { Correction } from '../../reading/correction'
-import { defaultMarker, newEntryData, readInto, readPassInto, setByHand, takeBack } from '../reader/apply'
+import { everydayEnd } from '../../reading/everydayEnd'
+import { defaultMarker, newEntryData, readInto, readPassInto, setByHand, takeBack, toldKey } from '../reader/apply'
 import { readerContext } from '../reader/context'
 import { toldOneByOne, wordsKept } from '../tally'
 import type { Entry, EntryData, JournalConfig, Leg } from '../types'
@@ -148,8 +149,14 @@ function numbersTell(data: EntryData, config: JournalConfig, apply: { newId: () 
 
 /** How it went, as his words say it. */
 function wentSo(data: EntryData, outcome: EntryData['outcome'], config: JournalConfig, apply: { newId: () => string }): EntryData {
+  // (Read so out of its own words, it stays a reading of them: with "-6" put in the place of "hit tp" it is no win any more.)
+  if (outcome === data.outcome && (outcome === null || data.origins.outcome?.from === 'words')) return data
   const next = setByHand(data, 'outcome', outcome, config, apply)
-  return outcome === null ? next : { ...next, origins: { ...next.origins, outcome: { from: 'words', key: `outcome:${outcome}` } } }
+  if (outcome === null) return next
+  // (Its own words can sound otherwise, "stopped on the first, tp on the second": then they are no correction of it when they are read again.)
+  const says = everydayEnd(data.rawText)
+  const key = says === null || says === 'unclear' || says === outcome ? toldKey(outcome) : `${toldKey(outcome)}:apart`
+  return { ...next, origins: { ...next.origins, outcome: { from: 'words', key } } }
 }
 
 /**

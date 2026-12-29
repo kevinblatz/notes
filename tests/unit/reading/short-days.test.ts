@@ -1,5 +1,5 @@
 /**
- * Days of one to four lines, and all that Q is to tell of each: what was taken, what was let go, when, why, how far it ran and how it
+ * Days of a few lines, and all that Q is to tell of each: what was taken, what was let go, when, why, how far it ran and how it
  * ended. Every group is a kind of line that was once told wrong, with the lines beside it that look the same and mean something else.
  */
 import { describe, it } from 'vitest'
@@ -77,7 +77,7 @@ describe('short days, as Q tells them', () => {
       ['10:02 short, scalp, +8\ntook the 10:39 short, tp', 'taken short 10:02: win | taken short 10:39: win'],
       ['9:44 long, small one, +6\ntook the 10:20 short, +11', 'taken long 9:44: win | taken short 10:20: win'],
       ['9:44 long. good fill. +15\nthen took the 10:20 short, -7', 'taken long 9:44: win | taken short 10:20: loss'],
-      ['9:44 long, half size, +15\ntook the 10:20 short, -7', 'taken long 9:44 | taken short 10:20: loss'],
+      ['9:44 long, half size, +15\ntook the 10:20 short, -7', 'taken long 9:44: ?win | taken short 10:20: loss'],
       ['9:44 long, chased it, -9\ntook the 10:20 short too, +7', 'taken long 9:44: loss | taken short 10:20: win'],
       ['9:44 long. waited for it. +15\ntook the 10:20 short, tp\n11:05 short missed', 'taken long 9:44: win | taken short 10:20: win | missed short 11:05'],
       ['long at 9:44, small, +6\ntook the 10:20 short, tp', 'taken long 9:44: win | taken short 10:20: win']
@@ -220,7 +220,7 @@ describe('short days, as Q tells them', () => {
       ['9:42 short, too nervous, highs held', 'missed short 9:42: fear'],
       ['9:36 long\nhesitated, didnt think the lows would hold\nran 45', 'missed long 9:36: froze, ran 45'],
       ['9:36 long, hesitated, didnt think the low would hold, ran 30', 'missed long 9:36: froze, ran 30'],
-      ['9:36 long, didnt take it, didnt think the low would hold. ran 30\n10:05 short +12', 'missed long 9:36: ran 30 | taken short 10:05: win'],
+      ['9:36 long, didnt take it, didnt think the low would hold. ran 30\n10:05 short +12', 'missed long 9:36: ?doubt, ran 30 | taken short 10:05: win'],
       ['long at 9:40, froze, lows held, ran 40', 'missed long 9:40: froze, ran 40'],
       ['long at 9:40 off the pdl, too scared, pdl held and it ran 35', 'missed long 9:40: fear, ran 35'],
       ['9:40 long, i skipped it, vwap held, 35 points without me', 'missed long 9:40: choice, ran 35'],
@@ -230,7 +230,7 @@ describe('short days, as Q tells them', () => {
       ['9:50 short, froze, highs held, dropped 30', 'missed short 9:50: froze, ran 30'],
       ['9:50 short, skipped, thought the lows would hold', 'missed short 9:50: choice'],
       ['9:36 long, let it go, wasnt sure vwap would hold', 'missed long 9:36: doubt'],
-      ['9:36 long\nskipped it, didnt think the lows would hold\n10:10 short +12', 'missed long 9:36: choice | taken short 10:10: win'],
+      ['9:36 long\nskipped it, didnt think the lows would hold\n10:10 short +12', 'missed long 9:36: doubt | taken short 10:10: win'],
       ['9:42 long, was scared but held it, +16', 'taken long 9:42: win'],
       ['9:44 long, scared\n10:20 long, scared but held it, +16', 'missed long 9:44: fear | taken long 10:20: win'],
       ['missed the 9:44 long\n10:20 long, held it, +16', 'missed long 9:44 | taken long 10:20: win'],
@@ -255,7 +255,7 @@ describe('short days, as Q tells them', () => {
       ['missed the first push of the 9:42 long, never got another chance', 'missed long 9:42'],
       ['missed the start of the 9:42 long, still mad', 'missed long 9:42'],
       ['missed the first half of the 9:42 long, never got a pullback', 'missed long 9:42'],
-      ['missed the first part of the 9:42 long, didnt want to chase, still went 40', 'missed long 9:42: ran 40'],
+      ['missed the first part of the 9:42 long, didnt want to chase, still went 40', 'missed long 9:42: ?choice, ran 40'],
       ['missed the first leg of the 9:42 long, got the second one at 9:50 for 12 points', 'missed long 9:42 | taken 9:50: win'],
       ['missed the first part of the 9:42 long but got in late, +8', 'taken long 9:42: win'],
       ['missed the first 10 points of the long at 9:42 but got the rest', 'taken long 9:42'],
@@ -399,8 +399,8 @@ describe('short days, as Q tells them', () => {
       ['es 6912 long at 9:38, stop 6904, target 6930\ntp hit 9:57\n6935 short at 10:20, didnt get filled, it dropped to 6915', 'taken long 9:38: win | missed short 10:20: noFill, ran 20'],
       ['7331 long at 9:41, stop 7324, target 7350. tp hit\n7352 short at 10:15, froze, dropped 18', 'taken long 9:41: win | missed short 10:15: froze, ran 18'],
       ['6912 long at 9:38, 8 point stop, target 6930. tp hit\n6935 short at 10:20 skipped it', 'taken long 9:38: win | missed short 10:20: choice'],
-      ['6912 long 9:38, stop 6904, tp 6930, hit\n6935 short 10:20 no fill', 'taken long 9:38 | missed short 10:20: noFill'],
-      ['21410 long at 9:44, stop 21395, target 21450. got it\n21470 short at 10:12 never filled', 'taken long 9:44 | missed short 10:12: noFill'],
+      ['6912 long 9:38, stop 6904, tp 6930, hit\n6935 short 10:20 no fill', 'taken long 9:38: ?win | missed short 10:20: noFill'],
+      ['21410 long at 9:44, stop 21395, target 21450. got it\n21470 short at 10:12 never filled', 'taken long 9:44: ?win | missed short 10:12: noFill'],
       ['6912 long at 9:38, stop 6904, target 6930. stopped\n6908 long at 9:52 no fill', 'taken long 9:38: loss | missed long 9:52: noFill'],
       ['mes 6912 long at 9:38, stop 6904, target 6930, tp hit at 9:57. 6935 short at 10:20, too scared, dropped 20', 'taken long 9:38: win | missed short 10:20: fear, ran 20'],
       ['long 6912 at 9:38, stop 6904, target 6930, tp hit.\nmissed the 6935 short at 10:20', 'taken long 9:38: win | missed short 10:20']
@@ -475,7 +475,7 @@ describe('short days, as Q tells them', () => {
       ['long at 9:40 and short at 10:20, first one green second one red', 'taken long 9:40: win | taken short 10:20: loss'],
       ['9:40 long and 10:20 short. first one +10, second one -5', 'taken long 9:40: win | taken short 10:20: loss'],
       ['two today, 9:36 long, 9:58 short. first one be, second one +20', 'taken long 9:36: breakeven | taken short 9:58: win'],
-      ['9:40 long\n10:20 short\nsecond one was a winner, i skipped the first', 'missed long 9:40 | taken short 10:20: win'],
+      ['9:40 long\n10:20 short\nsecond one was a winner, i skipped the first', 'missed long 9:40: ?choice | taken short 10:20: win'],
       ['long at 9:40 and short at 10:20, missed the short', 'taken long 9:40 | missed short 10:20'],
       ['long at 9:40 and short at 10:20, didnt take the short', 'taken long 9:40 | missed short 10:20'],
       ['9:36 long and 10:20 short, didnt take the second one', 'taken long 9:36 | missed short 10:20'],
@@ -605,14 +605,14 @@ describe('short days, as Q tells them', () => {
   describe('done for the day when it came', () => {
     it.each([
       ['clean short at 11:05. i was done for the day', 'missed short 11:05: ?away'],
-      ['nice short at 11:05, i was done', 'missed short 11:05'],
+      ['nice short at 11:05, i was done', 'missed short 11:05: ?choice'],
       ['short at 11:05 worked, i was done for the day', 'missed short 11:05: ?choice'],
       ['11:05 short worked, was done for the day', 'missed short 11:05: ?choice'],
       ['11:05 short. i was done for the day', 'missed short 11:05: ?choice'],
       ['good short at 11:05, was flat', 'missed short 11:05'],
       ['saw a short at 11:05, was done for the day', 'missed short 11:05: ?away'],
       ['gap short at 11:05, was done trading', 'missed short 11:05'],
-      ['another long at 11:20, i was done', 'missed long 11:20'],
+      ['another long at 11:20, i was done', 'missed long 11:20: ?choice'],
       ['10:44 long worked too, i was done by then', 'missed long 10:44: ?choice'],
       ['9:41 long, tp. i was done for the day', 'taken long 9:41: win'],
       ['9:41 long, +12. i was done for the day', 'taken long 9:41: win'],
@@ -723,6 +723,548 @@ describe('short days, as Q tells them', () => {
       ['had a good day\n9:42 long +10\n10:05 short +5', 'taken long 9:42: win | taken short 10:05: win'],
       ['copied my trades from tradovate\n9:42 long +10\n10:05 short -5', 'taken long 9:42: win | taken short 10:05: loss'],
       ['jake had two today\n9:42 long +10\n10:05 short -5\ni had one\n10:30 long +4', 'taken long 10:30: win']
+    ])('%s', says)
+  })
+  describe('what is said of the next one', () => {
+    it.each([
+      ['no hesitation on the 9:42 long, 12 points. didnt take the 10:05 short', 'taken long 9:42: win | missed short 10:05'],
+      ['didnt hesitate on the 9:42 long, froze on the 10:05 short', 'taken long 9:42 | missed short 10:05: froze'],
+      ['no hesitation on the 9:42 long today\ntoo scared to take the 10:05 short', 'taken long 9:42 | missed short 10:05: fear'],
+      ['no hesitation on the 9:42 long\nno fill on the 10:05 short', 'taken long 9:42 | missed short 10:05: noFill'],
+      ['let the 9:42 long run to pdh\ndidnt take the 10:05 short', 'taken long 9:42 | missed short 10:05'],
+      ['let the 9:42 long run to pdh. froze on the 10:05 short', 'taken long 9:42 | missed short 10:05: froze'],
+      ['didnt miss the 9:42 long\ndidnt take the 10:05 short', 'taken long 9:42 | missed short 10:05'],
+      ['glad i didnt skip the 9:42 long. didnt take the 10:05 short', 'taken long 9:42 | missed short 10:05'],
+      ['missed the first 10 points of the 9:42 long, still got 20\nfroze on the 10:05 short', 'taken long 9:42: win | missed short 10:05: froze'],
+      ['no hesitation on the long but froze on the short', 'taken long | missed short: froze']
+    ])('%s', says)
+  })
+  describe('it worked, and they were in it or not', () => {
+    it.each([
+      ['the 9:42 long worked, +12, was scared but held', 'taken long 9:42: win'],
+      ['the 9:42 long worked, +12, hesitated but took it', 'taken long 9:42: win'],
+      ['the 9:42 long worked, +12, was late but got in', 'taken long 9:42: win'],
+      ['the 10:05 short worked, +15, hesitated but clicked', 'taken short 10:05: win'],
+      ['the 10:05 short paid, +15, too scared to take 2 cons', 'taken short 10:05: win'],
+      ['the 10:05 short worked, +15, shouldve taken 2 contracts', 'taken short 10:05: win'],
+      ['the 9:42 long worked, +12, would have been 24 with 2 cons', 'taken long 9:42: win'],
+      ['the 9:42 long worked, +12, never took heat', 'taken long 9:42: win'],
+      ['my 9:42 long worked, +12, hesitated on it tho', 'taken long 9:42: win']
+    ])('%s', says)
+  })
+  describe('a perfect one, with what it ran', () => {
+    it.each([
+      ['perfect short at 10:05, +40, didnt see it', 'missed short 10:05: ?away, ran 40'],
+      ['perfect short at 10:05, +40, didnt like it', 'missed short 10:05: ?choice, ran 40'],
+      ['perfect short at 10:05, +40, second guessed it', 'missed short 10:05: ?doubt, ran 40'],
+      ['clean short at 10:05, +30, hit my daily loss already', 'missed short 10:05: ?choice, ran 30'],
+      ['clean short at 10:05, +30, i just sat there', 'missed short 10:05: froze, ran 30'],
+      ['perfect short at 10:05, +40, jake took it', 'nothing'],
+      ['clean short at 10:05, +30, my buddy took it', 'nothing']
+    ])('%s', says)
+  })
+  describe('no hesitation, and so taken', () => {
+    it.each([
+      ['didnt hesitate on the 9:42 long, didnt take any heat, +20', 'taken long 9:42: win'],
+      ['let the 9:42 long run to pdh, was in a meeting, +22', 'taken long 9:42: win'],
+      ['let the 9:42 long run, didnt take any off, +22', 'taken long 9:42: win'],
+      ['let the 9:42 long run to pdh, didnt give it back', 'taken long 9:42'],
+      ['finally let the 9:42 long run, didnt touch it', 'taken long 9:42'],
+      ['no hesitation on the 9:42 long, set and forget, was in a meeting when tp hit', 'taken long 9:42: win'],
+      ['no hesitation on the 9:42 long, missed my target by 2 ticks, out at +14', 'taken long 9:42: win'],
+      ['didnt hesitate on the 9:42 long. didnt take another trade', 'taken long 9:42'],
+      ['didnt hesitate on the 9:42 long, just let it work, 16 points', 'taken long 9:42: win'],
+      ['didnt hesitate on the 9:42 long, not sure why i cut it so early', 'taken long 9:42']
+    ])('%s', says)
+  })
+  describe('said of both', () => {
+    it.each([
+      ['took two longs today, 9:42 and 10:05. hesitated on both', 'taken long 9:42 | taken long 10:05'],
+      ['took a long at 9:42 and a short at 10:05. nervous on both but held', 'taken long 9:42 | taken short 10:05'],
+      ['took longs at 9:42 and 10:05. was late on both', 'taken long 9:42 | taken long 10:05'],
+      ['two trades today, long at 9:42 and short at 10:05. late on both', 'taken long 9:42 | taken short 10:05'],
+      ['took two longs today, 9:42 and 10:05. scared on both, still green', 'taken long 9:42 | taken long 10:05'],
+      ['took a long at 9:42 and a short at 10:05. hesitated on both, both worked', 'taken long 9:42: ?win | taken short 10:05: ?win'],
+      ['took a long at 9:42 and a short at 10:05. got scared on both and closed early', 'taken long 9:42 | taken short 10:05']
+    ])('%s', says)
+  })
+  describe('the first part of it missed, and the rest got or not', () => {
+    it.each([
+      ['missed the first part of the 9:42 long, was late, got the rest', 'taken long 9:42'],
+      ['missed the first 10 points of the 9:42 long, hesitated, got the rest', 'taken long 9:42'],
+      ['missed the first part of the 9:42 long, hesitated, still got 12 points', 'taken long 9:42: win'],
+      ['missed the first 10 points of the 9:42 long, was on the phone, got the rest', 'taken long 9:42'],
+      ['missed the last leg of the 9:42 long, got out too early', 'taken long 9:42'],
+      ['missed the last part of the 9:42 long, got out at pdh', 'taken long 9:42'],
+      ['missed the last part of the 9:42 long, took profit too early', 'taken long 9:42: win'],
+      ['missed the last part of the 9:42 long, got out for 10 points', 'taken long 9:42: win'],
+      ['missed the first part of the 9:42 long, got a late entry, tp', 'taken long 9:42: win'],
+      ['missed the first part of the 9:42 long, got the second leg, +12', 'taken long 9:42: win']
+    ])('%s', says)
+  })
+  describe('points with a word of praise', () => {
+    it.each([
+      ['took the 9:42 long, not bad, 14 points', 'taken long 9:42: win'],
+      ['took the 9:42 long, damn nice, 14 points', 'taken long 9:42: win'],
+      ['took the 9:42 long, didnt give it back, 14 points', 'taken long 9:42: win'],
+      ['took the 9:42 long, didnt add, 14 points', 'taken long 9:42: win'],
+      ['took the 9:42 long, went against me first, 14 points', 'taken long 9:42: win'],
+      ['took the 9:42 long, was a little scared, 14 points', 'taken long 9:42: win'],
+      ['took the 10:05 short, chased it a little, 18 points', 'taken short 10:05: win'],
+      ['took the 10:05 short after a loser, 18 points', 'taken short 10:05: win'],
+      ['took the 10:05 short, reversed right off pdh, 18 points', 'taken short 10:05: win']
+    ])('%s', says)
+  })
+  describe('one trade, named by its setup', () => {
+    it.each([
+      ['one trade today, pdl long at 9:40', 'taken long 9:40'],
+      ['pdh short 10:05, good fill', 'taken short 10:05'],
+      ['pdl long at 9:40, 2 contracts', 'taken long 9:40'],
+      ['gap long at 9:42, sold too early', 'taken long 9:42'],
+      ['gap long at 9:42, cut it', 'taken long 9:42'],
+      ['pdh short at 10:05, quick scalp', 'taken short 10:05'],
+      ['2 trades today, pdl long 9:40 and gap short 10:20', 'taken long 9:40 | taken short 10:20'],
+      ['took 2 trades today, london low long 9:42 and pdh short 10:15', 'taken long 9:42 | taken short 10:15'],
+      ['9:42 long +8\npdh short 10:05, good fill', 'taken long 9:42: win | taken short 10:05'],
+      ['pdl long at 9:40, gap short at 10:20. hit tp on both', 'taken long 9:40: win | taken short 10:20: win'],
+      ['two setups today, pdl long at 9:40, gap short at 10:20. both green', 'taken long 9:40: win | taken short 10:20: win'],
+      ['gap long at 9:42, loser', 'taken long 9:42: loss'],
+      ['pdl long at 9:40, small winner', 'taken long 9:40: win'],
+      ['pdh short 10:05, covered too early', 'taken short 10:05'],
+      ['pdh short 10:05, got a bad fill', 'taken short 10:05'],
+      ['judas short at 9:35, half size', 'taken short 9:35']
+    ])('%s', says)
+  })
+  describe('two setups, and which of them was taken', () => {
+    it.each([
+      ['two setups today. pdl long 9:40 and gap short 10:20. missed the first, took the second', 'missed long 9:40 | taken short 10:20'],
+      ['2 setups today. pdl long at 9:40, pdh short at 10:20. missed the first one, took the second one', 'missed long 9:40 | taken short 10:20'],
+      ['two setups. london low long 9:42, pdh short 10:15. froze on the first, took the second', 'missed long 9:42: froze | taken short 10:15'],
+      ['two setups. london low long 9:42, pdh short 10:15. took the first, froze on the second', 'taken long 9:42 | missed short 10:15: froze'],
+      ['two setups today, 9:40 long and 10:20 short. took both, both green', 'taken long 9:40: win | taken short 10:20: win'],
+      ['two setups today, 9:36 short and 10:09 short. took both, both tp', 'taken short 9:36: win | taken short 10:09: win'],
+      ['two setups today, 9:40 long and 10:20 long. took both, first tp, second stopped', 'taken long 9:40: win | taken long 10:20: loss'],
+      ['2 setups today. pdl long at 9:40 and gap short at 10:20. didnt take either', 'missed long 9:40 | missed short 10:20']
+    ])('%s', says)
+  })
+  describe('two on the same side', () => {
+    it.each([
+      ['took the 9:40 long and 10:20 long. lost both', 'taken long 9:40: loss | taken long 10:20: loss'],
+      ['caught the 9:40 short and 10:20 short. won both', 'taken short 9:40: win | taken short 10:20: win'],
+      ['i took the 9:40 long and 10:20 long, stopped on both', 'taken long 9:40: loss | taken long 10:20: loss'],
+      ['grabbed the 9:40 short and 10:20 short, hit target on both', 'taken short 9:40: win | taken short 10:20: win'],
+      ['took the 9:40 long and 10:20 long, second one stopped', 'taken long 9:40 | taken long 10:20: loss'],
+      ['took the 9:40 long and 10:20 long. one winner one loser', 'taken long 9:40 | taken long 10:20'],
+      ['took the 9:40 long and 10:20 short. lost both', 'taken long 9:40: loss | taken short 10:20: loss']
+    ])('%s', says)
+  })
+  describe('so much on the first, so much on the second', () => {
+    it.each([
+      ['9:40 long off pdl and 10:20 short off pdh, +8 on the first, -4 on the second', 'taken long 9:40: win | taken short 10:20: loss'],
+      ['took the 9:40 long off pdl and 10:20 short off pdh. +8 on the first, -4 on the second', 'taken long 9:40: win | taken short 10:20: loss'],
+      ['9:40 long off pdl and 10:20 short off the gap. +8 on the first one, -4 on the second one', 'taken long 9:40: win | taken short 10:20: loss'],
+      ['took long at 9:43 and long at 10:00\n+29 on the first, -12 on the second', 'taken long 9:43: win | taken long 10:00: loss'],
+      ['took the long at 9:40 and long at 10:20. +8 on the first, -4 on the second', 'taken long 9:40: win | taken long 10:20: loss'],
+      ['took 9:33 long off asia low and 9:42 short off the sweep of the high, +24 on the first, -5 on the second', 'taken long 9:33: win | taken short 9:42: loss']
+    ])('%s', says)
+  })
+  describe('two lines, and how each went', () => {
+    it.each([
+      ['9:40 long\n10:20 long, first won, second lost', 'taken long 9:40: win | taken long 10:20: loss'],
+      ['9:40 long\n10:20 long, first one tp, second one stopped', 'taken long 9:40: win | taken long 10:20: loss'],
+      ['9:33 short\n9:51 short, first stopped, second tp', 'taken short 9:33: loss | taken short 9:51: win'],
+      ['9:33 long\n9:51 long, first one green, second one red', 'taken long 9:33: win | taken long 9:51: loss'],
+      ['9:33 short\n9:51 short, first one lost, second one won', 'taken short 9:33: loss | taken short 9:51: win']
+    ])('%s', says)
+  })
+  describe('away for both', () => {
+    it.each([
+      ['long at 9:40 and long at 10:20. was afk for both', 'missed long 9:40: away | missed long 10:20: away'],
+      ['long at 9:40, long at 10:08. was afk for both', 'missed long 9:40: away | missed long 10:08: away'],
+      ['two setups today, long at 9:40, long at 10:20\nwas afk for both', 'missed long 9:40: away | missed long 10:20: away'],
+      ['long at 9:40 and long at 10:20. was at the store for both', 'missed long 9:40: away | missed long 10:20: away'],
+      ['long at 9:40 and long at 10:20. was in a meeting for both', 'missed long 9:40: away | missed long 10:20: away'],
+      ['long at 9:40 and long at 10:20. slept through both', 'missed long 9:40: away | missed long 10:20: away'],
+      ['long at 9:40 and long at 10:20. wasnt at my desk for either', 'missed long 9:40: away | missed long 10:20: away'],
+      ['long at 9:40 and short at 10:20. was afk for both', 'missed long 9:40: away | missed short 10:20: away']
+    ])('%s', says)
+  })
+  describe('let go of it, let it go, let it run', () => {
+    it.each([
+      ['took the 9:42 long, let it go to pdh', 'taken long 9:42'],
+      ['took the 9:42 long, let it run to pdh', 'taken long 9:42'],
+      ['took the 9:42 long, let it go to pdh, +22', 'taken long 9:42: win'],
+      ['took the 9:42 long. let it go to pdh', 'taken long 9:42'],
+      ['took the 9:42 long, didnt take long, +12', 'taken long 9:42: win'],
+      ['took the 9:42 long. didnt take long', 'taken long 9:42'],
+      ['took the 9:42 long, tp. didnt take long', 'taken long 9:42: win'],
+      ['9:42 long +12, missed the next one, was at lunch', 'taken long 9:42: win | missed long: away'],
+      ['took the 9:42 long, tp, missed another long later', 'taken long 9:42: win | missed long'],
+      ['no hesitation on the 9:42 long, was in a meeting, +22', 'taken long 9:42: win'],
+      ['no hesitation on the 9:42 long, front ran my tp by 2 ticks, out at +14', 'taken long 9:42: win'],
+      ['no hesitation on the 9:42 long, was never in doubt, tp', 'taken long 9:42: win'],
+      ['no hesitation on the 9:42 long, 2 ticks from my target then reversed, out be', 'taken long 9:42: breakeven'],
+      ['no hesitation on the 9:42 long, still mad i cut it at +8', 'taken long 9:42'],
+      ['let my 9:42 long run to pdh, was on the phone the whole time', 'taken long 9:42'],
+      ['no hesitation on the 9:42 long but shouldve taken it', 'missed long 9:42'],
+      ['didnt hesitate on the 9:42 long, watched it go to my target', 'taken long 9:42']
+    ])('%s', says)
+  })
+  describe('two trades told in one breath', () => {
+    it.each([
+      ['9:42 long and 10:05 short. held both to target', 'taken long 9:42: win | taken short 10:05: win'],
+      ['9:42 long and 10:05 short, both off the 5m gap. first hit tp, second still on', 'taken long 9:42: win | taken short 10:05'],
+      ['2 trades 1 win 1 loss. 9:36 long 9:58 short', 'taken long 9:36 | taken short 9:58'],
+      ['9:36 long 9:58 short. both green', 'taken long 9:36: win | taken short 9:58: win'],
+      ['2 trades today, 9:36 long 9:58 short', 'taken long 9:36 | taken short 9:58'],
+      ['9:37 long, added at 9:41, both out at 6024\n10:08 short, stopped, small', 'taken long | taken short 10:08: loss'],
+      ['let the 9:42 long run to pdh, didnt take another trade', 'taken long 9:42'],
+      ['too scared for the 10:05 short', 'missed short 10:05: fear'],
+      ['too scared on the 10:05 short', 'missed short 10:05: fear'],
+      ['took the 9:42 long, +12, too scared for the 10:05 short', 'taken long 9:42: win | missed short 10:05: fear'],
+      ['took the 9:42 long, too nervous for the next one', 'taken long 9:42 | missed long: fear'],
+      ['9:42 long +12, 10:05 short -5. missed the long after', 'taken long 9:42: win | taken short 10:05: loss | missed long'],
+      ['9:42 long\n10:05 short\nboth hit target and i was asleep', 'missed long 9:42 | missed short 10:05: away'],
+      ['took a long at 9:42 and a short at 10:05. hesitated on the second one', 'taken long 9:42 | taken short 10:05'],
+      ['took a long at 9:42 and a short at 10:05. was late on the second one', 'taken long 9:42 | taken short 10:05'],
+      ['9:42 long, 10:05 short. was late on the second one', 'taken long 9:42 | missed short 10:05: ?away'],
+      ['no hesitation on the 9:42 long, watched it the whole time, +12', 'taken long 9:42: win'],
+      ['no hesitation on the 9:42 long, second contract never filled', 'taken long 9:42'],
+      ['no hesitation on the 9:42 long, didnt get filled on the first try, got it on the second', 'taken long 9:42'],
+      ['no hesitation on the 9:42 long, wasnt in it long, +4', 'taken long 9:42: win'],
+      ['no hesitation on the 9:42 long. too tired to trade after that', 'taken long 9:42'],
+      ['no hesitation on the 9:42 long. was too tired after that', 'taken long 9:42'],
+      ['two trades today, long at 9:42 and short at 10:05. hesitated on both', 'taken long 9:42 | taken short 10:05'],
+      ['two trades today. long at 9:42 and short at 10:05. got scared on both and cut them early', 'taken long 9:42 | taken short 10:05'],
+      ['long at 9:42 and short at 10:05. late on both', 'missed long 9:42 | missed short 10:05']
+    ])('%s', says)
+  })
+  describe('a plan or a bias, and the trades under it', () => {
+    it.each([
+      ['plan for today\nlong off 6902 sweep\nshort off 6935 sweep', 'nothing'],
+      ['plan for today:\nlong off 6902 sweep\nshort off 6935 sweep', 'nothing'],
+      ['plan\nlong off 6902 sweep\nshort off 6935 sweep', 'nothing'],
+      ['todays plan\nlong off 6902 sweep\nshort off 6935 sweep\ntrades\n9:47 long off 6902, +20', 'taken long 9:47: win'],
+      ['plan for today\nlong 6902\nshort 6940\ntook the 9:47 long, +20', 'taken long 9:47: win'],
+      ['plan for tomorrow\nonly a+ setups\nlong 6902 short 6940', 'nothing'],
+      ['plan for tomorrow\nlong 6902 short 6940', 'nothing'],
+      ['only a+ setups\nlong 6902 short 6940', 'nothing'],
+      ['game plan\nwait for the open\nlong off pdl sweep, target 6930\nshort off pdh sweep, target 6900\n9:47 long off pdl, +20\n10:20 short off pdh, didnt take it', 'taken long 9:47: win | missed short 10:20'],
+      ['bias long today\n9:31 short off pdh, didnt take it', 'missed short 9:31'],
+      ['bias long\n9:31 short off pdh, didnt take it', 'missed short 9:31'],
+      ['watching for longs at 6902\n9:47 long, +20', 'taken long 9:47: win'],
+      ['my plan was to long the 6902 sweep\n9:47 long, +20', 'taken long 9:47: win'],
+      ['plan for tomorrow\nwait for 9:45\nshort pdh 6944 if it sweeps', 'nothing'],
+      ['looking for a long off pdl\ndidnt get it', 'nothing'],
+      ['scenarios\nif it sweeps pdl, long\nif it takes pdh, short\n9:42 short off pdh, +14', 'taken short 9:42: win'],
+      ['plan for today:\n- long pdl sweep\n- short pdh sweep\n- max 2 trades\n9:42 short off pdh, +14\n10:05 long, missed it', 'taken short 9:42: win | missed long 10:05'],
+      ['waiting for a short at 6940\ngot it 9:52, +12', 'taken short 9:52: win'],
+      ['the plan was short pdh. took it at 9:52, +12', 'taken short 9:52: win'],
+      ['no trades, plan for tomorrow\nlong 6902', 'nothing']
+    ])('%s', says)
+  })
+  describe('what a friend called, half size, and what came after', () => {
+    it.each([
+      ['took my own 9:52 long, +11', 'taken long 9:52: win'],
+      ['sams calls today\n9:40 long nq, hit\n10:15 short nq, stopped\ni didnt follow any of them\n9:52 long, +11', 'taken long 9:52: win'],
+      ['sams calls today\n9:40 long nq, hit\n10:15 short nq, stopped\ni didnt follow any of them\ntook the 9:52 long, +11', 'taken long 9:52: win'],
+      ['sams calls today\n9:40 long nq, hit\n10:15 short nq, stopped\ni didnt follow any of them', 'nothing'],
+      ['10:35 vwap long, was scared, half size, -3', 'taken long 10:35: loss'],
+      ['9:44 pdl long, was scared, took it anyway, +12\n10:35 vwap long, was scared, half size, -3', 'taken long 9:44: win | taken long 10:35: loss'],
+      ['9:42 short off the 4h ob, beautiful, +26\nmissed whatever came after', 'taken short 9:42: win'],
+      ['9:42 short off the 4h ob, +26\nmissed everything after 10', 'taken short 9:42: win'],
+      ['9:53 long add, red, 4 points', 'taken long 9:53: loss'],
+      ['9:53 long, red, 4 points\nmissed everything after 10', 'taken long 9:53: loss'],
+      ['10:12 vwap long again, -3\n10:40 skipped the third one and it ran 22', 'taken long 10:12: loss | missed long 10:40: ran 22'],
+      ['10:12 vwap long, -3\n10:40 skipped one', 'taken long 10:12: loss | missed 10:40'],
+      ['9:42 long +12\n10:15 skipped the second one, ran 20', 'taken long 9:42: win | missed long 10:15: ran 20'],
+      ['9:41 21380 long 2 mnq\n9:47 21410 sold one\n9:55 21432 sold the other', 'taken long 9:41: win'],
+      ['long 21380 at 9:41\nsold half at 21410\nsold the rest at 21432', 'taken long 9:41'],
+      ['9:46 judas, waited, didnt short the fake move', 'nothing'],
+      ['didnt chase the fake move up at 9:35', 'nothing'],
+      ['one a+ setup at 9:53, long 6909\ntarget 6925, got it 10:14', 'taken long 9:53: win'],
+      ['the setup came at 9:57, short off the breaker\nclosed at 6908 for +11', 'taken short 9:57: win'],
+      ['trade one 9:46 short, 1r loss\ntrade two 10:14 short, 2r win', 'taken short 9:46: loss | taken short 10:14: win'],
+      ['9:46 short, 1r loss\n10:14 short, 2r win', 'taken short 9:46: loss | taken short 10:14: win']
+    ])('%s', says)
+  })
+  describe('whole mornings, line by line', () => {
+    it.each([
+      ['i was long from 9:42, +15\n10:10 mike called a short, i skipped it cause my bias was up\nit lost so good', 'taken long 9:42: win'],
+      ['trade two 10:14 short, 2r win\na third setup came at 10:52, long, i left it alone\nit was a loser so good', 'taken short 10:14: win | missed long 10:52: choice'],
+      ['10:14 short, +20\n10:52 long setup, i left it alone\nit was a loser so good', 'taken short 10:14: win | missed long 10:52: choice'],
+      ['9:41 21380 long 2 mnq\n9:47 21410 sold one\n9:55 21432 sold the other\n10:19 21460 short setup, had it, didnt click\n21400 now', 'taken long 9:41: win | missed short 10:19: froze'],
+      ['9:45 consolidation 6918 6924\n9:57 fakeout up, short, 6926, tp 6915', 'taken short 9:57'],
+      ['9:45 range 6918 6924\n9:57 short, 6926, tp 6915', 'taken short 9:57'],
+      ['missed london cause of the alarm\nny open 9:42 short off the 4h ob, beautiful, +26', 'taken short 9:42: win'],
+      ['missed london, overslept\n9:42 short +26', 'taken short 9:42: win'],
+      ['pdh sweep and smt at 9:46, shorted it\n6934 entry 6940 stop 6912 target\ngot target', 'taken short 9:46: win'],
+      ['9:46 short\n6934 entry, 6940 stop, 6912 target\nhit target', 'taken short 9:46: win'],
+      ['9:37 long at 6900, stop 6894\n10:02 stopped at 6906, +6', 'taken long 9:37: win'],
+      ['shouldve taken\n9:45 long, had it marked and everything', 'missed long 9:45'],
+      ['9:45 long, had it marked and everything, didnt take it', 'missed long 9:45'],
+      ['10:05 short at pdh, hesitated and it dropped 30', 'missed short 10:05: froze, ran 30'],
+      ['10:05 short, hesitated, it dropped 30', 'missed short 10:05: froze, ran 30'],
+      ['10:10 long off london low, +22', 'taken long 10:10: win'],
+      ['9:50 same idea short again, be', 'taken short 9:50: breakeven'],
+      ['9:33 short, chased it, -9\n9:50 same idea short again, be\n10:10 long off london low, +22', 'taken short 9:33: loss | taken short 9:50: breakeven | taken long 10:10: win'],
+      ['9:42 long off london low sweep, +12', 'taken long 9:42: win'],
+      ['9:42 long off asia low, +22', 'taken long 9:42: win'],
+      ['9:41 long, got in late, +6\nskipped the 10:05 short, i had a call', 'taken long 9:41: win | missed short 10:05: away'],
+      ['what i should have taken\n9:42 long\n10:08 long\nboth went 30', 'missed long 9:42: ran 30 | missed long 10:08: ran 30'],
+      ['10:40 skipped the third one and it ran 22', 'missed 10:40: ran 22'],
+      ['9:44 long, stopped, -5\ngot back in at 9:51, +18', 'taken long 9:44: loss | taken long 9:51: win'],
+      ['9:44 long, stopped, -5\ngot back in at 9:51 same idea, +18', 'taken long 9:44: loss | taken long 9:51: win'],
+      ['10:05 there was a short but i dont short on fridays\nit dropped 20', 'missed short 10:05: choice, ran 20'],
+      ['9:40 long off vwap, tp\n10:05 there was a short but i dont short on fridays\nit dropped 20', 'taken long 9:40: win | missed short 10:05: choice, ran 20'],
+      ['long at 9:58 for 8', 'taken long 9:58'],
+      ['taken today\nlong at 9:58 for 8\nlong at 10:52 for -4', 'taken long 9:58 | taken long 10:52: loss'],
+      ['10:15 ok one trade, short, +9', 'taken short 10:15: win'],
+      ['came back, 11:05, long at the lows, took it, +5', 'taken long 11:05: win'],
+      ['10:15 short, +9\nwent for a walk\ncame back, 11:05, long at the lows, took it, +5', 'taken short 10:15: win | taken long 11:05: win'],
+      ['10:23 short setup, i waited for a candle close and it was gone', 'missed short 10:23: choice'],
+      ['10:20 short, too tilted, let it go', 'missed short 10:20: choice'],
+      ['9:41 long 6911 stop 6908, hit', 'taken long 9:41: loss'],
+      ['9:58 long 6908 stop 6902, target 6925, there we go', 'taken long 9:58: win'],
+      ['10:15 long. pdl sweep. in at 6904. sl 6899. ouch', 'taken long 10:15: loss'],
+      ['theo short at 10:21 stopped, i was in the same one, stopped too', 'taken short 10:21: loss']
+    ])('%s', says)
+  })
+  describe('a range, and the prices of a trade', () => {
+    it.each([
+      ['9:45 consolidation 6918 6924', 'nothing'],
+      ['9:45 chop 6918 6924', 'nothing'],
+      ['9:45 range 6918 6924', 'nothing'],
+      ['9:45 consolidation between 6918 and 6924', 'nothing'],
+      ['9:57 short, 6926, tp 6915', 'taken short 9:57'],
+      ['9:45 consolidation 6918 6924\n9:57 short, 6926, tp 6915', 'taken short 9:57'],
+      ['9:45 chopping 6918 to 6924\n9:57 short, 6926, tp 6915', 'taken short 9:57'],
+      ['9:45 opening range 6918 6924\n9:57 short, 6926, tp 6915', 'taken short 9:57'],
+      ['9:45 balance 6918 6924\n9:57 short, 6926, tp 6915', 'taken short 9:57'],
+      ['9:46 short\n6934 entry 6940 stop 6912 target\ngot target', 'taken short 9:46: win'],
+      ['entry 6934 stop 6940 target 6912, got target', 'taken: win'],
+      ['9:46 short, entry 6934 stop 6940 target 6912, got target', 'taken short 9:46: win'],
+      ['9:46 short\nentry 6934, stop 6940, target 6912\ngot target', 'taken short 9:46: win'],
+      ['short 9:46, 6934 entry, 6940 sl, 6912 tp, hit tp', 'taken short 9:46: win'],
+      ['9:46 short, 6934 in, 6912 out', 'taken short 9:46: win'],
+      ['9:46 short\n6934 entry 6940 stop\nstopped', 'taken short 9:46: loss'],
+      ['9:55 21432 sold the other\n10:19 21460 short setup, had it, didnt click', 'taken short 9:55 | missed short 10:19: froze'],
+      ['9:41 21380 long 2 mnq\n9:55 21432 sold the other\n10:19 21460 short setup, had it, didnt click', 'taken long 9:41: win | missed short 10:19: froze'],
+      ['9:41 21380 long 2 mnq\n9:47 21410 sold one\n9:55 21432 sold the other\n10:19 short setup, didnt click', 'taken long 9:41: win | missed short 10:19: froze'],
+      ['9:41 long 21380, 2 mnq\nsold one at 21410\nsold the other at 21432', 'taken long 9:41: win'],
+      ['9:41 21380 long 2 mnq\n9:47 21410 sold one\n9:55 21432 sold the other\n10:19 21460 short setup, had it, didnt click', 'taken long 9:41: win | missed short 10:19: froze']
+    ])('%s', says)
+  })
+  describe('had it marked, waited for it, hit the target or the stop', () => {
+    it.each([
+      ['9:45 long, had it marked', 'nothing'],
+      ['9:45 long, had it marked and everything', 'nothing'],
+      ['9:45 long, had it and everything, didnt take it', 'missed long 9:45'],
+      ['didnt take the 9:45 long, had it on my screen', 'missed long 9:45'],
+      ['9:42 long, didnt take it\n10:08 long, didnt take it\nboth went 30', 'missed long 9:42: ran 30 | missed long 10:08: ran 30'],
+      ['missed two longs, 9:42 and 10:08, both ran 30', 'missed long 9:42: ran 30 | missed long 10:08: ran 30'],
+      ['missed the 9:42 long and the 10:08 long, both ran 30', 'missed long 9:42: ran 30 | missed long 10:08: ran 30'],
+      ['9:42 long, missed it\n10:08 long, missed it\nboth ran 30', 'missed long 9:42: ran 30 | missed long 10:08: ran 30'],
+      ['10:05 short at pdh, hesitated and it dropped 30\ngood day overall, followed the plan', 'missed short 10:05: froze, ran 30'],
+      ['9:42 long off london low sweep, +12\n10:05 short at pdh, hesitated and it dropped 30', 'taken long 9:42: win | missed short 10:05: froze, ran 30'],
+      ['9:42 long off london low sweep, +12\n10:05 short at pdh, hesitated and it dropped 30\ngood day overall, followed the plan\nrule for tomorrow: dont freeze on the second setup', 'taken long 9:42: win | missed short 10:05: froze, ran 30'],
+      ['there was a short at 10:05 but i dont short on fridays', 'missed short 10:05: choice'],
+      ['10:05 there was a short but i didnt want it', 'missed short 10:05: choice'],
+      ['10:05 there was a short, i dont short on fridays\nit dropped 20', 'missed short 10:05: choice, ran 20'],
+      ['long at 9:58 for 8 points', 'taken long 9:58: win'],
+      ['long at 9:58 for 8 pts\nlong at 10:52 for -4 pts', 'taken long 9:58: win | taken long 10:52: loss'],
+      ['9:42 short 6934, held to target, got my target', 'taken short 9:42: win'],
+      ['9:42 short, got tp', 'taken short 9:42: win'],
+      ['9:42 short, target hit', 'taken short 9:42: win'],
+      ['9:42 short, almost got target', 'taken short 9:42'],
+      ['9:42 short, didnt get target', 'taken short 9:42'],
+      ['9:41 long 6911 stop 6908, stopped', 'taken long 9:41: loss'],
+      ['9:41 long 6911, stop 6908 hit', 'taken long 9:41: loss'],
+      ['9:41 long 6911, stop hit', 'taken long 9:41: loss'],
+      ['9:58 long 6908, target 6925 hit', 'taken long 9:58: win'],
+      ['short 6934 at 9:46, stop 6940, target 6912, hit', 'taken short 9:46: win'],
+      ['9:46 short 6934, 6912 target hit', 'taken short 9:46: win']
+    ])('%s', says)
+  })
+  describe('the same idea again', () => {
+    it.each([
+      ['9:50 same idea short, be', 'taken short 9:50: breakeven'],
+      ['9:50 short again, be', 'taken short 9:50: breakeven'],
+      ['9:50 same short again, be', 'taken short 9:50: breakeven'],
+      ['9:33 short, chased it, -9\n9:50 same idea short again, be', 'taken short 9:33: loss | taken short 9:50: breakeven'],
+      ['9:42 long, almost got target', 'taken long 9:42'],
+      ['9:37 long, stop 6894\n10:02 stopped at 6906, +6', 'taken long 9:37: win'],
+      ['9:37 tapped 6900, long\nclosed at 6906, +6', 'taken long 9:37: win'],
+      ['9:37 tapped 6900, long, +6', 'taken long 9:37: win'],
+      ['9:37 at 6900, long, +6', 'taken long 9:37: win'],
+      ['9:37 swept the low, long, +6', 'taken long 9:37: win'],
+      ['9:37 broke up, long, failed, -6', 'taken long 9:37: loss'],
+      ['opening range 6910 6922\n9:46 broke up, long, failed, back in range, -6', 'taken long 9:46: loss']
+    ])('%s', says)
+  })
+  describe('where the stop ended up, and trades that stand by themselves', () => {
+    it.each([
+      ['9:37 long, stop 6894\n9:50 at 6912, trailed to 6906\n10:02 stopped at 6906, +6', 'taken long 9:37: win'],
+      ['9:37 long\n10:02 stopped at 6906, +6', 'taken long 9:37: win'],
+      ['9:50 long, sl\ntook the 9:54 long, +20', 'taken long 9:50: loss | taken long 9:54: win'],
+      ['9:50 long, sl\ngot back in at 9:54, +20', 'taken long 9:50: loss | taken long 9:54: win'],
+      ['9:44 long, -5\ngot back in at 9:51 same idea, held it to pdh, +18', 'taken long 9:44: loss | taken long 9:51: win'],
+      ['9:42 long\n10:05 short\none got stopped and the other hit tp', 'taken long 9:42 | taken short 10:05'],
+      ['9:42 long\n10:05 short\n1 win 1 loss, +4 on the day', 'taken long 9:42 | taken short 10:05'],
+      ['9:42 long\n10:05 short\n2 for 2', 'taken long 9:42: win | taken short 10:05: win'],
+      ['took two longs at 9:42 and 10:05', 'taken long 9:42 | taken long 10:05'],
+      ['jake short at 10:21, i took the same one, +8', 'taken short 10:21: win'],
+      ['10:01 long win\ncut it too early', 'taken long 10:01: win'],
+      ['10:01 long again, +15\nback to breakeven', 'taken long 10:01: win'],
+      ['10:01 long again, +15\ntook the rest of the day off', 'taken long 10:01: win'],
+      ['10:01 long again, +15\nyesterday i lost 2 in a row', 'taken long 10:01: win'],
+      ['9:42 long, watched it go 30 points\n10:15 long tp', 'missed long 9:42: ran 30 | taken long 10:15: win'],
+      ['9:36 short, +10\nthen a long at 10:01 for 15\ndone for the day', 'taken short 9:36: win | taken long 10:01'],
+      ['took a long at 9:42, made 12. took a long at 10:15, lost 6', 'taken long 9:42: win | taken long 10:15: loss'],
+      ['10:19 long there, i dont know, my bias was short, let it pass, 14 points', 'missed long 10:19: choice, ran 14'],
+      ['9:42 long, moved stop to be after the second push, stopped out', 'taken long 9:42: breakeven'],
+      ['9:42 long, let it round trip from +15 to be', 'taken long 9:42: breakeven'],
+      ['long 7290 gap, stop 7284', 'taken long'],
+      ['9:42 gap long\nscaled out\nrunner stopped be', 'taken long 9:42'],
+      ['9:58 long, stopped be\nfirst win of the week', 'taken long 9:58: breakeven'],
+      ['9:42 long\n10:05 short\ngreen day', 'taken short 10:05'],
+      ['9:42 long\n10:05 short\nlong worked, short stopped', 'taken long 9:42: win | taken short 10:05: loss'],
+      ['the 9:44 short went 30 without me\nim done', 'missed short 9:44: ran 30'],
+      ['10:20 short, tp1 hit then stopped be on the runner', 'taken short 10:20']
+    ])('%s', says)
+  })
+  describe('sold in parts, and never got to the target', () => {
+    it.each([
+      ['9:41 long 21380, 2 mnq\nsold one at 21410\nsold the other one at 21432', 'taken long 9:41: win'],
+      ['9:41 long 21380\nsold half at 21410\nsold the rest at 21432', 'taken long 9:41'],
+      ['long 21380\nsold one at 21410\nsold the other at 21432', 'taken long: win'],
+      ['9:41 long 21380, sold one at 21410, sold the other at 21432', 'taken long 9:41: win'],
+      ['short 21432 at 9:41\ncovered one at 21410\ncovered the other at 21380', 'taken short 9:41: win'],
+      ['9:41 short 21432, 2 mnq\nbought one back at 21410\nbought the other back at 21380', 'taken short 9:41: win'],
+      ['9:41 long 21380\nsold it at 21410', 'taken long 9:41: win'],
+      ['9:42 short, didnt get to target, closed it at +6', 'taken short 9:42: win'],
+      ['9:42 short, didnt hit target', 'taken short 9:42'],
+      ['9:41 long 21380, 3 mnq\nsold one at 21410\nsold another at 21432\nsold the last at 21440', 'taken long 9:41: win'],
+      ['9:41 long 6902\n9:50 sold half at 6912\n9:58 sold the rest at 6920\n10:20 sold the 6931 retest, +8', 'taken long 9:41 | taken short 10:20: win'],
+      ['9:41 long 6902, tp at 6912\nsold 6931 at 10:20, tp', 'taken long 9:41: win | taken short 10:20: win'],
+      ['9:41 long, sold one at +10, sold the other at +18', 'taken long 9:41: win'],
+      ['long 6902, sold one 6910, other one 6918', 'taken long: win'],
+      ['9:41 long 6902\nsold one at 6910\nother one stopped be', 'taken long 9:41: breakeven'],
+      ['9:42 short, never got to my target, closed it at +6', 'taken short 9:42: win'],
+      ['9:42 short, almost hit target, then stopped be', 'taken short 9:42: breakeven'],
+      ['9:42 short, price never got to target', 'taken short 9:42'],
+      ['9:41 long, +10\n10:05 sold one at 6931, +8', 'taken long 9:41: win | taken short 10:05: win'],
+      ['9:41 long 6902, out at 6912\n10:05 sold another at 6931, stopped 6936', 'taken long 9:41: win | taken short 10:05: loss'],
+      ['9:41 long 6902, sold half at 6910, stopped be on the rest', 'taken long 9:41'],
+      ['9:41 long 6902\n9:44 bought another at 6899\n9:52 sold both at 6915', 'taken long 9:41: win'],
+      ['9:41 long 6902\n9:50 sold 1 at 6912\n10:02 sold 1 at 6920', 'taken long 9:41: win'],
+      ['long 2 at 6902, sold 1 at 6910, sold 1 at 6918', 'taken long: win'],
+      ['9:41 long 6902\n9:50 sold it at 6912\n9:55 sold 6914, covered 6906', 'taken long 9:41: win | taken short 9:55: win']
+    ])('%s', says)
+  })
+  describe('bought more of it, and sold it all', () => {
+    it.each([
+      ['9:41 long 6902\n9:44 added at 6899\n9:52 out of both at 6915', 'taken long 9:41: win'],
+      ['9:41 long 6902, added at 6899, out at 6915', 'taken long 9:41: win'],
+      ['9:41 short 6930, sold another at 6934, covered both at 6920', 'taken short 9:41: win'],
+      ['9:41 short 6930\n9:45 sold one more at 6934\ncovered all at 6920', 'taken short 9:41: win'],
+      ['9:41 long 6902\nbought more at 6899\nsold all at 6915', 'taken long 9:41: win'],
+      ['bought 6902, bought 6899, sold both 6915', 'taken long: win'],
+      ['9:41 long 6902\n9:50 sold 1 at 6912\n10:02 sold 1 at 6920, covered 6910', 'taken long 9:41: win | taken short 10:02: win'],
+      ['9:41 long 6902, +10\n9:58 bought another at 6920, -4', 'taken long 9:41: win | taken long 9:58: loss'],
+      ['9:41 long off pdl, bought another on the retest, tp', 'taken long 9:41: win'],
+      ['9:41 short 6930, sold 1 at 6934, covered both 6920', 'taken short 9:41: win'],
+      ['9:42 long, tp. got another at 9:58, stopped', 'taken long 9:42: win | taken long 9:58: loss']
+    ])('%s', says)
+  })
+  describe('lost, green, failed and squeezed, said of the chart', () => {
+    it.each([
+      ['9:42 short off the failed breakout', 'taken short 9:42'],
+      ['9:42 short off the failed breakout, tp', 'taken short 9:42: win'],
+      ['9:42 short off the failed breakout, stopped', 'taken short 9:42: loss'],
+      ['9:42 long off the green candle close, stopped', 'taken long 9:42: loss'],
+      ['9:42 long, nq was green, stopped out', 'taken long 9:42: loss'],
+      ['9:42 long after shorts got squeezed, tp', 'taken long 9:42: win'],
+      ['9:42 long, never saw a green tick, -6', 'taken long 9:42: loss'],
+      ['9:42 short after we lost 6900, tp', 'taken short 9:42: win'],
+      ['9:42 short, sellers lost it, stopped', 'taken short 9:42: loss'],
+      ['9:42 long, made back the loss, 14 points', 'taken long 9:42: win'],
+      ['9:42 long, stopped out in profit', 'taken long 9:42: win'],
+      ['9:42 long, buyers got trapped, stopped', 'taken long 9:42: loss'],
+      ['9:42 long, paid up for it, stopped', 'taken long 9:42: loss'],
+      ['missed the 9:42 long, sellers got stopped out, ran 30', 'missed long 9:42: ran 30']
+    ])('%s', says)
+  })
+  describe('a stop hunt, a level that held, and a long let go there', () => {
+    it.each([
+      ['missed the 9:42 long off the stop hunt', 'missed long 9:42'],
+      ['missed the 9:42 long off the stop run', 'missed long 9:42'],
+      ['missed the 9:42 long after the stop raid, ran 40', 'missed long 9:42: ran 40'],
+      ['missed the 9:42 long off the liquidity grab, hesitated', 'missed long 9:42: froze'],
+      ['9:42 long off the stop hunt, tp', 'taken long 9:42: win'],
+      ['9:42 long off the stop hunt, stopped', 'taken long 9:42: loss'],
+      ['missed the 9:42 long when pdl held', 'missed long 9:42'],
+      ['missed the 9:42 long once pdl held, ran 25', 'missed long 9:42: ran 25'],
+      ['missed the 9:42 long after they ran the stops', 'missed long 9:42'],
+      ['missed the 9:42 short after it failed to hold the low', 'missed short 9:42'],
+      ['missed the 9:42 long after getting stopped on the short', 'missed long 9:42 | taken short: loss']
+    ])('%s', says)
+  })
+  describe('whatever the setup is called, and a time that is part of its name', () => {
+    it.each([
+      ['9:42 long off the 10am macro, didnt take it', 'missed long 9:42'],
+      ['10:12 10am reversal long, hesitated', 'missed long 10:12: froze'],
+      ['10:12 long, 10am reversal, +12', 'taken long 10:12: win'],
+      ['missed the 10am reversal long at 10:12', 'missed long 10:12'],
+      ['missed the 10am reversal, long', 'missed long 10:00'],
+      ['missed the 10am reversal', 'missed 10:00'],
+      ['took the 10am reversal long, +20', 'taken long 10:00: win'],
+      ['longed the 10am reversal at 10:12, tp', 'taken long 10:12: win'],
+      ['10:05 long off the 9:30 low, didnt take it', 'missed long 10:05'],
+      ['10:05 long, 9:30 low, +12', 'taken long 10:05: win'],
+      ['9:30 candle low held, 9:42 long, +12', 'taken long 9:42: win'],
+      ['9:42 long, market maker buy model, +12', 'taken long 9:42: win'],
+      ['9:42 short pdh rejection +15', 'taken short 9:42: win'],
+      ['9:42 short previous day high +15', 'taken short 9:42: win'],
+      ['9:42 long sell side sweep, tp', 'taken long 9:42: win'],
+      ['shorted the double top at 9:42 and got stopped', 'taken short 9:42: loss'],
+      ['longed the double bottom at 9:42, tp', 'taken long 9:42: win'],
+      ['9:42 short, failed breakout, i froze and it ran 35', 'missed short 9:42: froze, ran 35'],
+      ['buy stops above pdh at 9:42. shouldve taken the short. ran 60 without me', 'missed short 9:42: ran 60'],
+      ['9:42 short pdh rejection +15 if i took it', 'nothing'],
+      ['9:42 short pdh rejection', 'nothing'],
+      ['9:42 short pdh rejection tp', 'taken short 9:42: win'],
+      ['9:42 short pdh rejection hit tp', 'taken short 9:42: win'],
+      ['9:42 long double bottom tp\n10:05 short double top stopped', 'taken long 9:42: win | taken short 10:05: loss'],
+      ['9:42 short breaker loss', 'taken short 9:42: loss'],
+      ['9:42 long win\n10:05 short loss\n10:40 long miss', 'taken long 9:42: win | taken short 10:05: loss | missed long 10:40'],
+      ['9:42 long skip +20', 'missed long 9:42: ran 20'],
+      ['9:42 long too late +20', 'missed long 9:42: away, ran 20']
+    ])('%s', says)
+  })
+  describe('what kind of trade it was, and its result', () => {
+    it.each([
+      ['9:42 long textbook +12, 10:05 short revenge -6', 'taken long 9:42: win | taken short 10:05: loss'],
+      ['9:42 long fomo -5', 'taken long 9:42: loss'],
+      ['9:42 long late entry +5', 'taken long 9:42: win'],
+      ['9:42 long half size +5', 'taken long 9:42: win'],
+      ['9:42 long half size, tp', 'taken long 9:42: win'],
+      ['10:05 short full size stopped', 'taken short 10:05: loss'],
+      ['9:42 long too early -5', 'taken long 9:42: loss'],
+      ['9:42 long no confirmation -8', 'taken long 9:42: loss'],
+      ['9:42 long perfect +20', 'taken long 9:42: win'],
+      ['9:42 long alert at the low', 'nothing'],
+      ['9:42 long level marked', 'nothing'],
+      ['9:42 long total +20', 'nothing']
+    ])('%s', says)
+  })
+  describe('if it holds, with a time', () => {
+    it.each([
+      ['if pdl holds im long at 9:42', 'nothing'],
+      ['if we sweep pdl im long at 9:45', 'nothing'],
+      ['if it holds i go long at 9:45', 'nothing'],
+      ['if pdl holds im long. it held, took it at 9:42, tp', 'taken long 9:42: win'],
+      ['im long at 9:42', 'taken long 9:42']
     ])('%s', says)
   })
 })

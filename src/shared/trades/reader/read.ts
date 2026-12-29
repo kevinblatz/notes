@@ -1099,7 +1099,7 @@ function ofAnotherThing(toks: readonly Tok[], hit: Hit): boolean {
   // ("Got stopped by 2 ticks", "by a hair", "by the news candle" is how his trade ended.)
   if (next(1) === 'by') return verb === 'stopped' && ['a', 'the', 'my', 'some', 'an'].includes(next(2)) && !BY_PRICE.test(toks.slice(hit.end + 3, hit.end + 6).map((tok) => tok.norm).join(' '))
   const he = ['', 'i', 'and', 'just', 'had', 'to', 'also', 'already'].includes(toks[hit.start - 1]?.sentence === toks[hit.start]!.sentence ? toks[hit.start - 1]!.norm : '')
-  if (verb === 'paid') return he && (next(1) === 'for' || (next(2) === 'for' && toks[hit.end + 1]!.kind === 'num'))
+  if (verb === 'paid') return ['up', 'attention', 'respect', 'commission', 'commissions', 'fees'].includes(next(1)) || (he && (next(1) === 'for' || (next(2) === 'for' && toks[hit.end + 1]!.kind === 'num')))
   if (verb === 'stopped') return false
   let step = 1
   while (['my', 'the', 'a', 'an', 'our', 'his', 'her', 'their', 'another', 'some', 'all', 'that', 'this', 'whole', 'fucking', 'damn'].includes(next(step))) step++

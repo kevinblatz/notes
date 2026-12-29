@@ -7,7 +7,7 @@ import { readMarket } from '@shared/marketRead'
 import { markOf } from '@shared/notMissed'
 import { everydayEnd, stopCameTo } from '@shared/reading/everydayEnd'
 import { everydayWhy, ofThen } from '@shared/reading/everydayWhy'
-import { headsAList } from '@shared/reading/listHead'
+import { goesOnPlanning, headsAList, headsAPlan } from '@shared/reading/listHead'
 import { reasonIn } from '@shared/reading/reason'
 import { namesOf, plainlyOne, type SetupTold } from '@shared/reading/sameSetup'
 import type { Speller } from '@shared/spelling'
@@ -38,16 +38,21 @@ const NAMES_A_LIST = /^(?:(?:the|my|todays?|today[’']s|all|trades?|setups?|one
 /** One of the list: short, with a side or a time in it, and no telling of how he got on. */
 const OF_A_LIST = /^(?!(?:then|so|and|but|now|recap|ok|i|im|i[’']m|we|took|got|bought|sold|lost|won)\b)(?=.*(?:\b(?:longs?|shorts?|buy|sell)\b|\d{1,2}:\d{2}))/i
 const ITEM_WORDS = 24
+/** Lines of one plan are written one after the other. */
+const PLANNED_BY = 20 * 60_000
 /** A sentence of no more words than this may be the reason for the setup it stands behind. */
 const REASON_WORDS = 8
 /** "Reason: too late", under the line that tells the setup. */
 const GIVES_A_REASON = /^(?:the\s+)?(?:reason|why|because|cause|cuz|bc)\b/i
 /** What stands between his lines: each is a paragraph of its own, and those under the name of a list are one list. */
 function breaksOf(lines: readonly DayLine[]): string[] {
-  let under = false
-  return lines.map(({ text, noteId }, i) => {
-    const item = under && noteId === lines[i - 1]!.noteId && OF_A_LIST.test(text) && text.trim().split(/\s+/).length <= ITEM_WORDS
-    under = item || NAMES_A_LIST.test(text) || headsAList(text)
+  let under: 'list' | 'today' | 'to come' | null = null
+  return lines.map(({ text, noteId, live }, i) => {
+    const above = lines[i - 1]
+    // (What is written an hour after the plan is no line of it.)
+    const soon = !above || live === null || above.live === null || live - above.live < PLANNED_BY
+    const item = under !== null && noteId === above!.noteId && text.trim().split(/\s+/).length <= ITEM_WORDS && (under === 'list' ? OF_A_LIST.test(text) : soon && (goesOnPlanning(text) || (under === 'to come' && OF_A_LIST.test(text))))
+    under = headsAPlan(text) ?? (item ? under : NAMES_A_LIST.test(text) || headsAList(text, lines[i + 1]?.noteId === noteId ? lines[i + 1]!.text : '') ? 'list' : null)
     return i === 0 ? '' : item ? '\n' : BREAK
   })
 }
@@ -232,14 +237,20 @@ function entriesFrom(pieces: DayPiece[], reading: DayReading, text: string, inpu
   let n = 0
   // The trades the journal has are not read again: only what it does not have is made here, and none of it is kept.
   const plan = planDay({ ...reading, pieces, lift: [] }, text, { entries, dayRecord: null, config, context }, { now, newId: () => `told-${context.day}-${n++}`, speller })
-  return pieces.map((piece, i): Entry => ({ id: '', revision: 0, createdAt: now, updatedAt: now, deletedAt: null, data: bare(plan.create[i]!, apart(text, piece.spans), config, piece.to.type === 'new' && reading.made[piece.to.index]?.toldApart === true) }))
+  return pieces.map((piece, i): Entry => ({ id: '', revision: 0, createdAt: now, updatedAt: now, deletedAt: null, data: bare(plan.create[i]!, apart(text, piece.spans), config, piece.to.type === 'new' ? reading.made[piece.to.index] : undefined) }))
 }
-const bare = (data: EntryData, words: string, config: JournalConfig, toldApart: boolean): EntryData => ({ ...data, outcome: toldApart ? data.outcome : endOf(data, words, config), legs: [], rules: [] })
+const bare = (data: EntryData, words: string, config: JournalConfig, made: DayReading['made'][number] | undefined): EntryData => ({ ...data, outcome: made?.toldApart ? data.outcome : endOf(data, words, config, made?.seems), legs: [], rules: [] })
 
 /** How it ended goes by all he says of it: a word for it first ("up 10 points, then be"), then its points and its money, which only the journal keeps. */
-function endOf(data: EntryData, words: string, config: JournalConfig): Outcome | null {
+function endOf(data: EntryData, words: string, config: JournalConfig, seems: DayReading['made'][number]['seems']): Outcome | null {
   if (data.missed || data.kind === 'run') return data.outcome
   const said = everydayEnd(words)
+  // ("10:01 long again, +15 / yesterdays loss was still in my head": the word on another line is not how this one ended.)
+  if (seems && (said === seems.ended || (said === null && seems.own))) return seems.ended
+  // ("Long from 9:42, +15 / mike called a short, i skipped it / it lost": what is not said of this one says nothing of it.)
+  if (seems?.own && [null, seems.ended].includes(everydayEnd(seems.words) as Outcome | null)) return seems.ended
   if (said === 'unclear') return null
-  return (data.outcome === null || stopCameTo(words) !== null) && said ? said : outcomeOf(data, { config })
+  return ((data.outcome === null || stopCameTo(words) !== null) && said ? said : outcomeOf(data, { config })) ?? (STILL_ON.test(words) ? null : seems?.ended ?? null)
 }
+/** "Stop in profit, still running". */
+const STILL_ON = /\b(?:still|running|stop (?:(?:is|was|now) )?in)\b/i

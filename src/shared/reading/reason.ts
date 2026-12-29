@@ -32,8 +32,9 @@ export function reasonIn(data: Worded): Reason {
   // (Hesitant in his lists is a doubt as well: "no conviction". And "platform froze" is no feeling of his.)
   const hesitant = !felt.has('hesitant') ? null : everyday.machine ? 'away' : everyday.doubted ? 'doubt' : 'froze'
   const cue = reads.find((pass) => pass.why !== 'said')?.why
-  // ("Let it go, wasnt sure": the doubt is the reason, and that it was let go is no other.)
-  const why = felt.has('fearful') ? 'fear' : (hesitant ?? (cue === 'choice' && everyday.doubted ? 'doubt' : cue) ?? everyday.why)
+  // ("Let it go, wasnt sure": the doubt is the reason, and that it was let go is no other. So with "skipped it, i had a call", and "waited for a candle close and it was gone".)
+  const other = (cue === 'choice' && (everyday.why === 'fear' || everyday.why === 'away')) || (cue === 'neverCame' && everyday.why === 'choice' && !/\b(?:never|didn'?t|not|no) (?:\w+ )?(?:c[ao]me|got|get|fill\w*|gave|give|trigger\w*|tapped|touched|tagged|reached)\b/i.test(data.rawText))
+  const why = felt.has('fearful') ? 'fear' : (hesitant ?? (cue === 'choice' && everyday.doubted ? 'doubt' : other ? everyday.why : cue) ?? everyday.why)
   // (He may leave the side to the form: which way it went goes by the trade's.)
   const read = reads.find((pass) => pass.after !== null)
   const last = [...data.rawText.matchAll(FAR)].at(-1)

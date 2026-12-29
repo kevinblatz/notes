@@ -223,7 +223,7 @@ const LEVEL_CUES = set(`${LX.STOP_CUES}|${LX.TARGET_CUES}`)
 const PASSED_THROUGH = set('broke|broken|breaking|swept|sweeping|reclaimed|cleared|raided|rejected|retested|tapped|lost')
 const TOUCHED = set('tagged|hit|touched|wicked')
 const MOVED = set('went|ran|dropped|fell|ripped|printed|traded')
-const LEVEL_NOUNS = set('high|highs|low|lows|level|levels|pdh|pdl|pwh|pwl|onh|onl|hod|lod|open|vwap|gap|liquidity|range|midnight')
+const LEVEL_NOUNS = set('high|highs|low|lows|level|levels|pdh|pdl|pwh|pwl|onh|onl|hod|lod|open|vwap|gap|liquidity|range|midnight|consolidation|consolidating|consolidated|balance')
 const MOVE_TO_PREV = set(`${LX.MOVE_VERBS}|back|up|down|way|run|rally|drop|push|reach|reached|returned|retraced|traded`)
 const FILL_VERBS = set('bought|sold|hit|out|stopped|closed|filled|exited|got|took|taken|covered|triggered|tagged|buy|sell|entered|entry|in')
 const SKIP_TO_PRICE = set('at|was|is|of|to|the|my|a|around|about|like|near|right|just|price|level|for|on|were|set|placed|sitting|would|should|could|be')
@@ -364,6 +364,16 @@ function startsPair(toks: Tok[], i: number): boolean {
   return j > i + 1 && toks[j]?.sentence === toks[i]!.sentence && toks[j]!.kind === 'num' && toks[j]!.value >= 1000
 }
 
+/** "6934 entry 6940 stop 6912 target": what each of them is stands behind it, as it does behind the one before. */
+function namedBehind(toks: Tok[], i: number): boolean {
+  const named = (k: number, names: ReadonlySet<string>): boolean => toks[k]?.kind === 'word' && toks[k]!.sentence === toks[i]!.sentence && names.has(toks[k]!.w)
+  if (!named(i + 1, SET_LEVELS)) return false
+  const ahead = [2, 3].find((back) => toks[i - back]?.kind === 'num' && toks[i - back]!.value >= 1000)
+  return ahead !== undefined && named(i - ahead + 1, NAMED_LEVELS) && !(toks[i - ahead - 1]?.kind === 'word' && toks[i - ahead - 1]!.sentence === toks[i]!.sentence && NAMED_LEVELS.has(toks[i - ahead - 1]!.w) && !named(i - ahead - 1, SET_LEVELS))
+}
+const SET_LEVELS = set('stop|sl|target|tp')
+const NAMED_LEVELS = set('entry|stop|sl|target|tp')
+
 function isLevel(toks: Tok[], i: number): boolean {
   const direct = toks[i - 1]
   if (direct && direct.kind === 'word' && direct.sentence === toks[i]!.sentence) {
@@ -377,9 +387,12 @@ function isLevel(toks: Tok[], i: number): boolean {
   }
   // "Tp 7311.75 hit": a price he had set, and where he got out.
   if (setAndHit(toks, i)) return false
+  if (namedBehind(toks, i)) return true
   // "Between 6951 and 6957", "9 trades within 6902-6909": the edges of a range.
   if (betweenEdges(toks, i) || zoneEdges(toks, i) || marketsPrice(toks, i)) return true
   const cue = wordBefore(toks, i, SKIP_TO_PRICE)
+  // ("Consolidation 6918 6924": both of them are its edges.)
+  if (cue?.kind === 'num' && cue.i === i - 1 && cue.value >= 1000 && toks[cue.i - 1]?.kind === 'word' && toks[cue.i - 1]!.sentence === toks[i]!.sentence && ZONES.has(toks[cue.i - 1]!.w)) return true
   if (!cue || cue.kind !== 'word') return false
   // "A short off the pdh, 7318 down to 7311": a pair behind a comma is his way in and out.
   if (toks.slice(cue.i + 1, i).some((tok) => tok.raw === ',') && startsPair(toks, i)) return false

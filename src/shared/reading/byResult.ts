@@ -113,6 +113,7 @@ export function byResult(toks: readonly Tok[]): ByResult[] {
   }
   return out
 }
+const THEIRS = /(?:^| )(?:buyers|sellers|bulls|bears|everyone|everybody|people|retail|they)(?: (?:all|just|really|finally|probably))?$/
 const HE_TOOK = /^(?:(?:at )?#t )?(?:(?:that|which) )?i (?:did )?(?:(?:just|actually) )?(?:took|take|caught)(?: (?!off|profit|it off)|$)/
 const UNIT = /^(?:pts?|points?|handles?|ticks?|r)$/
 const MISSED_IT = /(?:^| )(?:missed|skipped|(?:didnt|never|not) (?:take|get|got)(?: filled)?|never filled|passed on|hesitated on|froze on)(?: (?:out|on|filled|the|a|an|my|that|first|1st|early|clean|good|#t))* ?$/
@@ -159,6 +160,8 @@ function read(words: readonly string[], t0: number, t1: number, out: ByResult[])
     const his = words[k] === 'didnt' && words[k + 1] === 'work' ? out.filter((one) => one.side >= t0 && one.side < k).at(-1) : undefined
     if (his) his.outcome ??= 'loss'
     if (none.has(k - t0) || !(FIRST.has(words[k]!) || ON_IMPULSE.has(words[k]!))) continue
+    // ("Took the short, buyers got trapped": theirs.)
+    if (THEIRS.test(words.slice(Math.max(t0, k - 2), k).join(' '))) continue
     const ahead = words.slice(k, Math.min(t1, k + 8)).join(' ')
     const said = RESULTS.find(([find]) => find.test(ahead))
     const does = !said && DID.test(ahead)

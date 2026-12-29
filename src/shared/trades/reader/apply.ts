@@ -29,6 +29,7 @@
  *
  * Every function returns a new entry and leaves its input alone.
  */
+import { everydayEnd } from '../../reading/everydayEnd'
 import { INSTRUMENT_KEYS, type InstrumentKey } from '../../risk'
 import { DEFAULT_TIME_ZONE } from '../defaults'
 import { NO_USUAL_STOP_KEY, autoAnswers, legSize, splitTotal, stopDistanceOf, usualStopOf } from '../math'
@@ -1148,6 +1149,18 @@ export function withdrawn(data: EntryData, reading: Reading, context: ReaderCont
   return gone.filter((key) => !still.has(key))
 }
 
+/** How a trade went, where the words of another trade of the day say it ("both hit tp"). */
+export const toldKey = (outcome: NonNullable<EntryData['outcome']>): string => `outcome:${outcome}`
+/** ... and where its own words have come to say something else since ("long at 9:40, stopped"), that is taken back. */
+function goneBySince(data: EntryData): EntryData {
+  const { outcome, origins } = data
+  if (outcome === null || origins.outcome?.from !== 'words' || origins.outcome.key !== toldKey(outcome) || data.reader.applied.includes(origins.outcome.key)) return data
+  const says = everydayEnd(data.rawText)
+  if (says === null || says === 'unclear' || says === outcome) return data
+  const { outcome: _, ...rest } = origins
+  return { ...data, outcome: null, origins: rest }
+}
+
 /**
  * Read an entry's paragraph (`data.rawText`) into it: the one step behind Enter in the box, and
  * behind saving edited text. Safe to run again on changed text (spec 4.3): values still read are
@@ -1166,6 +1179,7 @@ export function readInto(data: EntryData, given: ReaderContext, config: JournalC
   let next = withdrawKeys(data, gone, config, options)
   next = settleDefaults(next, reading, context.lastInstrument, config, options)
   next = applySuggestions(next, [...result.kept, ...result.fill], config, options)
+  next = goneBySince(next)
   next.writeUp = writeUpOf(data.rawText, context)
   const before = new Set(data.reader.applied)
   const now = new Set(next.reader.applied)

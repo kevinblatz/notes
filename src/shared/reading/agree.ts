@@ -76,6 +76,8 @@ export function withAccount(read: PassReading, account: Account, toks: readonly 
     const ledBy = at.from < spanOf(one.cue).from && beats[why0]?.sentence === beats[one.cue]!.sentence && BARE.test(beats[one.cue]!.s) && !told.some((other) => other !== one && other.cue < why0 && beats[other.cue]!.sentence === beats[one.cue]!.sentence)
     return why !== 'said' && !ledBy && !says(one) && told.some((other) => other !== one && says(other) && !(other.when && beats[other.cue]!.sentence === beats[one.cue]!.sentence))
   }
+  /** ("Took the 9:42 long, missed the next one": the time is that of the one taken.) */
+  const timeOfTaken = (one: Told, minute: number | null): boolean => one.minute === null && minute !== null && told.some((other) => other.took && other.minute === minute && other.cue < one.cue)
   const passes = mine.filter((one) => pairs.has(one) || adds(one)).map((one): Pass => {
     const found = pairs.get(one)
     const had = found && { ...found, ...(ofAnother(one, found) ? { after: null, afterAt: null } : {}), ...(whyOfAnother(one, found) ? { why: 'said' as const, cue: spanOf(one.cue) } : {}) }
@@ -90,7 +92,7 @@ export function withAccount(read: PassReading, account: Account, toks: readonly 
     if (had && inThat(one)) return had
     if (had && (!day || atItsPrice(had))) return { ...had, side: had.side ?? one.side, minute: had.minute ?? one.minute, price: one.sided && one.price !== null && day ? one.price : had.price ?? one.price, after: had.after ?? one.after }
     // "The second one i let go, went 40 points": he never says which side, and it is one all the same.
-    return { ...base, ...(one.why && base.why === 'said' ? { why: one.why } : {}), ...(one.when ? { when: true } : {}), told: one.side === null && one.plain && one.after !== null ? 'known' : base.told, spans: joined([...(had && !shared(had) ? [...had.spans, ...one.says.map(spanOf)] : one.beats.map(spanOf)), cue]), side: one.side, minute: one.minute ?? base.minute, price: one.price ?? base.price, after: one.after ?? base.after, afterAt: one.after === null || one.after === had?.after ? had?.afterAt ?? null : null }
+    return { ...base, ...(one.why && base.why === 'said' ? { why: one.why } : {}), ...(one.when ? { when: true } : {}), told: one.side === null && one.plain && one.after !== null ? 'known' : base.told, spans: joined([...(had && !shared(had) ? [...had.spans, ...one.says.map(spanOf)] : one.beats.map(spanOf)), cue]), side: one.side, minute: one.minute ?? (timeOfTaken(one, base.minute) ? null : base.minute), price: one.price ?? base.price, after: one.after ?? base.after, afterAt: one.after === null || one.after === had?.after ? had?.afterAt ?? null : null }
   })
   // "Took the 9:49 long, target hit and 10:16 long, order never hit": how the one before it ended is no word of this one.
   const owns = new Map(told.filter((one) => one.took).flatMap((one) => one.beats.map((i): [number, Told] => [i, one])))

@@ -600,6 +600,8 @@ function laterLines(clauses: readonly Clause[], stories: Stories, known: readonl
 }
 
 /** "Took the short at 9:05, then stopped": what came of the trade it stands behind, where the next one is told on a line or in a sentence of its own. */
+/** "+8 on the first, -4 | on the second": the figure right ahead of it is of that one. */
+const OF_WHICH = /^(?:(?:and|but) )*(?:on|off|with|from|for) (?:the|my) (?:first|second|third|last|other|1st|2nd|3rd|long|short)(?: (?:one|trade))?\b/
 const endsIt = (clause: Clause, of: Clause, next: Clause): boolean =>
   clause.cue === 'weak' && clause.line === of.line && (next.line !== clause.line || next.sentence !== clause.sentence || ONLY_AN_END.test(clause.words)) && endedIn(clause)
 
@@ -640,7 +642,7 @@ function carry(clauses: Clause[], targets: Array<Target | null>, why: Array<Set<
       if (cue >= 0) {
         boundary = cue
         // "last one | long again ...": words cut off in mid-flow by the new start go with it.
-        while (boundary - 1 > p && !clauses[boundary - 1]!.closed && clauses[boundary - 1]!.sentence === clauses[boundary]!.sentence && !(from.type !== 'day' && endedIn(clauses[boundary - 1]!))) boundary--
+        while (boundary - 1 > p && !clauses[boundary - 1]!.closed && clauses[boundary - 1]!.sentence === clauses[boundary]!.sentence && ((boundary === cue && OF_WHICH.test(clauses[boundary]!.words)) || !(from.type !== 'day' && endedIn(clauses[boundary - 1]!)))) boundary--
       }
       else {
         // The reason before the numbers, in one sentence: "saw displacement, took the long at ...".
