@@ -75,6 +75,13 @@ const SPOKEN_OF = /\b(?:that|besides|except(?: for)?|apart from|other than) (?:t
 /** Two Ins so close are one told twice ("long 6911.25 ... got in at 6911"). */
 const TWICE = 50
 
+/** How a trade ended, said in the shorthand of a log or in plain words: "stopped out", "tp", "target hit". */
+const endedIn = (clause: Clause): boolean => clause.closing || (clause.prices.length === 0 && (/\b(?:target|tp) (?:was |got )?hit\b/.test(clause.words) || CAME_TO.test(clause.words) || clause.words === 'tagged' || everydayEnd(clause.words) !== null))
+/** "... then tp, 9:55 long". */
+const ONLY_AN_END = /^(?:(?:and|then|finally|got|was|out|it) )*(?:tp|tpd|be|breakeven|target hit|hit (?:my |the )?target|tp hit|hit tp|stopped|stopped out|worked|stop hit|tagged)$/
+/** "6 points of heat then tp", "stop got tagged at be", "rest be": nothing but how the one told before came to its end. */
+const CAME_TO = /^(?:(?:and|then|the|my|points?|pts?|ticks?|of|took|some|a|bit|little|no|sat|through|with) )*(?:heat|drawdown)\b.* (?:tp|tpd|be|target|stopped)$|^(?:(?:and|then|the|my) )*(?:stop|sl) (?:was |got )?(?:hit|tagged|taken|triggered)(?: out)?(?: (?:at|for) (?:be|breakeven))?$|^(?:(?:and|then|the|my) )*(?:rest|runner|other half) (?:(?:was|went|got|stopped|out|closed|at|hit|to) )*(?:be|breakeven|tp|target|stopped|out)$/
+
 function storiesOf(clauses: Clause[], held: ReadonlySet<number>, alone: boolean): Stories {
   const story = clauses.map(() => -1)
   /** The number each story was told under, when it was. */
@@ -163,7 +170,7 @@ function storiesOf(clauses: Clause[], held: ReadonlySet<number>, alone: boolean)
       continue
     }
     if (!evidence) {
-      closing = closing || (clause.closing && count > 0 && !pending)
+      closing = closing || (count > 0 && !pending && endedIn(clause))
       continue
     }
     if (starts) {
@@ -187,7 +194,7 @@ function storiesOf(clauses: Clause[], held: ReadonlySet<number>, alone: boolean)
     fills = [...fills, ...clause.fills]
     outs = outs && ways.every((way) => way === 'out' || way === 'more')
     times += clause.times.length
-    closing = closing || clause.closing
+    closing = closing || endedIn(clause)
     direction = direction ?? clause.side ?? null
   }
   return { story, count, back }
@@ -594,7 +601,7 @@ function laterLines(clauses: readonly Clause[], stories: Stories, known: readonl
 
 /** "Took the short at 9:05, then stopped": what came of the trade it stands behind, where the next one is told on a line or in a sentence of its own. */
 const endsIt = (clause: Clause, of: Clause, next: Clause): boolean =>
-  clause.cue === 'weak' && clause.line === of.line && (next.line !== clause.line || next.sentence !== clause.sentence) && (clause.closing || everydayEnd(clause.words) !== null)
+  clause.cue === 'weak' && clause.line === of.line && (next.line !== clause.line || next.sentence !== clause.sentence || ONLY_AN_END.test(clause.words)) && endedIn(clause)
 
 /** The clauses without evidence of their own: with the trade being told, with the next one after a new start, or with the day. */
 function carry(clauses: Clause[], targets: Array<Target | null>, why: Array<Set<PieceWhy>>, quiet: ReadonlySet<number>): void {
@@ -633,12 +640,17 @@ function carry(clauses: Clause[], targets: Array<Target | null>, why: Array<Set<
       if (cue >= 0) {
         boundary = cue
         // "last one | long again ...": words cut off in mid-flow by the new start go with it.
-        while (boundary - 1 > p && !clauses[boundary - 1]!.closed && clauses[boundary - 1]!.sentence === clauses[boundary]!.sentence) boundary--
+        while (boundary - 1 > p && !clauses[boundary - 1]!.closed && clauses[boundary - 1]!.sentence === clauses[boundary]!.sentence && !(from.type !== 'day' && endedIn(clauses[boundary - 1]!))) boundary--
       }
       else {
         // The reason before the numbers, in one sentence: "saw displacement, took the long at ...".
         let start = q
         while (start - 1 > p && clauses[start - 1]!.sentence === clauses[q]!.sentence) start--
+        // ("Long at 9:39, target hit, short at 10:02 ...": how the one before it ended is no reason for the next.)
+        // ("Long at 9:39, moved to be, stop hit, 9:53 long ...": and what led up to that end.)
+        // ("10:04 long. perfect entry. +20, took the 10:12 long ...": so is what it made, where nothing said so before.)
+        const open = (i: number): boolean => i === p || !endedIn(clauses[i]!)
+        if (from.type !== 'day' && clauses[start]!.line === clauses[p]!.line && (start === p + 1 || (!endedIn(clauses[p]!) && clauses.slice(p, start).every((clause) => open(clause.i))))) for (let i = start; i < q; i++) if (endedIn(clauses[i]!)) start = i + 1
         boundary = start
       }
     }

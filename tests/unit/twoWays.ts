@@ -2,11 +2,14 @@
  * Finds a pattern that takes twice as long with every further word: a repeat whose inside reads the same letters in two
  * ways ("that" twice in one list, or "one trade" beside "one" and "trade"). On a row of such words it never comes back,
  * and Q reads no note any more. The inside of each repeat is laid out as a graph of its letters; where two ways round it
- * read the same text, that text is written out and tried for real.
+ * read the same text, that text is written out, and the ways to read it are gone through one by one as the engine does.
+ * They are counted and not timed: a busy machine must not change the answer.
  */
 interface Letters { not: boolean; chars: ReadonlySet<string> }
 type Part =
   | { t: 'none' }
+  | { t: 'edge'; holds: (text: readonly string[], at: number) => boolean }
+  | { t: 'look'; behind: boolean; not: boolean; of: Part }
   | { t: 'letter'; set: Letters }
   | { t: 'ways'; ways: Part[] }
   | { t: 'row'; parts: Part[] }
@@ -34,6 +37,7 @@ function together(sets: readonly Letters[]): Letters {
 function repeatsIn(source: string, flags: string): Repeat[] {
   const found: Repeat[] = []
   const whole = /[uv]/.test(flags)
+  const lines = flags.includes('m')
   let at = 0
   const letter = (set: Letters): Part => ({ t: 'letter', set: flags.includes('i') ? only([...set.chars].flatMap((char) => [char, char.toLowerCase(), char.toUpperCase()]), set.not) : set })
   const plain = (): Letters => {
@@ -75,17 +79,23 @@ function repeatsIn(source: string, flags: string): Repeat[] {
     else if (source[at] === '?') at = source.indexOf(source[at + 1] === '<' ? '>' : ':', at) + 1
     const inside = ways()
     at++
-    return looks ? { t: 'none' } : inside
+    return looks ? { t: 'look', behind: looks[0].includes('<'), not: looks[0].endsWith('!'), of: inside } : inside
   }
   const one = (): Part => {
     const char = source[at]!
     if (char === '(') { at++; return group() }
     if (char === '[') { at++; return letter(anyOf()) }
-    if (char === '^' || char === '$') { at++; return { t: 'none' } }
+    if (char === '^') { at++; return { t: 'edge', holds: (text, i) => i === 0 || (lines && text[i - 1] === '\n') } }
+    if (char === '$') { at++; return { t: 'edge', holds: (text, i) => i === text.length || (lines && text[i] === '\n') } }
     if (char === '.') { at++; return letter(only('\n\r', true)) }
     if (char !== '\\') return letter(plain())
     at++
-    const back = /^(?:[bB]|[1-9]\d*|k<[^>]*>)/.exec(source.slice(at, at + 40))
+    if (/[bB]/.test(source[at]!)) {
+      const not = source[at++] === 'B'
+      const inWord = (text: readonly string[], i: number): boolean => text[i] !== undefined && WORD.includes(text[i])
+      return { t: 'edge', holds: (text, i) => (inWord(text, i - 1) !== inWord(text, i)) !== not }
+    }
+    const back = /^(?:[1-9]\d*|k<[^>]*>)/.exec(source.slice(at, at + 40))
     if (!back) return letter(escaped())
     at += back[0].length
     return { t: 'none' }
@@ -125,7 +135,7 @@ function graphOf(part: Part): { letters: Letters[]; next: Array<Map<number, numb
     return { empty: a.empty && b.empty, first: a.empty ? [...a.first, ...b.first] : a.first, last: b.empty ? [...a.last, ...b.last] : b.last }
   }
   const walk = (one: Part): Ends => {
-    if (one.t === 'none') return { empty: true, first: [], last: [] }
+    if (one.t === 'none' || one.t === 'edge' || one.t === 'look') return { empty: true, first: [], last: [] }
     if (one.t === 'letter') { next.push(new Map()); const id = letters.push(one.set) - 1; return { empty: false, first: [id], last: [id] } }
     if (one.t === 'row') return one.parts.map(walk).reduce(behind, { empty: true, first: [], last: [] })
     if (one.t === 'ways') { const all = one.ways.map(walk); return { empty: all.some((way) => way.empty), first: all.flatMap((way) => way.first), last: all.flatMap((way) => way.last) } }
@@ -153,7 +163,7 @@ const LIKED = ['bcdq xk5.,', 'z e7a', 'sty9 -']
 const MOST = 60
 /** Texts that go round a repeat in two ways, as far as the letters alone can say. */
 function* rounds(repeat: Repeat): Generator<{ before: string; round: string }> {
-  const { letters, next, first } = graphOf({ ...repeat, min: 0, max: Infinity })
+  const { letters, next, first } = graphOf(repeat)
   const n = letters.length
   for (const liked of LIKED) {
     const say = (id: number): string => shared(letters[id]!, letters[id]!, liked) ?? ''
@@ -201,36 +211,56 @@ function* rounds(repeat: Repeat): Generator<{ before: string; round: string }> {
   }
 }
 
-const NOWHERE = '\u0003'
-/** Whether a text said again and again takes this repeat at least twice as long each time: no more than some 40 ms are given to it. */
-function doubles(repeat: Repeat, flags: string, before: string, round: string): boolean {
-  let pattern: RegExp
-  // (Told alone, a repeat that speaks of a group outside of it is no pattern.)
-  try { pattern = new RegExp(`^${repeat.text.replace(/(?:[*+]|\{\d+,\d*\})\??$/, '*')}${NOWHERE}`, flags.replace(/[gy]/g, '')) } catch { return false }
-  const took = (times: number): number => {
-    const text = before + round.repeat(times)
-    const from = performance.now()
-    pattern.test(text)
-    return performance.now() - from
+/** So many letters looked at: a text the engine stays at as well. */
+const HOPELESS = 2_000_000
+/** In how many ways a repeat reads a text to its last letter: the engine takes them one after the other when what follows does not fit. */
+function readings(repeat: Repeat, text: readonly string[]): number {
+  let [all, steps, looking] = [0, 0, 0]
+  const walk = (one: Part, at: number, then: (at: number) => boolean): boolean => {
+    if (one.t === 'none') return then(at)
+    if (one.t === 'edge') return one.holds(text, at) && then(at)
+    if (one.t === 'ways') return one.ways.some((way) => walk(way, at, then))
+    if (one.t === 'letter') {
+      if (at === text.length || ++steps > HOPELESS || one.set.chars.has(text[at]!) === one.set.not) return false
+      if (at + 1 === text.length && looking === 0) all++
+      return then(at + 1)
+    }
+    if (one.t === 'row') {
+      const on = (i: number, from: number): boolean => (i === one.parts.length ? then(from) : walk(one.parts[i]!, from, (to) => on(i + 1, to)))
+      return on(0, at)
+    }
+    if (one.t === 'repeat') {
+      // (Once round without a letter is no way: the engine does not take it either.)
+      const again = (times: number, from: number): boolean =>
+        (times < one.max && walk(one.of, from, (to) => (to > from || times < one.min) && again(times + 1, to))) || (times >= one.min && then(from))
+      return again(0, at)
+    }
+    looking++
+    let seen = !one.behind && walk(one.of, at, () => true)
+    for (let from = at; one.behind && !seen && from >= 0; from--) seen = walk(one.of, from, (to) => to === at)
+    looking--
+    return seen !== one.not && then(at)
   }
-  let last = took(2)
-  for (let times = 4; times <= 34; times += 2) {
-    const now = took(times)
-    if (now > 8) return now > last * 2.4 && took(times + 2) > now * 2.4
-    last = now
-  }
-  return false
+  walk(repeat, 0, () => false)
+  return steps > HOPELESS ? Infinity : all
+}
+
+/** With two ways for every word, four words more make it sixteen times as many. (Where ways only add up, as in repeats side by side, it is two or three times.) */
+function doubles(repeat: Repeat, before: string, round: string, whole: boolean): boolean {
+  const ways = (times: number): number => { const text = before + round.repeat(times); return readings(repeat, whole ? [...text] : text.split('')) }
+  const few = ways(8)
+  return few === Infinity || (few > 0 && ways(12) >= few * 12)
 }
 
 /** The word on which a pattern doubles its time, and the repeat it stands in; null for a sound one. */
 export function doublesOn(source: string, flags = ''): { word: string; repeat: string } | null {
   for (const repeat of repeatsIn(source, flags)) {
+    const endless = { ...repeat, min: 0, max: Infinity }
     const tried = new Set<string>()
-    for (const { before, round } of rounds(repeat)) {
+    for (const { before, round } of rounds(endless)) {
       if (tried.has(round)) continue
       tried.add(round)
-      // (Asked twice: a machine that was busy for a moment is no fault of the pattern.)
-      if (doubles(repeat, flags, before, round) && doubles(repeat, flags, before, round)) return { word: round, repeat: repeat.text }
+      if (doubles(endless, before, round, /[uv]/.test(flags))) return { word: round, repeat: repeat.text }
     }
   }
   return null

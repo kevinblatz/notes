@@ -80,7 +80,7 @@ export function planDay(reading: DayReading, text: string, input: DayPlanInput, 
         forDay.push(piece.text)
         continue
       }
-      const told = read(entryFromWords(made, piece, input, options))
+      const told = made.toldApart ? wentSo(read(entryFromWords(made, piece, input, options)), made.outcome, config, apply) : read(entryFromWords(made, piece, input, options))
       // Several told as one stay that; every other is one trade, whatever its words make the one-trade reader take it for.
       plan.create.push(withDayAccounts(made.group ? told : numbersTell(oneTrade(told, config, apply), config, apply), input, options))
       // Seven told as one entry are seven trades of his.
@@ -144,6 +144,12 @@ function numbersTell(data: EntryData, config: JournalConfig, apply: { newId: () 
   const points = (data.exitPrice - data.entryPrice) * (data.direction === 'long' ? 1 : -1)
   const told = points > 0 ? 'win' : points < 0 ? 'loss' : 'breakeven'
   return told === data.outcome ? data : setByHand(data, 'outcome', null, config, apply)
+}
+
+/** How it went, as his words say it. */
+function wentSo(data: EntryData, outcome: EntryData['outcome'], config: JournalConfig, apply: { newId: () => string }): EntryData {
+  const next = setByHand(data, 'outcome', outcome, config, apply)
+  return outcome === null ? next : { ...next, origins: { ...next.origins, outcome: { from: 'words', key: `outcome:${outcome}` } } }
 }
 
 /**
@@ -246,10 +252,7 @@ function entryFromWords(made: WordTrade, piece: DayPiece, input: DayPlanInput, o
   if (made.exitMin !== null) data = setByHand(data, 'exitMin', made.exitMin, config, apply)
   // A result said in words ("for a loss") is read, not set by hand: the trade's own numbers, or
   // the file's when it fills this trade later, tell the result over it (math.ts outcomeOf).
-  if (made.outcome !== null) {
-    data = setByHand(data, 'outcome', made.outcome, config, apply)
-    data = { ...data, origins: { ...data.origins, outcome: { from: 'words', key: `outcome:${made.outcome}` } } }
-  }
+  if (made.outcome !== null) data = wentSo(data, made.outcome, config, apply)
   if (made.r !== null) data = { ...data, r: made.r, origins: { ...data.origins, r: { from: 'words', key: `r:${made.r}` } } }
   return data
 }

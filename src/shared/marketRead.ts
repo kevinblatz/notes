@@ -258,6 +258,9 @@ const PIECES: Array<[RegExp, (m: RegExpExecArray, around: Around) => Piece | nul
 /** Whether any piece could start with these words: one test before the list is walked. */
 const ANY_PIECE = new RegExp(PIECES.map(([pattern]) => `(?:${pattern.source})`).join('|'), 'u')
 
+/** The same of a longer run: does any piece stand at its head? */
+const ANY_HEAD = new RegExp(PIECES.map(([pattern]) => `(?:${pattern.source.replace(/\$$/, '(?= |$)')})`).join('|'), 'u')
+
 /** The longest run of words read as one piece. */
 const LOOK = 6
 
@@ -282,7 +285,7 @@ function chunksOf(tokens: Token[]): Chunk[] {
     let longest = ''
     const ends: number[] = []
     for (let k = i; k < end; k++) ends.push((longest += k > i ? ` ${tokens[k]!.t}` : tokens[k]!.t).length)
-    for (let length = end - i; length > 0 && !found; length--) {
+    for (let length = ANY_HEAD.test(longest) ? end - i : 0; length > 0 && !found; length--) {
       const words = longest.slice(0, ends[length - 1])
       if (!ANY_PIECE.test(words)) continue
       const around = { prev: word(i - 1), prev2: word(i - 1) === undefined ? undefined : word(i - 2), next: word(i + length) }

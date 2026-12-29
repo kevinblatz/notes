@@ -7,6 +7,7 @@ import { readMarket } from '@shared/marketRead'
 import { markOf } from '@shared/notMissed'
 import { everydayEnd, stopCameTo } from '@shared/reading/everydayEnd'
 import { everydayWhy, ofThen } from '@shared/reading/everydayWhy'
+import { headsAList } from '@shared/reading/listHead'
 import { reasonIn } from '@shared/reading/reason'
 import { namesOf, plainlyOne, type SetupTold } from '@shared/reading/sameSetup'
 import type { Speller } from '@shared/spelling'
@@ -46,7 +47,7 @@ function breaksOf(lines: readonly DayLine[]): string[] {
   let under = false
   return lines.map(({ text, noteId }, i) => {
     const item = under && noteId === lines[i - 1]!.noteId && OF_A_LIST.test(text) && text.trim().split(/\s+/).length <= ITEM_WORDS
-    under = item || NAMES_A_LIST.test(text)
+    under = item || NAMES_A_LIST.test(text) || headsAList(text)
     return i === 0 ? '' : item ? '\n' : BREAK
   })
 }
@@ -159,6 +160,8 @@ function together(spans: readonly Span[]): Span[] {
   return all
 }
 const wordsAt = (text: string, spans: readonly Span[]): string => spans.map(({ start, end }) => text.slice(start, end).trim()).join(' ')
+/** The same, each stretch on a line of its own: "+12" and what is said of it two trades later are no one sentence. */
+const apart = (text: string, spans: readonly Span[]): string => spans.map(({ start, end }) => text.slice(start, end).trim()).join('\n')
 /** What tells a setup from another one, with the words it is told in. */
 const setupIn = (words: string, { side, price, minute }: Pick<WordPass, 'side' | 'price' | 'minute'>): SetupTold => ({ side, price, minute, names: namesOf((readMarket(words)?.features ?? []).map(({ key }) => key)), told: 'plain' })
 
@@ -229,9 +232,9 @@ function entriesFrom(pieces: DayPiece[], reading: DayReading, text: string, inpu
   let n = 0
   // The trades the journal has are not read again: only what it does not have is made here, and none of it is kept.
   const plan = planDay({ ...reading, pieces, lift: [] }, text, { entries, dayRecord: null, config, context }, { now, newId: () => `told-${context.day}-${n++}`, speller })
-  return pieces.map((piece, i): Entry => ({ id: '', revision: 0, createdAt: now, updatedAt: now, deletedAt: null, data: bare(plan.create[i]!, piece.text, config) }))
+  return pieces.map((piece, i): Entry => ({ id: '', revision: 0, createdAt: now, updatedAt: now, deletedAt: null, data: bare(plan.create[i]!, apart(text, piece.spans), config, piece.to.type === 'new' && reading.made[piece.to.index]?.toldApart === true) }))
 }
-const bare = (data: EntryData, words: string, config: JournalConfig): EntryData => ({ ...data, outcome: endOf(data, words, config), legs: [], rules: [] })
+const bare = (data: EntryData, words: string, config: JournalConfig, toldApart: boolean): EntryData => ({ ...data, outcome: toldApart ? data.outcome : endOf(data, words, config), legs: [], rules: [] })
 
 /** How it ended goes by all he says of it: a word for it first ("up 10 points, then be"), then its points and its money, which only the journal keeps. */
 function endOf(data: EntryData, words: string, config: JournalConfig): Outcome | null {

@@ -26,9 +26,10 @@ import { byWord } from '../byWord'
 import type { Speller } from '../spelling'
 import { tokenize, type Tok } from '../trades/dayreader/scan'
 import * as LX from '../trades/reader/lexicon'
+import { listsUnder } from './listHead'
 import { mayBeNamed, NAMES, personAt } from './names'
 import { phraseAt, phraseList } from './phraseList'
-import { unslip } from './slip'
+import { unquoted, unslip } from './slip'
 
 export type Who = 'other' | 'tool' | 'we' | 'practice' | 'asked' | 'supposed' | 'tally' | 'count' | 'crowd' | 'other day'
 export interface WhoseSpan {
@@ -128,12 +129,37 @@ const DATED = /\d\/\d|(?<!\p{L})(?:mon|tue|tues|wed|weds|thu|thur|thurs|fri|sun|
 const namesSomeone = (text: string): boolean => (text.toLowerCase().match(/[a-z]+/g) ?? []).some(mayBeNamed)
 
 /** Every stretch that is not his trade as he tells it, in text order. */
-export function readWhose(text: string, context: WhoseContext = {}): WhoseSpan[] {
-  const any = ANY.test(text) || namesSomeone(text) || (context.day !== undefined && DATED.test(text))
-  if (!any && !context.speller) return []
-  const toks = context.toks ?? tokenize(text, context.speller ?? null)
-  const n = toks.map((tok) => (tok.kind === 'word' ? slipped(tok.w.replace(/['’]/g, ''), context.speller ?? null) : tok.kind === 'punct' ? tok.raw : '#'))
-  if (!any && !ANY.test(n.join(' '))) return []
+export const readWhose = (text: string, context: WhoseContext = {}): WhoseSpan[] => whoseWords(text, context)(context.day)
+
+/** The same for who asks twice, without the date of the write-up and with it: what the date has no part in is read once. */
+export function whoseWords(text: string, context: Omit<WhoseContext, 'day'> = {}): (day?: string) => WhoseSpan[] {
+  const some = ANY.test(text) || namesSomeone(text)
+  let words: { toks: Tok[]; n: string[]; some: boolean } | undefined
+  let owned: Owned | undefined
+  return (day) => {
+    const any = some || (day !== undefined && DATED.test(text))
+    if (!any && !context.speller) return []
+    if (!words) {
+      const toks = context.toks ?? tokenize(text, context.speller ?? null)
+      const n = toks.map((tok) => (tok.kind === 'word' ? slipped(unquoted(tok.w), context.speller ?? null) : tok.kind === 'punct' ? tok.raw : '#'))
+      words = { toks, n, some: some || ANY.test(n.join(' ')) }
+    }
+    if (!any && !words.some) return []
+    owned ??= ownersOf(words.toks, words.n)
+    const who = [...owned.who]
+    otherDay(words.toks, owned.n, owned.sentences, who, day ?? null)
+    return spansOf(words.toks, who)
+  }
+}
+
+/** Whose each word is, before the date is asked, with the words as that read them (a first name is "buddy") and the sentences. */
+interface Owned {
+  n: string[]
+  sentences: Array<[number, number]>
+  who: Array<Who | null>
+}
+function ownersOf(toks: Tok[], typed: readonly string[]): Owned {
+  const n = [...typed]
   // "Mike got long 7311": a first name that opens its clause, before what someone does or is, is a person as "my buddy" is.
   const said = [...n]
   n.forEach((word, k) => {
@@ -159,6 +185,8 @@ export function readWhose(text: string, context: WhoseContext = {}): WhoseSpan[]
     while (i < toks.length && toks[i]!.sentence === toks[t0]!.sentence) i++
     sentences.push([t0, i])
   }
+  // "Jakes trades today", "plan for tomorrow", and the list under it.
+  for (const { t0, t1, of } of listsUnder(toks, typed)) who.fill(of === 'theirs' ? 'other' : of === 'to come' ? 'supposed' : 'other day', t0, t1)
   others(toks, n, sentences, who)
   crowds(toks, n, sentences, who)
   followed(toks, n, who)
@@ -166,7 +194,10 @@ export function readWhose(text: string, context: WhoseContext = {}): WhoseSpan[]
   rules(toks, n, sentences, who)
   tallied(toks, n, sentences, who)
   practice(toks, n, sentences, who)
-  otherDay(toks, n, sentences, who, context.day ?? null)
+  return { n, sentences, who }
+}
+
+function spansOf(toks: Tok[], who: ReadonlyArray<Who | null>): WhoseSpan[] {
   const spans: WhoseSpan[] = []
   who.forEach((one, i) => {
     if (one === null) return
@@ -241,7 +272,7 @@ function others(toks: Tok[], n: string[], sentences: ReadonlyArray<[number, numb
         if (word !== 'they' && ['made', 'makes', 'lost', 'up', 'down'].includes(here(at)) && [1, 2, 3].some((step) => /^(pts?|points?|ticks|handles)$/.test(here(at + step)) || /^(pts?|ticks?)$/.test(toks[at + step]?.suffix ?? ''))) return null
         return does && !(word !== 'we' && his && !SAYS.has(here(at))) ? { who: word === 'we' || word === 'were' ? 'we' : 'other', from: k, next: at + 1, holds: true } : null
       }
-      const possessed = /['’]s$/.test(toks[k]!.raw) || (/s$/.test(word) && PEOPLE.has(word.slice(0, -1)) && (['long', 'short'].includes(here(k + 1)) || (TRADE_NOUNS.has(here(k + 1)) && here(k + 2) === ':')))
+      const possessed = toks[k]!.raw.endsWith("'s") || toks[k]!.raw.endsWith('’s') || (word.endsWith('s') && PEOPLE.has(word.slice(0, -1)) && (['long', 'short'].includes(here(k + 1)) || (TRADE_NOUNS.has(here(k + 1)) && here(k + 2) === ':')))
       // "Model b long 7304, tp hit": one of the indicator's own.
       const model = word === 'model' && /^[a-z]$/.test(here(k + 1)) && SIDE.has(here(k + 2)) && (number(k + 3) || (here(k + 3) === 'at' && number(k + 4)))
       const noun = possessed ? word.slice(0, -1) : word
@@ -872,7 +903,7 @@ export function withoutPractice(lines: ReadonlyArray<{ text: string; at: number 
     if (at !== null) last = at
     if (!on && !PRACTICE_ANY.test(text)) return text
     const toks = tokenize(text, speller)
-    const n = toks.map((tok) => (tok.kind === 'word' ? tok.w.replace(/['’]/g, '') : tok.raw))
+    const n = toks.map((tok) => (tok.kind === 'word' ? unquoted(tok.w) : tok.raw))
     const said = practiceAt(n, 0, n.length)
     if (on && another) {
       const back = backAt(toks, n, 0, n.length)

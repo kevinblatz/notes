@@ -599,7 +599,7 @@ function headOf(toks: Tok[], k: number): boolean {
   for (let j = k - 1; j >= 0 && toks[j]!.sentence === toks[k]!.sentence; j--) if (breaks(toks[j]!)) return false
   return true
 }
-const breaks = (tok: Tok): boolean => (tok.kind === 'punct' && /^[,;]$/.test(tok.raw)) || (tok.kind === 'word' && UNREAL_ENDS.has(tok.w))
+const breaks = (tok: Tok): boolean => (tok.kind === 'punct' && (tok.raw === ',' || tok.raw === ';')) || (tok.kind === 'word' && UNREAL_ENDS.has(tok.w))
 /** "passed on the first and took the second": "and" ("and i") before a verb of a trade he took. */
 const andTaken = (toks: Tok[], j: number): boolean => {
   const at = toks[j]!
@@ -713,7 +713,7 @@ function unrealOf(toks: Tok[], facts: readonly Fact[], letGone?: LetGo[]): Set<n
       continue
     }
     // "Wish i never took it": he did.
-    if (/^wish(?:ed)?$/.test(tok.w) && wordIn(toks, i + 1, i) === 'i' && letGo(i + 2) > 0) {
+    if ((tok.w === 'wish' || tok.w === 'wished') && wordIn(toks, i + 1, i) === 'i' && letGo(i + 2) > 0) {
       i += 1 + letGo(i + 2)
       continue
     }
@@ -1132,15 +1132,32 @@ const MARKET = /\b(?:price|displace\w*|fvg|ifvg|sweep|swept|liquidity|highs?|low
 const TOTAL_OF = /\b(?:(?:on|for|over) the (?:day|week|month|session|morning)|gross|all together|altogether)\b/
 const STANDING = new RegExp(`\\b(?:evals?|funded|combine|${LX.ACCOUNT_NOUNS})\\b(?: \\S+){0,4} (?:up|down|at|sits|sitting)\\b|\\b(?:up|down|green|red)(?: \\S+){0,3} (?:on|in) (?:\\S+ ){0,3}(?:evals?|funded|combine|${LX.ACCOUNT_NOUNS})\\b`)
 const RUNNING = /\b(?:was|were|im|i'm|been|be) (?:\S+ ){0,2}(?:up|down)\b.*\b(?:now|then|ended|finished|and gave|gave)\b|\bpeaked\b.*\b(?:now|ended|finished|closed|gave)\b/
+/** "Stopped out for 8. still green by 5 points": how the day stands. */
+const STILL_GREEN = /^(?:(?:and|but|so|im|i|am|was|were|thats|that|leaves|me|at|least) )*still (?:green|red|positive|negative|profitable|in the (?:green|red))\b/
+/** "2 winners 1 loser", "one win and one loss": how many of each, and not how one of them went. */
+const SO_MANY_EACH = /^(?:(?:so|and|today|total|overall|went|day|the|of|with|for|one|two|three) )*(?:wins?|winners?|green|won|loss(?:es)?|losers?|red|lost) (?:(?:and|then|today|on|the|day|total|overall|one|two|three) )*(?:wins?|winners?|green|won|loss(?:es)?|losers?|red|lost|be|breakeven)(?: (?:today|on|the|day|total|overall))*$/
+const COUNT_WORDS = new Set(['one', 'two', 'three'])
+function soManyEach(toks: Tok[], t0: number, t1: number): boolean {
+  let counts = 0
+  for (let k = t0; k < t1; k++) if (toks[k]!.kind === 'num' || COUNT_WORDS.has(toks[k]!.w)) counts++
+  if (counts < 2) return false
+  const own = toks.slice(t0, t1)
+  if (!SO_MANY_EACH.test(own.filter((tok) => tok.kind === 'word').map((tok) => tok.w).join(' '))) return false
+  // ("1st and 3rd won, 2nd and 4th lost" says which.)
+  return !own.some((tok) => /^\d+(?:st|nd|rd|th)$/i.test(tok.raw))
+}
 function saysTotal(toks: Tok[], t0: number, t1: number): boolean {
   const own = toks.slice(t0, t1)
   if (!own.some((tok) => tok.kind === 'num')) return false
   const words = own.filter((tok) => tok.kind === 'word').map((tok) => tok.w).join(' ')
+  if (STILL_GREEN.test(words)) return true
   // "New highs on the day": how far the market went. A total has a sign, a currency, or "up" and "down" before its number.
   const counted = own.some((tok, k) => tok.kind === 'num' && (!!tok.mark && tok.mark !== '#' || (own[k - 1]?.kind === 'word' && MONEY_PREV.has(own[k - 1]!.w))))
   return counted && (TOTAL_OF.test(words) || STANDING.test(words) || RUNNING.test(words))
 }
 
+const THEN_NEXT = new Set(['and', 'then', 'plus', 'but'])
+const HOW_ENDED = new Set(['tp', 'tpd', 'be', 'breakeven', 'stopped', 'win', 'winner', 'loss', 'loser', 'worked', 'won', 'lost', 'sl', 'scratched', 'scratch', 'pts', 'points', 'ticks'])
 /** `edges`: tokens a clause must start at, whatever stands there (where the words of a setup he passed on start and end). */
 export function clausesOf(text: string, toks: Tok[], facts: Fact[], edges: ReadonlySet<number> = new Set()): Clause[] {
   if (toks.length === 0) return []
@@ -1151,7 +1168,7 @@ export function clausesOf(text: string, toks: Tok[], facts: Fact[], edges: Reado
     const had = cut.get(i)
     cut.set(i, had === 'strong' || cue === 'strong' ? 'strong' : had ?? cue)
   }
-  const starts = (i: number): boolean => i === 0 || edges.has(i) || toks[i]!.sentenceFirst || toks[i]!.lineFirst || (toks[i - 1]!.kind === 'punct' && /^[,;]$/.test(toks[i - 1]!.raw))
+  const starts = (i: number): boolean => i === 0 || edges.has(i) || toks[i]!.sentenceFirst || toks[i]!.lineFirst || (toks[i - 1]!.kind === 'punct' && (toks[i - 1]!.raw === ',' || toks[i - 1]!.raw === ';'))
   let lastCue = -1
   let lastCut = 0
   toks.forEach((tok, i) => {
@@ -1175,6 +1192,8 @@ export function clausesOf(text: string, toks: Tok[], facts: Fact[], edges: Reado
       if (!(CONNECTIVES.has(before.w) || (ordinal && (before.w === 'the' || before.w === 'my' || before.w === 'that' || before.w === 'for' || before.w === 'on')))) break
       at--
     }
+    // "9:58 short again, +7": the time at the head of its line is of it.
+    if (at > 0 && toks[at - 1]!.kind === 'time' && toks[at - 1]!.sentence === tok.sentence && starts(at - 1) && (cut.get(at - 1) ?? null) === null) at--
     // "B minus on the second, ...": a few words before the number that open its sentence are of it too.
     if (ordinal?.kind === 'ordinal') {
       let head = at
@@ -1183,6 +1202,15 @@ export function clausesOf(text: string, toks: Tok[], facts: Fact[], edges: Reado
     }
     open(at, cue)
     lastCut = at
+  })
+  // "9:44 long +9 and 9:50 short -8", "tp and nice long at 9:57": behind how one ended the "and" begins the next.
+  toks.forEach((tok, i) => {
+    if (i === 0 || cut.has(i) || tok.kind !== 'word' || !THEN_NEXT.has(tok.w) || toks[i - 1]!.sentence !== tok.sentence) return
+    const before = toks[i - 1]!
+    const ended = before.kind === 'num' ? before.mark === '+' || before.mark === '-' || before.mark === '−' : before.kind === 'word' && (HOW_ENDED.has(before.w) || (before.w === 'tagged' && toks[i - 2]?.raw === ',') || (['hit', 'out', 'tagged'].includes(before.w) && ['target', 'tp', 'stop', 'sl', 'got', 'stopped', 'taken', 'knocked', 'wicked', 'tagged'].includes(toks[i - 2]?.w ?? '')))
+    if (!ended) return
+    const ahead = [1, 2, 3, 4, 5].map((n) => factAt.get(i + n)).filter((fact, n) => fact !== undefined && toks[i + 1 + n]!.sentence === tok.sentence && !toks.slice(i + 1, i + 1 + n).some((other) => other.kind === 'punct' && /^[,;]$/.test(other.raw)))
+    if (ahead.some((fact) => fact!.kind === 'time') && ahead.some((fact) => fact!.kind === 'side')) cut.set(i, null)
   })
   // "Confidence 4/5 on the long 2/5 on the short": what he says of each of two, side by side.
   let named = -1
@@ -1251,7 +1279,7 @@ export function clausesOf(text: string, toks: Tok[], facts: Fact[], edges: Reado
     let t1 = t0
     while (t1 < toks.length && toks[t1]!.sentence === toks[t0]!.sentence) t1++
     const told = facts.some((fact) => fact.tok >= t0 && fact.tok < t1 && ((fact.kind === 'price' && !fact.level) || fact.kind === 'side' || fact.kind === 'time' || fact.kind === 'ordinal'))
-    if (!told && saysTotal(toks, t0, t1)) totals.add(toks[t0]!.sentence)
+    if ((!told && saysTotal(toks, t0, t1)) || (t0 > 0 && soManyEach(toks, t0, t1))) totals.add(toks[t0]!.sentence)
     t0 = t1
   }
   const clauses: Clause[] = []

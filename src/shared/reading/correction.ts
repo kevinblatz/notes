@@ -19,7 +19,7 @@ import type { Speller } from '../spelling'
 import { tokenize, type Tok } from '../trades/dayreader/scan'
 import * as LX from '../trades/reader/lexicon'
 import { phraseAt, phraseList } from './phraseList'
-import { unslip } from './slip'
+import { unquoted, unslip } from './slip'
 
 export type FixKind = 'price' | 'side' | 'market' | 'size' | 'time'
 export type FixRole = 'entry' | 'exit' | 'stop' | 'target' | null
@@ -113,7 +113,7 @@ export function readCorrections(text: string, context: { speller?: Speller | nul
   const out: CorrectionReading = { open: [], edits: [], dead: [], notThat: [], otherDay: null, again: [] }
   const toks = context.toks ?? tokenize(text, context.speller ?? null)
   const speller = context.speller ?? null
-  const n = toks.map((tok) => (tok.kind === 'word' ? slipped(tok.w.replace(/['’]/g, ''), speller) : tok.kind === 'num' ? `${tok.raw.toLowerCase()}` : ''))
+  const n = toks.map((tok) => (tok.kind === 'word' ? slipped(unquoted(tok.w), speller) : tok.kind === 'num' ? `${tok.raw.toLowerCase()}` : ''))
   if (!n.some((word) => ANY.has(word))) return out
   const sameLine = (a: number, b: number): boolean => toks[a]?.line === toks[b]?.line
 

@@ -240,7 +240,7 @@ export function looseTerm(text: string): { from: number; to: number; code: strin
 
 /** Each name as a pattern: one or more spaces or a hyphen between words, an optional one where written " ?". */
 const namePattern = (words: string): string => words.replace(/ \?/g, '\u0001').replace(/ /g, '[ -]+').replace(/\u0001/g, '[ -]?').replace(/'/g, "['’]")
-const SPELLED_OUT_RE = new RegExp(SPELLED_OUT.map(([words], index) => `(?<t${index}>${namePattern(words)})`).join('|'), 'giu')
+const SPELLED_OUT_RE = new RegExp(`(?<![\\p{L}\\p{N}])(?:${SPELLED_OUT.map(([words], index) => `(?<t${index}>${namePattern(words)})`).join('|')})`, 'giu')
 
 export interface SpelledOutTerm {
   from: number
@@ -256,7 +256,7 @@ export function spelledOutTerms(text: string): SpelledOutTerm[] {
     const from = match.index
     const to = from + match[0].length
     // Whole words only: not "unequal highs" or "fair value gapping".
-    if (/[\p{L}\p{N}]/u.test(text[from - 1] ?? '') || /[\p{L}\p{N}]/u.test(text[to] ?? '')) continue
+    if (/[\p{L}\p{N}]/u.test(text[to] ?? '')) continue
     const group = Object.entries(match.groups ?? {}).find(([, value]) => value !== undefined)
     if (group) found.push({ from, to, code: SPELLED_OUT[Number(group[0].slice(1))]![1] })
   }

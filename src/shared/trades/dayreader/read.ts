@@ -21,7 +21,7 @@ import { readCorrections, type Correction, type CorrectionReading, type Edit } f
 import { readPasses, type Pass } from '../../reading/pass'
 import { readUndone, tookAfterAll, type Undone } from '../../reading/undone'
 import { namesOf, whichSetup, type SetupTold } from '../../reading/sameSetup'
-import { readWhose, type WhoseSpan } from '../../reading/whose'
+import { whoseWords, type WhoseSpan } from '../../reading/whose'
 import { momentOf } from '../time'
 import type { Hundredths } from '../types'
 import { aheadIn } from './ahead'
@@ -91,8 +91,10 @@ export function readDay(text: string, given: readonly DayTrade[], context: DayCo
   if (toks.length === 0) return { pieces: [], made: [], passed: [], clock: null, silent: sorted.map((trade) => trade.id) }
   const knownPrices = sorted.flatMap((trade) => [trade.entry, trade.exit]).filter((value): value is number => value !== null)
   const family = context.instrument === 'NQ' || context.instrument === 'MNQ' ? 'NQ' : context.instrument === 'ES' || context.instrument === 'MES' ? 'ES' : null
+  const whoseIn = whoseWords(text, { speller: context.speller ?? null, toks })
+  const byHow = byResult(toks)
   // The setups he let go, by the token: which of them its word belongs to, or 'day' for one that is asked, practised or of another day.
-  const { passes: letGone, held, first, account } = readPasses(text, { speller: context.speller ?? null, instrument: context.instrument, prices: knownPrices, toks, written: context.written, day: true })
+  const { passes: letGone, held, first, account } = readPasses(text, { speller: context.speller ?? null, instrument: context.instrument, prices: knownPrices, toks, written: context.written, day: true, known: { whose: whoseIn, results: byHow } })
   // "Froze on the 7330 short, shouldve cut it sooner", "the 9:20 short i overthought": said as often of a trade he is in. Where the
   // day has that one, they are its words, and nothing was let go.
   const itsTrade = (pass: Pass): boolean => {
@@ -113,7 +115,7 @@ export function readDay(text: string, given: readonly DayTrade[], context: DayCo
   }
   const passes = letGone.filter((pass) => !itsTrade(pass))
   const undone = undoneOf(readUndone(text, { speller: context.speller ?? null, toks }), sorted, context.offsets)
-  const whose = readWhose(text, { speller: context.speller ?? null, toks, day: context.day })
+  const whose = whoseIn(context.day)
   const notHis = whose.filter((span) => span.who !== 'asked' && span.who !== 'supposed')
   const read = factsOf(toks, levelOf(toks, knownPrices, family))
   const ahead = aheadIn(toks, read, knownPrices)
@@ -187,7 +189,7 @@ export function readDay(text: string, given: readonly DayTrade[], context: DayCo
   const mood = moodsIn(context.config)
   const every = clausesOf(text, toks, facts, cuts).map((clause) => (onlyThought[clause.t0] ? { ...clause, cue: null, took: false, closing: false, entryWord: false, words: '' } : { ...clause, mood: mood.test(clause.words) }))
   // "Lost one forcing a long that never set up": his side and how it went tell a trade, with no number at all.
-  const results = byResult(toks).filter(({ side }) => goneTo[side] === null && !onlyThought[side])
+  const results = byHow.filter(({ side }) => goneTo[side] === null && !onlyThought[side])
   const clauses = every.filter((clause) => goneTo[clause.t0] === null).map((clause, i) => {
     const own = results.find(({ side }) => side >= clause.t0 && side < clause.t1)
     if (!own) return { ...clause, i }

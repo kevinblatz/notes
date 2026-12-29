@@ -26,7 +26,7 @@ import { allFacts, hisTaking, letGoIn, levelOf, tokenize, tookNoTrade, type Tok 
 import { besideOnly, otherScale } from './beside'
 import * as LX from '../trades/reader/lexicon'
 import type { DayKey, Direction, Hundredths } from '../trades/types'
-import { byResult } from './byResult'
+import { byResult, type ByResult } from './byResult'
 import type { Fact } from './fact'
 import { ofThen } from './everydayWhy'
 import { aheadOf, clauseBefore, farthest, noMove, signedFor } from './howFar'
@@ -101,6 +101,8 @@ export interface PassContext {
   written?: ReadonlyArray<Span & { minute: number }>
   /** The day reader asks: the words are a day told, and are also read as one (reading/account.ts). */
   day?: boolean
+  /** What the day reader has read of `toks` itself, for these not to be read twice: whose words they are, and the trades told by how they went. */
+  known?: { whose: () => WhoseSpan[]; results: readonly ByResult[] }
 }
 export interface PassReading {
   passes: Pass[]
@@ -498,11 +500,12 @@ export function readPasses(text: string, context: PassContext = {}): PassReading
   if (!/[a-z]/i.test(text)) return EMPTY
   const toks = oneBreak(context.toks ?? tokenize(text, context.speller ?? null))
   const norm = normOf(toks, context.speller)
+  const known = toks === context.toks ? context.known : undefined
   let read: WhoseSpan[] | undefined
-  const whoseIn = (): WhoseSpan[] => (read ??= readWhose(text, { speller: context.speller ?? null, toks }))
+  const whoseIn = (): WhoseSpan[] => (read ??= known ? known.whose() : readWhose(text, { speller: context.speller ?? null, toks }))
   let seen: ReturnType<typeof readMarket> | undefined
   const marketIn = (): ReturnType<typeof readMarket> => (seen === undefined ? (seen = readMarket(text)) : seen)
-  const took = tookByResult(toks, whoseIn)
+  const took = tookByResult(toks, known?.results ?? byResult(toks), whoseIn)
   const core = readEach(text, context, toks, norm, took, whoseIn, marketIn)
   const story = core.passes.length === 0 && !MAY_NAME_ONE.test(text) ? core : putTogether(text, toks, core, {
     norm, took, otherDay, practice: saysPractice(text), written: context.written,
@@ -523,8 +526,7 @@ export function readPasses(text: string, context: PassContext = {}): PassReading
 const MAY_BE_SCARED = /scare|afraid|nervous|hesita|froze|spook|chicken|puss|bitch|balls|guts|watched|too (?:slow|late)|didn|never/i
 
 /** The sides of trades he tells by how they went ("lost one forcing a long that never set up"): he was in each of them. */
-function tookByResult(toks: Tok[], whoseIn: () => WhoseSpan[]): ReadonlySet<number> {
-  const results = byResult(toks)
+function tookByResult(toks: Tok[], results: readonly ByResult[], whoseIn: () => WhoseSpan[]): ReadonlySet<number> {
   if (results.length === 0) return new Set()
   const theirs = whoseIn().filter((span) => span.who !== 'count')
   return new Set(results.map((one) => one.side).filter((side) => {
@@ -562,7 +564,7 @@ export function normOf(toks: readonly Tok[], speller: PassContext['speller']): s
     if (word !== 'passed' || toks.some((tok, n) => tok.line === line && n !== k && (tok.kind !== 'punct' || tok.raw === ':'))) continue
     if (toks.some((tok, n) => tok.line > line && tok.line <= line + 12 && (ENDED_AS.has(norm[n]!) || (tok.kind === 'num' && /^[+-]/.test(tok.raw))))) norm[k] = 'cleared'
   }
-  return theShortWay(norm, (k) => toks[k]!.sentence)
+  return theShortWay(norm, (k) => toks[k]!.sentence, (k) => toks[k]!.kind === 'num' && (toks[k]!.mark === '+' || toks[k]!.mark === '-'))
 }
 const ENDED_AS = set('out|won|lost|stopped|closed|covered|winner|loser')
 

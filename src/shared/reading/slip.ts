@@ -6,6 +6,9 @@
  */
 import { isSwap, type Speller } from '../spelling'
 
+/** A word without its apostrophes: "didn't" as "didnt". */
+export const unquoted = (word: string): string => (word.includes("'") || word.includes('’') ? word.replace(/['’]/g, '') : word)
+
 export function unslip(words: Iterable<string>): (typed: string, speller: Speller | null) => string {
   const known = new Set(words)
   const long = [...known].filter((word) => word.length >= 5 && /^[a-z]+$/.test(word))

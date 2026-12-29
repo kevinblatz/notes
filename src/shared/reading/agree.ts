@@ -9,6 +9,9 @@ import { isLogged, OUT_WORDS, OUTRIGHT, type Account, type Told } from './accoun
 import type { Pass, PassReading, Span } from './pass'
 import { PLAIN } from './story'
 
+/** "And the 10:20 short": no more than which one. */
+const BARE = /^ (?:(?:and|also|then|plus|the|a|my|another|that|both) )*(?:#t (?:and )?)*(?:\w+ )?(?:longs?|shorts?|one)(?: (?:at |around )?#t)?(?: (?:too|also|as well|both|today))* $/
+
 export function withAccount(read: PassReading, account: Account, toks: readonly Tok[]): PassReading {
   const { beats, told } = account
   const mine = told.filter((one) => !one.took)
@@ -64,9 +67,18 @@ export function withAccount(read: PassReading, account: Account, toks: readonly 
     const says = (other: Told): boolean => at !== null && other.beats.some((i) => spanOf(i).from < at.to && at.from < spanOf(i).to)
     return !says(one) && told.some((other) => other !== one && says(other))
   }
+  /** Why, read in words that are told of another one: "missed the 10:42 short / missed the 10:57 short, on the phone". */
+  const whyOfAnother = (one: Told, { why, cue: at }: Pass): boolean => {
+    const says = (other: Told): boolean => [other.cue, ...other.beats].some((i) => spanOf(i).from < at.to && at.from < spanOf(i).to)
+    // ("Missed the 9:05 and 9:40 longs, was scared", "passed on the 9:40 long and the 10:20 short": of the both of them.)
+    // (Not where it stands between them, "skipped the 9:45 long, too choppy and the 9:56 long went without me", or where more is said of this one.)
+    const why0 = beatAt(at.from)
+    const ledBy = at.from < spanOf(one.cue).from && beats[why0]?.sentence === beats[one.cue]!.sentence && BARE.test(beats[one.cue]!.s) && !told.some((other) => other !== one && other.cue < why0 && beats[other.cue]!.sentence === beats[one.cue]!.sentence)
+    return why !== 'said' && !ledBy && !says(one) && told.some((other) => other !== one && says(other) && !(other.when && beats[other.cue]!.sentence === beats[one.cue]!.sentence))
+  }
   const passes = mine.filter((one) => pairs.has(one) || adds(one)).map((one): Pass => {
     const found = pairs.get(one)
-    const had = found && ofAnother(one, found) ? { ...found, after: null, afterAt: null } : found
+    const had = found && { ...found, ...(ofAnother(one, found) ? { after: null, afterAt: null } : {}), ...(whyOfAnother(one, found) ? { why: 'said' as const, cue: spanOf(one.cue) } : {}) }
     const cue = spanOf(one.cue)
     // ("Froze on the 7330 short" may be said of one he is in. "Watched the long go" is not.)
     const base: Pass = had ? { ...had, soft: had.soft && !(one.plain && OUTRIGHT.test(beats[one.cue]!.s)) } : { ...PLAIN, cue, spans: joined(one.beats.map(spanOf)) }
@@ -78,8 +90,19 @@ export function withAccount(read: PassReading, account: Account, toks: readonly 
     if (had && inThat(one)) return had
     if (had && (!day || atItsPrice(had))) return { ...had, side: had.side ?? one.side, minute: had.minute ?? one.minute, price: one.sided && one.price !== null && day ? one.price : had.price ?? one.price, after: had.after ?? one.after }
     // "The second one i let go, went 40 points": he never says which side, and it is one all the same.
-    return { ...base, ...(one.when ? { when: true } : {}), told: one.side === null && one.plain && one.after !== null ? 'known' : base.told, spans: joined([...(had && !shared(had) ? [...had.spans, ...one.says.map(spanOf)] : one.beats.map(spanOf)), cue]), side: one.side, minute: one.minute ?? base.minute, price: one.price ?? base.price, after: one.after ?? base.after, afterAt: one.after === null || one.after === had?.after ? had?.afterAt ?? null : null }
+    return { ...base, ...(one.why && base.why === 'said' ? { why: one.why } : {}), ...(one.when ? { when: true } : {}), told: one.side === null && one.plain && one.after !== null ? 'known' : base.told, spans: joined([...(had && !shared(had) ? [...had.spans, ...one.says.map(spanOf)] : one.beats.map(spanOf)), cue]), side: one.side, minute: one.minute ?? base.minute, price: one.price ?? base.price, after: one.after ?? base.after, afterAt: one.after === null || one.after === had?.after ? had?.afterAt ?? null : null }
   })
+  // "Took the 9:49 long, target hit and 10:16 long, order never hit": how the one before it ended is no word of this one.
+  const owns = new Map(told.filter((one) => one.took).flatMap((one) => one.beats.map((i): [number, Told] => [i, one])))
+  for (const [at, one] of mine.filter((one) => pairs.has(one) || adds(one)).entries()) {
+    const start = Math.min(one.cue, ...one.beats)
+    const theirs = [...owns.keys()].filter((i) => i < start && beats[i]!.sentence === beats[start]!.sentence && !one.beats.includes(i))
+    if (theirs.length === 0) continue
+    const till = spanOf(Math.max(...theirs)).to
+    const pass = passes[at]!
+    const spans = pass.spans.filter((span) => span.to > till).map((span) => (span.from < till ? { from: toks.find((tok) => tok.from >= till)!.from, to: span.to } : span))
+    if (spans.length > 0 && spans[0]!.from <= pass.cue.from) passes[at] = { ...pass, spans }
+  }
   // What only reading/pass.ts finds stays, but for a plan, a rule, a friend's, another day's; and of a day told at length, what the day says.
   passes.push(...free.filter((pass) => {
     const cue = beatAt(pass.cue.from)

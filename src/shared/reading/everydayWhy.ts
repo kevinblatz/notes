@@ -26,7 +26,7 @@ const CHOSE = rx(
     '|too choppy|stop (?:\\w+ ){0,3}too (?:big|wide|large|far)|too (?:big|wide|large) (?:of )?a stop' +
     '|(?:didnt|doesnt|did not) (?:\\w+ )?(?:meet|fit|match|check|tick) (?:\\w+ ){0,3}(?:rules?|plan|model|criteria|box|boxes|checklist|playbook)' +
     '|(?:not|wasnt|isnt) (?:really |quite |exactly )?(?:in |part of |on )?my (?:setup|model|plan|playbook|list|kind of \\w+)|(?:against|outside) my (?:rules?|plan|bias|model|window|hours|time)' +
-    '|(?:max|daily) (?:loss|limit|trades?|drawdown)|maxed out|(?:daily|days|day) (?:goal|target)' +
+    '|(?:max|daily) (?:loss|limit|trades?|drawdown)|maxed out|(?:daily|days|day) (?:goal|target)|(?:had|hit|made|got|reached) my (?:goal|number|money|target (?:already|for the day|for today))' +
     `|${NOT_THE_MARKET}(?:was |already |im |being ){1,2}green (?:on|for) the (?:day|week)|(?:was|already) (?:done|finished) (?:(?:for|with) (?:the day|today|trading)|by then)` +
     '|waiting (?:for|on) (?:\\w+ ){0,3}(?:confirmation|shift|mss|cisd|displacement|close|signal|news|trigger)'
 )

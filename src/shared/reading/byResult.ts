@@ -12,6 +12,7 @@
 import type { Tok } from '../trades/dayreader/scan'
 import type { Direction } from '../trades/types'
 import { noResultAt } from './noResult'
+import { unquoted } from './slip'
 
 export interface ByResult {
   /** Where its side is said. */
@@ -64,7 +65,7 @@ const TO_SIDE = set(
 const NOT_SO = set('wouldve|would|couldve|could|might|if|dont|didnt|not|never|almost|nearly|without|afraid|scared|unless|until|till|avoid|hate|want|wanna|havent|hadnt|cant|wont|should|shouldve|no|instead|rather|than|gonna|will|ill|id|risk|worried|missed|skipped|passed|avoided|dodged|glad')
 /** What a stretch about a trade ends at: another one begins, or what he let go. */
 const ENDS = set('instead|missed|skipped|passed|miss|then|but|however|ignored|watched')
-const word = (tok: Tok): string => (tok.kind === 'word' ? tok.w.replace(/['’]/g, '') : tok.kind === 'num' ? '#n' : tok.kind === 'time' ? '#t' : tok.raw)
+const word = (tok: Tok): string => (tok.kind === 'word' ? unquoted(tok.w) : tok.kind === 'num' ? '#n' : tok.kind === 'time' ? '#t' : tok.raw)
 
 export function byResult(toks: readonly Tok[]): ByResult[] {
   const out: ByResult[] = []
@@ -78,7 +79,7 @@ export function byResult(toks: readonly Tok[]): ByResult[] {
     while (t1 < toks.length && toks[t1]!.sentence === toks[t0]!.sentence) t1++
     const line = words.slice(t0, t1).join(' ')
     for (let k = t0; k < t1; k++) {
-      if (/^(?:long|short)$/.test(words[k]!) && MISSED_IT.test(words.slice(t0, k).join(' '))) gone = { direction: SIDES[words[k]!]!, line: k }
+      if ((words[k] === 'long' || words[k] === 'short') && MISSED_IT.test(words.slice(t0, k).join(' '))) gone = { direction: SIDES[words[k]!]!, line: k }
       if (!gone || k <= gone.line || !GETS_IN_BY.test(words[k]!)) continue
       const after = GOT_IN_AFTER.exec(words.slice(k, t1).join(' '))
       if (!after || NOT_SO.has(words[k - 1] ?? '') || words[k - 1] === 'he' || words.slice(k, t1).some((one) => Object.hasOwn(SIDES, one)) || toks.slice(k, t1).some((tok, n) => tok.kind === 'num' && !tok.suffix && !UNIT.test(words[k + n + 1] ?? ''))) continue
@@ -116,6 +117,7 @@ const HE_TOOK = /^(?:(?:at )?#t )?(?:(?:that|which) )?i (?:did )?(?:(?:just|actu
 const UNIT = /^(?:pts?|points?|handles?|ticks?|r)$/
 const MISSED_IT = /(?:^| )(?:missed|skipped|(?:didnt|never|not) (?:take|get|got)(?: filled)?|never filled|passed on|hesitated on|froze on)(?: (?:out|on|filled|the|a|an|my|that|first|1st|early|clean|good|#t))* ?$/
 /** The words the next pattern can begin with. */
+const ON_IMPULSE = new Set(['chased', 'forced', 'fomod', 'fomoed', 'faded', 'revenged', 'revenge', 'jumped', 'tried'])
 const GETS_IN_BY = /^(?:chased|took|caught|grabbed|got|jumped|fomod|fomoed|entered)/
 /** He got in after all, on the next one or too late, and says when or how it went. */
 const GOT_IN_AFTER = /^(?:(?:chased|took|caught|grabbed) (?:it|another(?: one)?|the (?:second|2nd|next|other)(?: one)?)|got (?:another(?: one)?|the (?:second|2nd|next|other)(?: one)?|(?:back )?in)|(?:jumped|fomod|fomoed|chased) in|entered)(?: (?:late|after|again|anyway|at the (?:top|high|low|bottom)))*(?:(?: at)? #t.*|.*(?:^| )(?:lost|stopped|loss|smoked|cooked|burned|won|win|paid|worked)(?= |$).*)$/
@@ -138,7 +140,7 @@ function read(words: readonly string[], t0: number, t1: number, out: ByResult[])
     const one = words[k]!
     if (!Object.hasOwn(SIDES, one) || used.has(k)) return false
     // "2 ticks short", "that long to fill", "a short while": a length.
-    if (/^(?:long|short)$/.test(one) && (/^(?:while|time|day|days|night|week|weekend|morning|term|of|break|staffed|ago|enough|mood|game|meeting|walk|drive|nap|list|way|run|haul|story|wait|bias|biased)$/.test(words[k + 1] ?? '') || /^(?:so|too|how|as|very|ticks?|points?|pts?|cut|fell|came|just|stopped)$/.test(words[k - 1] ?? ''))) return false
+    if ((one === 'long' || one === 'short') && (/^(?:while|time|day|days|night|week|weekend|morning|term|of|break|staffed|ago|enough|mood|game|meeting|walk|drive|nap|list|way|run|haul|story|wait|bias|biased)$/.test(words[k + 1] ?? '') || /^(?:so|too|how|as|very|ticks?|points?|pts?|cut|fell|came|just|stopped)$/.test(words[k - 1] ?? ''))) return false
     return !/^(?:buy|sell|call|put|calls|puts|buys|sells)$/.test(one) || /^(?:a|an|the|my|another|on|some|those|\S*ing|quick)$/.test(words[k - 1] ?? '')
   }
   /** The side is of one he saw and let go: "the long i missed". */
@@ -154,9 +156,9 @@ function read(words: readonly string[], t0: number, t1: number, out: ByResult[])
   for (let k = t0; k < t1; k++) if (isSide(k) && HE_TOOK.test(words.slice(k + 1, k + 8).join(' '))) put(k, null)
   for (let k = t0; k < t1; k++) {
     // "Tried a long 9:41, didnt work": of one he was in, never of one he saw.
-    const his = /^(?:didnt|did not)$/.test(words[k]!) && words[k + 1] === 'work' ? out.filter((one) => one.side >= t0 && one.side < k).at(-1) : undefined
+    const his = words[k] === 'didnt' && words[k + 1] === 'work' ? out.filter((one) => one.side >= t0 && one.side < k).at(-1) : undefined
     if (his) his.outcome ??= 'loss'
-    if (none.has(k - t0) || !(FIRST.has(words[k]!) || /^(?:chased|forced|fomod|fomoed|faded|revenged|revenge|jumped|tried)$/.test(words[k]!))) continue
+    if (none.has(k - t0) || !(FIRST.has(words[k]!) || ON_IMPULSE.has(words[k]!))) continue
     const ahead = words.slice(k, Math.min(t1, k + 8)).join(' ')
     const said = RESULTS.find(([find]) => find.test(ahead))
     const does = !said && DID.test(ahead)

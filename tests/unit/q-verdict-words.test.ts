@@ -19,7 +19,7 @@ const RANKS = /\b(?:highest|lowest|strongest|weakest|biggest|largest)\b/i
 
 /** Words of his that Q looks for in what he writes: none of them is ever shown. */
 const READS = [
-  ...['account.ts', 'pass.ts', 'shortWay.ts', 'signs.ts', 'whose.ts', 'fib.ts'].map((file) => 'src/shared/reading/' + file),
+  ...['account.ts', 'listHead.ts', 'pass.ts', 'shortWay.ts', 'signs.ts', 'whose.ts', 'fib.ts'].map((file) => 'src/shared/reading/' + file),
   'src/shared/trades/dayreader/ways.ts',
   'src/shared/trades/reader/lexicon.ts',
   'src/shared/wordFixes.ts',

@@ -128,6 +128,11 @@ export interface Beat {
 const CUT = /^(?:but|instead|because|bc|cuz|cause|though|tho|while|until)$/
 /** After "and" or "so": another thing told, and not one more word of the same ("the gap and the block"). */
 const NOT_CUT = /^(?:a|half|quarter|#n|everything|all|stuff)$/
+/** "And then the 5m gap short at 10:45": of that size, and no figure. */
+const A_ZONE = /^(?:gap|gaps|fvg|fvgs|ifvg|imbalance|block|ob|breaker|bb|swing)$/
+/** "First one green" and then "second one red". */
+const FIRST_WENT = /^(?:(?:and|the) )*(?:first|second|1st|2nd)(?: (?:one|trade))? (?:(?:was|got|a|the) )*(?:win|winner|won|loss|loser|lost|red|green|stopped|be|breakeven|scratch|tp|paid|worked|failed)$/
+const NEXT_PLACE = new Set(['second', '2nd', 'third', '3rd', 'last', 'other'])
 
 /** After "it", a verb of its own: "it goes", "it took". "Missed it brushing my teeth" goes on. */
 const DOES = /^(?:[a-z]+(?:s|ed)|went|took|ran|fell|came|got|did|didnt|made|hit|had|was|wasnt|left|held|broke|swept|kept|never|still|again|just|even|like|literally|would|wouldve|could|couldve|doesnt|did|gave|shot|sold|flew|paid)$/
@@ -187,13 +192,15 @@ export function beatsOf(text: string, toks: readonly Tok[], norm: readonly strin
     const joins = word.w === 'and' || word.w === 'then' || (word.w === 'so' && !HOW_MUCH.test(open.at(-1)?.w ?? ''))
     // "Didnt take the long at 9:05 or the short at 10:12": two of them.
     const either = word.w === 'or' && /^(?:the|a|that)$/.test(next) && /^(?:long|short|#t)$/.test(words[n + 2]?.w ?? '')
-    if (open.length > 0 && (CUT.test(word.w) || either || (joins && !NOT_CUT.test(next) && !/^(?:and|so|but)$/.test(open.at(-1)!.w)))) close(word.k)
+    if (open.length > 0 && (CUT.test(word.w) || either || (joins && (!NOT_CUT.test(next) || (next === '#n' && A_ZONE.test(words[n + 2]?.w ?? ''))) && !/^(?:and|so|but)$/.test(open.at(-1)!.w)))) close(word.k)
     // "It comes down it comes down it turns", "I had it in I had it in at 5004": said on and on with nothing between.
     else if (open.length >= 3 && (/^(?:i|im|its)$/.test(word.w) || (/^(?:it|he|she|they)$/.test(word.w) && DOES.test(next))) && next !== '' && !(word.w === 'i' && /^(?:longs?|shorts?|ones?|trades?|setups?|moves?|entry|entries|plays?|sweeps?|calls?|ideas?|chance|signal|bounce|gap)$/.test(open.at(-1)!.w)) && !/^(?:and|but|so|then|that|if|when|what|how|why|where|because|as|before|after|once|the|one|think|thought|than|did|was|do|am|month|week|day|time|said|say|says|know|knew|guess|mean|time|figured|wish|wished|i|it|for|to|see|saw|with|of|on|in|at)$/.test(open.at(-1)!.w)) close(word.k)
     // "I missed two trades one was the london low sweep and ...".
     else if (open.length >= 2 && word.w === 'one' && /^(?:was|is)$/.test(next) && (/^(?:trades|longs|shorts|setups|entries|moves|plays|ideas|today|morning)$/.test(open.at(-1)!.w) || (/^(?:long|short)$/.test(open.at(-1)!.w) && open.some((other) => other.w === 'one')))) close(word.k)
     // "Was afraid to take a trade 2 of my 3 ideas worked".
     else if (open.length >= 3 && word.said?.kind === 'n' && /^(?:trades?|today|it|them|one|anything)$/.test(open.at(-1)!.w) && / (?:ideas|setups|longs|shorts|trades|calls) /.test(` ${words.slice(n + 1, n + 6).map((other) => other.w).join(' ')} `) && !/ (?:took|missed|had|made|lost|won) /.test(` ${open.map((other) => other.w).join(' ')} `)) close(word.k)
+    // "First one green second one red": one after the other.
+    else if (open.length >= 2 && open.length <= 5 && NEXT_PLACE.has(word.w) && FIRST_WENT.test(open.map((other) => other.w).join(' '))) close(word.k)
     // "That short ran 100 ticks wish i took it".
     else if (open.length >= 3 && word.w === 'wish' && next === 'i' && !/^(?:i|just|really|do|still|and|but|so)$/.test(open.at(-1)!.w)) close(word.k)
     open.push(word)

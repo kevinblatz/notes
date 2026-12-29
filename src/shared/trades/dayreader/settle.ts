@@ -31,7 +31,9 @@ export function settle(pieces: DayPiece[], made: WordTrade[], account: Account, 
   const parted = (trade: WordTrade): boolean => trade.group!.count <= 3 && trade.contracts === null && trade.group!.from === null && (mine.length === trade.group!.count || (mine.length > 0 && mine.every((one) => one.several))) && made.length === 1 && mine.every((one) => one.sided)
   if (tallies.some((trade) => !parted(trade) && within(spansOf(trade)).some((i) => scopes[i] === 'his' || scopes[i] === 'talk'))) return { pieces, made }
   // Lists that match ("+95 -45 -45. in at 838 851 1003") are read as lists, unless he tells of more than they hold.
-  const listed = lists && tallies.length === 0 && mine.length <= made.length && !mine.some((one) => one.several)
+  // ("Long at 9:40 and short at 10:20, first one green second one red": such a list has no side and no time, and the day as told has both.)
+  const bare = mine.length > 0 && made.every((trade) => trade.direction === null && trade.entryMin === null && trade.entry === null) && mine.every((one) => one.sided && one.minute !== null)
+  const listed = lists && tallies.length === 0 && mine.length <= made.length && !mine.some((one) => one.several) && !bare
 
   const free = made.map((trade) => ({ trade, spans: spansOf(trade) }))
   type Had = (typeof free)[number]
@@ -78,7 +80,10 @@ export function settle(pieces: DayPiece[], made: WordTrade[], account: Account, 
   // ---- What the day tells and the log reader has not.
   const withPrice = pricedIn(account)
   const full = made.filter(priced).flatMap(spansOf)
-  const adds = (one: Told): boolean => !pairs.has(one) && (one.side !== null || one.unsided === true) && one.plain
+  // ("Long at 9:40 and short at 10:20", read there as one: each has a side and a time of its own.)
+  const beside = (one: Told): boolean => one.log && one.sided && one.minute !== null && NAMES_A_SIDE.test(beats[one.cue]!.s) && beats[one.cue]!.words.some((word) => word.said?.kind === 't' && word.said.value === one.minute)
+    && [...pairs].some(([other, trade]) => other.minute !== null && other.minute !== one.minute && !priced(trade) && trade.group === null && spansOf(trade).some((span) => meets(span, spanOf(one.cue))))
+  const adds = (one: Told): boolean => !pairs.has(one) && (one.side !== null || one.unsided === true) && (one.plain || beside(one))
     && (day || !one.beats.some((i) => withPrice.has(beats[i]!.sentence)))
     && !full.some((span) => meets(span, spanOf(one.cue)))
   const outOf = (one: Told): number | null => one.beats.filter((i) => i > one.cue).map(priceIn).find((price) => price !== null) ?? null
@@ -113,20 +118,38 @@ export function settle(pieces: DayPiece[], made: WordTrade[], account: Account, 
     const says = (i: number, minute: number | null): boolean => beats[i]!.words.some((word) => word.said?.kind === 't' && word.said.value === minute)
     const others = mine.some((other) => other !== one && other.minute === trade.exitMin && other.minute !== one.minute && says(other.cue, other.minute) && (NAMES_A_SIDE.test(beats[other.cue]!.s) || NEXT_ONE.test(beats[other.cue]!.s)) && !OUT_WORDS.test(beats[other.cue]!.s))
     if (trade.exitMin !== null && trade.exit === null && trade.entryMin === one.minute && others && !beats.some((beat, i) => says(i, trade.exitMin) && GOT_OUT.test(beat.s))) { timed.set(trade.index, one.minute); continue }
+    // "Closed the 9:42 short before it filled the gap": that is the name of it, and so when it was taken.
+    if (trade.entryMin === null && trade.exitMin === one.minute && trade.exit === null && BY_ITS_TIME.test(cue.s)) { timed.set(trade.index, one.minute); continue }
     if (trade.entryMin === null && trade.exitMin === null ? NAMES_A_SIDE.test(cue.s) : trade.exitMin === one.minute && one.minute !== trade.entryMin && GETS_IN.test(cue.s) && !OUT_WORDS.test(cue.s)) timed.set(trade.index, one.minute)
   }
+  // ("9:40 long and 10:20 short", read there as one of 9:40: with the side of the other goes its time.)
+  for (const trade of made) {
+    const one = turned.get(trade.index)
+    if (one && one.minute !== null && trade.direction !== null && trade.entryMin !== null && trade.entryMin !== one.minute && !timed.has(trade.index)) timed.set(trade.index, one.minute)
+  }
+  // ("9:40 long / 10:20 short / 10:45 long. last one was the only winner", read there as one of 9:40: the one that is told stands under its own time.)
+  const namesAt = (minute: number): number => beats.findIndex((beat, i) => scopes[i] === 'his' && NAMES_A_SIDE.test(beat.s) && beat.words.some((word) => word.said?.kind === 't' && word.said.value === minute))
+  for (const [one, trade] of pairs) {
+    if (!one.log || !one.sided || one.minute === null || trade.entryMin === null || trade.entryMin === one.minute || priced(trade) || timed.has(trade.index)) continue
+    const [own, other] = [namesAt(one.minute), namesAt(trade.entryMin)]
+    if (own === one.cue && other >= 0 && other !== own && !mine.some((each) => each !== one && each.minute === trade.entryMin)) timed.set(trade.index, one.minute)
+  }
+  // ("Another short at 9:58, stopped. 10:12 gap short +12", read there as one of 10:12: that is the time of the one parted from it.)
+  for (const [one, trade] of pairs) {
+    if (one.minute !== null && trade.entryMin !== null && trade.entryMin !== one.minute && !priced(trade) && !timed.has(trade.index) && added.some((other) => other.minute === trade.entryMin && other.cue !== one.cue)) timed.set(trade.index, one.minute)
+  }
   // "2 longs and a short, all green": how it went is said of each.
-  const went = new Map([...pairs].flatMap(([one, trade]) => (one.several && one.outcome !== null && trade.outcome === null && !priced(trade) ? [[trade.index, one.outcome] as const] : [])))
+  const went = new Map([...pairs].flatMap(([one, trade]) => ((one.alike || (one.outcome !== null && one.several && trade.outcome === null)) && !priced(trade) ? [[trade.index, one] as const] : [])))
   if (went.size === 0 && opened.size === 0 && dropped.size === 0 && added.length === 0 && turned.size === 0 && timed.size === 0) return { pieces, made }
 
   const trades: WordTrade[] = []
   const now = new Map<number, number>()
   for (const trade of made) if (!dropped.has(trade.index)) {
     now.set(trade.index, trades.length)
-    trades.push({ ...trade, index: trades.length, direction: turned.get(trade.index)?.side ?? trade.direction, entryMin: timed.get(trade.index) ?? trade.entryMin, outcome: went.get(trade.index) ?? trade.outcome, exitMin: timed.has(trade.index) ? null : trade.exitMin, ...opened.get(trade.index) })
+    trades.push({ ...trade, index: trades.length, direction: turned.get(trade.index)?.side ?? trade.direction, entryMin: timed.get(trade.index) ?? trade.entryMin, outcome: went.has(trade.index) ? went.get(trade.index)!.outcome : trade.outcome, ...(went.get(trade.index)?.alike ? { toldApart: true as const } : {}), exitMin: timed.has(trade.index) ? null : trade.exitMin, ...opened.get(trade.index) })
   }
   let out = pieces.map((piece): DayPiece => (piece.to.type !== 'new' ? piece : dropped.has(piece.to.index) ? { ...piece, to: { type: 'day' }, why: [], sure: true } : { ...piece, to: { type: 'new', index: now.get(piece.to.index)! } }))
-  const tradeOf = (one: Told, index: number): WordTrade => ({ index, direction: one.side, contracts: null, entry: one.price, exit: parts.has(one) ? outOf(one) : null, entryMin: one.minute, exitMin: null, outcome: one.outcome, r: null, market, group: null })
+  const tradeOf = (one: Told, index: number): WordTrade => ({ index, direction: one.side, contracts: null, entry: one.price, exit: parts.has(one) ? outOf(one) : null, entryMin: one.minute, exitMin: null, outcome: one.outcome, ...(one.alike ? { toldApart: true as const } : {}), r: null, market, group: null })
   const taken = new Set<number>()
   for (const one of added) {
     const of = trades.length
@@ -146,6 +169,8 @@ export function settle(pieces: DayPiece[], made: WordTrade[], account: Account, 
       const span = withMarks(text, spanOf(i))
       const rest = without(out, span, text)
       if (!rest) continue
+      // The one whose words these were told in, by a reading that did not know this one.
+      const from = out.find((piece) => piece.spans.some((own) => meets(own, span)))!.to
       taken.add(i)
       let spans = [span]
       out = rest
@@ -153,7 +178,8 @@ export function settle(pieces: DayPiece[], made: WordTrade[], account: Account, 
       for (const n of one.beats) {
         if (n <= i || taken.has(n) || mine.some((other) => other !== one && other.beats.includes(n))) continue
         const more = withMarks(text, spanOf(n))
-        const left = out.every((piece) => piece.to.type === 'day' || !piece.spans.some((own) => meets(own, more))) ? without(out, more, text) : null
+        const behind = text.slice(spans.at(-1)!.end, more.start).trim() === ''
+        const left = out.every(({ to, spans: own }) => to.type === 'day' || (behind && to.type === 'new') || (to.type === 'new' && from.type === 'new' && to.index === from.index) || !own.some((one) => meets(one, more))) ? without(out, more, text) : null
         if (!left) break
         taken.add(n)
         out = left
@@ -180,6 +206,7 @@ const GOT_OUT = / (?:out|covered|closed|exited|sold|stopped|flat|tp|cut) /
 /** A side by name, in what he says of a trade. */
 /** "The 9:40 one", "another at 9:40": a trade more, on the side of the one before it. */
 const NEXT_ONE = / (?:the|another|other|second|next) (?:#t (?:one|trade)|(?:one |trade )?(?:at |around )?#t) /
+const BY_ITS_TIME = /(?<![^ ])(?:the|my|that|this) #t (?:[\w#]+ ){0,3}?(?:long|short)(?![^ ])/
 const NAMES_A_SIDE = / (?:longs?|shorts?|bought|sold|longed|shorted) /
 /** One trade by parts of it, and not one after another. */
 const IN_PARTS = / (?:add|added|adding|avg|average|averaged|scaled|half|more|partials?) /
