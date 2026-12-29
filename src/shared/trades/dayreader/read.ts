@@ -16,9 +16,11 @@
  *
  * Every character that is not white space ends up in exactly one piece, as typed.
  */
+import { byResult } from '../../reading/byResult'
 import { readCorrections, type Correction, type CorrectionReading, type Edit } from '../../reading/correction'
 import { readPasses, type Pass } from '../../reading/pass'
 import { readUndone, tookAfterAll, type Undone } from '../../reading/undone'
+import { namesOf, whichSetup, type SetupTold } from '../../reading/sameSetup'
 import { readWhose, type WhoseSpan } from '../../reading/whose'
 import { momentOf } from '../time'
 import type { Hundredths } from '../types'
@@ -26,6 +28,7 @@ import { aheadIn } from './ahead'
 import { asWritten, NO_TRADE, wordTrade, type RawTrade } from './made'
 import { marketOf, namedThatDay } from './market'
 import { clausesOf, factsOf, levelOf, tokenize, type Clause, type Tok } from './scan'
+import { settle } from './settle'
 import { onceMore, sameTarget, tell, type Known, type Target } from './tell'
 import { togetherIn, type ListTrade, type Tally, type Together } from './together'
 import type { DayContext, DayPiece, DayReading, DayTrade, PieceWhy, WordPass, WordTrade } from './types'
@@ -48,8 +51,8 @@ export function zoneOffsetOn(day: string, zone: string): number {
 /** Two tellings of one setup are no further apart than this: a point of a level (four of the Nasdaq's), a quarter of an hour. */
 const nearLevel = (a: Hundredths, b: Hundredths): boolean => Math.abs(a - b) <= (a >= 1_000_000 ? 400 : 100)
 const NEAR_MINUTES = 15
-/** A setup with a side, a level or a name of its own is kept; "had one more, didnt take it" says none, and stays with the day. */
-const saysWhat = (pass: Pass): boolean => pass.side !== null || pass.price !== null || pass.keys.length > 0
+/** A setup with a side, a level or a name of its own is kept, and one he comes back to with its time or how far it went; "had one more, didnt take it" says none, and stays with the day. */
+const saysWhat = (pass: Pass): boolean => pass.when === true || pass.side !== null || pass.price !== null || pass.keys.length > 0 || (pass.told === 'known' && (pass.minute !== null || pass.after !== null))
 
 /** His words with what he put right in its place: "out 7311. typo, out 7317" tells the Out as 7317. */
 function putRight(toks: Tok[], edits: readonly Edit[]): Tok[] {
@@ -89,13 +92,16 @@ export function readDay(text: string, given: readonly DayTrade[], context: DayCo
   const knownPrices = sorted.flatMap((trade) => [trade.entry, trade.exit]).filter((value): value is number => value !== null)
   const family = context.instrument === 'NQ' || context.instrument === 'MNQ' ? 'NQ' : context.instrument === 'ES' || context.instrument === 'MES' ? 'ES' : null
   // The setups he let go, by the token: which of them its word belongs to, or 'day' for one that is asked, practised or of another day.
-  const { passes: letGone, held, first } = readPasses(text, { speller: context.speller ?? null, instrument: context.instrument, prices: knownPrices, toks })
+  const { passes: letGone, held, first, account } = readPasses(text, { speller: context.speller ?? null, instrument: context.instrument, prices: knownPrices, toks, written: context.written, day: true })
   // "Froze on the 7330 short, shouldve cut it sooner", "the 9:20 short i overthought": said as often of a trade he is in. Where the
   // day has that one, they are its words, and nothing was let go.
   const itsTrade = (pass: Pass): boolean => {
     if (!pass.soft || pass.another || (pass.side === null && pass.price === null)) return false
+    // Written before he got into that one: it is of another.
+    const own = pass.spans.map((span) => context.written?.filter((one) => one.from < span.to && span.from < one.to) ?? [])
+    const by = own.every((lines) => lines.length > 0 && lines.every((one) => one.at !== undefined)) ? Math.max(...own.flat().map((one) => one.at!)) : Infinity
     const near = (trade: DayTrade): boolean => pass.minute === null || (trade.tIn !== null && context.offsets.some((offset) => Math.abs((clockMinute(trade.tIn!, offset) % 720) - (pass.minute! % 720)) <= NEAR_MINUTES))
-    const fits = sorted.filter((trade) => (pass.side === null || trade.direction === null || trade.direction === pass.side) && (pass.price === null || (trade.entry !== null && nearLevel(pass.price, trade.entry))) && near(trade))
+    const fits = sorted.filter((trade) => (pass.side === null || trade.direction === null || trade.direction === pass.side) && (pass.price === null || (trade.entry !== null && nearLevel(pass.price, trade.entry))) && near(trade) && !(trade.tIn !== null && trade.tIn > by + 60_000))
     if (fits.some((trade) => tells(trade, pass.spans))) return false
     return pass.price === null && pass.minute === null ? fits.length === 1 : fits.length > 0
   }
@@ -111,23 +117,40 @@ export function readDay(text: string, given: readonly DayTrade[], context: DayCo
   const notHis = whose.filter((span) => span.who !== 'asked' && span.who !== 'supposed')
   const read = factsOf(toks, levelOf(toks, knownPrices, family))
   const ahead = aheadIn(toks, read, knownPrices)
+  const passOf: Array<number | undefined> = []
+  /** The tokens of a stretch of the words. */
+  const inside = (span: { from: number; to: number }): number[] => {
+    let [low, high] = [0, toks.length]
+    while (low < high) {
+      const mid = (low + high) >> 1
+      if (toks[mid]!.from < span.from) low = mid + 1
+      else high = mid
+    }
+    const own: number[] = []
+    for (let i = low; i < toks.length && toks[i]!.to <= span.to; i++) own.push(i)
+    return own
+  }
+  passes.forEach((pass, at) => pass.spans.forEach((span) => inside(span).forEach((i) => { passOf[i] ??= at })))
   const goneTo = toks.map((tok, i): number | 'day' | 'undone' | `fix${number}` | null => {
     const inside = (span: { from: number; to: number }): boolean => tok.from >= span.from && tok.to <= span.to
     if (undone && inside(undone)) return undone.how === 'letGo' ? 'undone' : 'day'
     // A line that puts another right, by its place among them; a trade he took back stays with the day.
     const fix = right.dead.findIndex(inside)
     if (fix >= 0) return right.dead[fix]!.why === 'fix' ? `fix${fix}` : 'day'
-    const at = passes.findIndex((pass) => pass.spans.some(inside))
+    const at = passOf[i] ?? -1
     return at >= 0 ? (saysWhat(passes[at]!) ? at : 'day') : held.some(inside) || notHis.some(inside) || ahead[i] ? 'day' : null
   })
-  const letGo = toks.map((tok) => [...passes.flatMap((pass) => pass.spans), ...held].some((span) => tok.from >= span.from && tok.to <= span.to))
+  const notTaken = [...passes.flatMap((pass) => pass.spans), ...held]
+  const letGo = toks.map(() => false)
+  for (const span of notTaken) for (const i of inside(span)) letGo[i] = true
   /** Where words of a setup let go begin or end, and with them where any stretch of the words does. */
   const edges = new Set(toks.flatMap((_, i) => (i > 0 && letGo[i] !== letGo[i - 1] ? [i] : [])))
   const told = read.filter((fact) => goneTo[fact.tok] === null && ![...right.notThat, ...first].some((span) => toks[fact.tok]!.from >= span.from && toks[fact.tok]!.to <= span.to))
   // Asked or supposed: nothing of a trade, unless it names a price of one he has ("why did i close the 7304 long so early?").
   const names = (span: WhoseSpan): boolean => told.some((fact) => fact.kind === 'price' && knownPrices.includes(fact.value) && toks[fact.tok]!.from >= span.from && toks[fact.tok]!.to <= span.to)
   const thought = whose.filter((span) => !notHis.includes(span) && !names(span))
-  const onlyThought = toks.map((tok) => thought.some((span) => tok.from >= span.from && tok.to <= span.to))
+  const onlyThought = toks.map(() => false)
+  for (const span of thought) for (const i of inside(span)) onlyThought[i] = true
   // Beside a line that only puts another right, a number is no trade by itself: "makes it a 4 pt stop".
   const loneFix = new Set(right.open.map((fix) => toks.find((tok) => tok.from >= fix.from)!.line).filter((line) => told.filter((fact) => toks[fact.tok]!.line === line && (fact.kind === 'price' || fact.kind === 'side')).length < 2))
   const facts = told.filter((fact) => !onlyThought[fact.tok] && !loneFix.has(toks[fact.tok]!.line))
@@ -163,7 +186,15 @@ export function readDay(text: string, given: readonly DayTrade[], context: DayCo
   })
   const mood = moodsIn(context.config)
   const every = clausesOf(text, toks, facts, cuts).map((clause) => (onlyThought[clause.t0] ? { ...clause, cue: null, took: false, closing: false, entryWord: false, words: '' } : { ...clause, mood: mood.test(clause.words) }))
-  const clauses = every.filter((clause) => goneTo[clause.t0] === null).map((clause, i) => ({ ...clause, i }))
+  // "Lost one forcing a long that never set up": his side and how it went tell a trade, with no number at all.
+  const results = byResult(toks).filter(({ side }) => goneTo[side] === null && !onlyThought[side])
+  const clauses = every.filter((clause) => goneTo[clause.t0] === null).map((clause, i) => {
+    const own = results.find(({ side }) => side >= clause.t0 && side < clause.t1)
+    if (!own) return { ...clause, i }
+    // (Where the day has one on that side, or any, "that short" and "the 9:20 long" may still be it.)
+    const points = sorted.some((trade) => trade.direction === own.direction) ? clause.points : null
+    return { ...clause, i, side: clause.side ?? own.direction, took: true, entryWord: true, points, pointsAt: sorted.length > 0 ? clause.pointsAt : null, dayCue: false, closing: clause.closing || own.outcome !== null }
+  })
   const placed = placeShared(together, owner, clauses, toks, sorted, known, clock !== null)
   // A clock no trade of his is near: another trade's. Told by words alone they are on his clock; the file's may be told on any he writes in.
   const awayFrom = (time: { min: number; fixed: boolean }, offset: number, near: number): boolean => sorted.every((trade) => [trade.tIn, trade.tOut].every((ms) => {
@@ -251,6 +282,8 @@ export function readDay(text: string, given: readonly DayTrade[], context: DayCo
     make(target.n, raw)
   }
   for (const [n, index] of madeOf) raws[index]!.direction ??= sideOfSeveral(own({ type: 'new', n }), toks)
+  // "Got smoked on a long": lost, in a word that only tells it beside the side he was on.
+  for (const [n, index] of madeOf) if (raws[index]!.entry === null && raws[index]!.exit === null) raws[index]!.outcome ??= results.find(({ side, outcome }) => outcome !== null && own({ type: 'new', n }).some((clause) => side >= clause.t0 && side < clause.t1))?.outcome ?? null
   // "Long 7304 out 7311 and again at 7306 out 7314": in one breath, the same side as the one before it.
   for (const [n, index] of madeOf) {
     const [first] = own({ type: 'new', n })
@@ -262,9 +295,13 @@ export function readDay(text: string, given: readonly DayTrade[], context: DayCo
     raws[index]!.direction = target.type === 'trade' ? known[target.j]!.direction : target.type === 'new' ? raws[madeOf.get(target.n) ?? -1]?.direction ?? null : null
   }
   forAll(raws, markets, together, placed.sizes)
-  // A setup let go told again is the one the day has: the same side, and the same level, time or name.
+  // A setup let go told again is the one the day has, by the same rule as one told twice in these words (reading/sameSetup.ts).
   const waiting = given.filter((trade) => trade.missed)
   const minuteIn = (ms: number | null): number | null => (ms === null ? null : clockMinute(ms, journalOffset))
+  const had = passes.length === 0 ? [] : waiting.map((trade): SetupTold => {
+    const [told] = trade.said === undefined ? [] : readPasses(trade.said, { speller: context.speller ?? null, instrument: context.instrument }).passes
+    return { side: trade.direction, price: trade.entry, minute: minuteIn(trade.tIn), names: told?.names ?? namesOf(trade.keys ?? []), told: told?.told ?? 'plain' }
+  })
   const passed: WordPass[] = []
   const lift: string[] = undone?.how === 'gone' ? [undone.id] : []
   // "Ok took it. 7318 out 7311", after a box with "too nervous for the 7319 short": he took that one after all.
@@ -277,22 +314,24 @@ export function readDay(text: string, given: readonly DayTrade[], context: DayCo
       raw.direction ??= it[0]!.direction
     }
   }
-  const passTo: Array<DayPiece['to'] | null> = passes.map((pass) => {
+  // "Missed two longs today": those the day has are among them, each once, and the ones told by themselves have theirs first.
+  const thatDay = new Set<number>()
+  const passTo: Array<DayPiece['to'] | null> = passes.map(() => null)
+  const goesTo = (pass: Pass): DayPiece['to'] | null => {
     if (!saysWhat(pass)) return null
     const minute = toJournal(pass.minute)
-    const sameSide = waiting.filter((trade) => pass.side === null || trade.direction === null || trade.direction === pass.side)
-    const twin = sameSide.find((trade) => {
-      const at = minuteIn(trade.tIn)
-      if (pass.price !== null && trade.entry !== null) return nearLevel(pass.price, trade.entry)
-      return (minute !== null && at !== null && Math.abs(minute - at) <= NEAR_MINUTES) || pass.keys.some((key) => trade.keys?.includes(key))
-    }) ?? (pass.price === null && minute === null && pass.keys.length === 0 && sameSide.length === 1 ? sameSide[0] : undefined)
-    if (twin) return { type: 'trade', id: twin.id }
+    const which = pass.counted ? had.findIndex(({ side }, i) => !thatDay.has(i) && (side === null || pass.side === null || side === pass.side)) : whichSetup(had, { side: pass.side, price: pass.price, minute, names: pass.names, told: pass.told })
+    if (which >= 0) {
+      thatDay.add(which)
+      return { type: 'trade', id: waiting[which]!.id }
+    }
     // Kept as a trade once, by an older reading of the same words.
-    const old = given.find((trade) => !trade.missed && tells(trade, pass.spans))
+    const old = pass.counted ? undefined : given.find((trade) => !trade.missed && tells(trade, pass.spans))
     if (old) return { type: 'trade', id: old.id }
-    passed.push({ index: passed.length, side: pass.side, price: pass.price, minute, market: pass.market, why: pass.why })
+    passed.push({ index: passed.length, side: pass.side, price: pass.price, minute, market: pass.market, why: pass.why, ...(pass.after !== null ? { after: pass.after } : {}), ...(pass.counted ? { counted: true } : {}) })
     return { type: 'passed', index: passed.length - 1 }
-  })
+  }
+  for (const counted of [false, true]) passes.forEach((pass, at) => { if (!!pass.counted === counted) passTo[at] = goesTo(pass) })
   // Where each line that puts another right goes.
   const holds = (trade: DayTrade, fix: Correction): boolean => {
     if (fix.was === null) return false
@@ -310,6 +349,8 @@ export function readDay(text: string, given: readonly DayTrade[], context: DayCo
     const clause = edit && clauses.find((one) => one.from <= edit.at && edit.at < one.to)
     if (clause) return targets[clause.i]!
     const own = right.open.filter((fix) => inside(fix.from))
+    // "The one i missed at 9:20 was a short not a long": it puts that one right, and no trade he took.
+    if (passes.some((pass) => pass.spans.some((one) => one.from < span.from && (one.to >= span.to || (one.to <= span.from && /^[\s,;:–—-]*(?:(?:it|that|and|which)\s+)*$/i.test(text.slice(one.to, span.from))))))) return { type: 'day' }
     const fits = sorted.flatMap((trade, j) => (own.length > 0 && own.every((fix) => (fix.ordinal === null || fix.ordinal === j + 1 || sorted.length < fix.ordinal) && holds(trade, fix)) ? [j] : []))
     if (fits.length !== 1) return { type: 'day' }
     fixesOf.set(sorted[fits[0]!]!.id, [...(fixesOf.get(sorted[fits[0]!]!.id) ?? []), ...own])
@@ -352,7 +393,7 @@ export function readDay(text: string, given: readonly DayTrade[], context: DayCo
   }
   const whyOf = new Map(clauses.map((clause) => [clause.t0, story.why[clause.i]!]))
   const targetOf = new Map(clauses.map((clause) => [clause.t0, targets[clause.i]!]))
-  const byKey = new Map<string, { to: DayPiece['to']; indexes: number[]; unsure: boolean }>()
+  const byKey = new Map<string, { to: DayPiece['to']; indexes: number[]; unsure: boolean; cue?: DayPiece['cue'] }>()
   let dayRun: number[] = []
   const closeDay = (): void => {
     if (dayRun.length > 0) pieces.push(pieceOf(dayRun, { type: 'day' }, false))
@@ -367,7 +408,10 @@ export function readDay(text: string, given: readonly DayTrade[], context: DayCo
       const key = to.type === 'trade' ? `m${to.id}` : `p${gone}`
       const had = byKey.get(key)
       if (had) had.indexes.push(clause.i)
-      else byKey.set(key, { to, indexes: [clause.i], unsure: false })
+      else {
+        const says = typeof gone === 'number' ? passes[gone]!.firstCue ?? passes[gone]!.cue : null
+        byKey.set(key, { to, indexes: [clause.i], unsure: false, ...(says ? { cue: { start: says.from, end: says.to } } : {}) })
+      }
       continue
     }
     if (target.type === 'day') {
@@ -381,7 +425,14 @@ export function readDay(text: string, given: readonly DayTrade[], context: DayCo
     else byKey.set(key, { to: target.type === 'trade' ? { type: 'trade', id: sorted[target.j]!.id } : { type: 'new', index: madeOf.get(target.n)! }, indexes: [clause.i], unsure: target.type === 'trade' && story.unsure.has(target.j) })
   }
   closeDay()
-  for (const item of byKey.values()) pieces.push(pieceOf(item.indexes, item.to, item.unsure))
+  // "Missed two longs today": the second is told in the very words of the first.
+  passes.forEach((pass, at) => {
+    const to = passTo[at]
+    if (!pass.counted || to?.type !== 'passed' || byKey.has(`p${at}`)) return
+    const indexes = every.flatMap((clause) => (pass.spans.some((span) => clause.from >= span.from && clause.to <= span.to) ? [clause.i] : []))
+    if (indexes.length > 0) byKey.set(`p${at}`, { to, indexes, unsure: false, cue: { start: pass.cue.from, end: pass.cue.to } })
+  })
+  for (const { indexes, to, unsure, cue } of byKey.values()) pieces.push({ ...pieceOf(indexes, to, unsure), ...(cue ? { cue } : {}) })
   for (const piece of pieces) if (piece.to.type === 'trade' && fixesOf.has(piece.to.id)) piece.fixes = fixesOf.get(piece.to.id)!
   for (const [key, { to, indexes }] of byKey) {
     const piece = key.startsWith('m') && to.type === 'trade' && sorted.some((trade) => trade.id === to.id) ? pieces.find((one) => one.to === to && one.spans[0]!.start === every[indexes[0]!]!.from) : undefined
@@ -389,6 +440,10 @@ export function readDay(text: string, given: readonly DayTrade[], context: DayCo
   }
   pieces.sort((a, b) => a.spans[0]!.start - b.spans[0]!.start)
   const spoken = new Set(pieces.map((piece) => (piece.to.type === 'trade' ? piece.to.id : '')))
+  if (account && given.length === 0 && right.dead.length === 0 && !undone) {
+    const settled = settle(pieces, made, account, toks, text, marketOf(toks, [], [], together.all.market, { ...context, usual: namedThatDay(toks, clauses, context.usual) }), together.lists.length > 0)
+    return { ...settled, passed, clock, silent: [] }
+  }
   return { pieces, made, passed, clock, silent: sorted.filter((trade) => !spoken.has(trade.id) && !lift.includes(trade.id)).map((trade) => trade.id), ...(lift.length > 0 ? { lift } : {}) }
 }
 

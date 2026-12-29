@@ -13,10 +13,11 @@ import { findLesson } from '../learn/catalog'
 import { levels, parts, simply, sessionLevel } from '../learn/simply'
 import { named } from './days'
 import { ruleFor } from './kept'
-import { capital, chosen, count, dateOf, fewWords, figuresOf, letGo, moneyIn, resultWords, say, scopeFor, sumWords, tradeWords, wonWords, type Of } from './say'
+import { capital, chosen, count, dateOf, fewWords, figuresOf, letGo, moneyIn, resultWords, say, scopeFor, sumWords, toldWords, tradeWords, wonWords, type Of } from './say'
 import { scopeOf, tagName } from './scope'
 import { FILTER_SLOTS, isSet, type Answer, type Ask } from './types'
 import { strongest } from './why'
+import { GREETING } from './words'
 
 /** What he names of a trade, over his whole journal: the days he asks for are the ones to come. */
 const ahead = (ask: Ask): Ask => ({ ...ask, days: null, last: null, clock: ask.clock?.label ? ask.clock : null })
@@ -91,7 +92,7 @@ export function actOf(ask: Ask, of: Of): Answer {
       return { text: say('I don’t change your journal.', real && 'They’re real fills from your file, and your numbers count them.', 'You can change or delete a trade on its own page.') }
     }
     const { taken, passed, told } = ask.trade || ask.last !== null || names(ask) ? named(ask, of) : {}
-    if (told) return { text: `That one is only in your words. You can change or delete ${tradeWords({ day: told.data.day, minute: told.data.entryMin, side: told.data.direction, symbol: told.data.instrument }, of)} on its page.`, entry: told.id }
+    if (told) return { text: `That one is only in your words. You can change or delete ${toldWords(told, of)} on its page.`, entry: told.id }
     if (passed) return { text: `I don’t change your journal. You can do it on the page of ${tradeWords(passed, of)}.`, entry: passed.id }
     if (taken) return { text: say(`I won’t touch ${tradeWords(taken, of)}.`, taken.seen.fromFile && 'It’s a real fill from your file, and your numbers count it.', 'You can change or delete it on its page.'), entry: taken.id }
     return { text: 'I don’t change your journal. You can do that on the trade’s own page.' }
@@ -110,6 +111,7 @@ const HELP = /^(?:help(?: me)?|what (?:can|do|does) (?:you|u|q) do|how (?:do|doe
 const ABOUT = /\b(?:you|u|q)\b/i
 /** Small talk; null: it is none, and Q did not get it. */
 export function chatOf(asked: string): Answer | null {
+  if (GREETING.test(asked)) return { text: 'Hey.' }
   const text = asked.trim().replace(/^(?:hey |yo )?q[,.!:]*\s+/i, '')
   if (WHO.test(text)) return { text: 'I’m Q. I read your trades and the notes you let me see, and answer from them.' }
   if (HERE.test(text)) return { text: 'Here.' }

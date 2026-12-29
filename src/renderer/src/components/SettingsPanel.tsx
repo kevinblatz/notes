@@ -268,6 +268,7 @@ export function SettingsPanel() {
             {cloudKeptLine(cloudKept)}
           </p>
         ) : null}
+        {app ? <p className="setting-help" data-testid="settings-version">This is Trading Notes {app.version}.</p> : null}
       </section>
     </Sheet>
   )

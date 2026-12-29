@@ -185,9 +185,12 @@ export function readCorrections(text: string, context: { speller?: Speller | nul
   }
 
   /** The values told before token `k` in these words that no line has put right yet, as they now read. */
+  let valued: number[] | null = null
   const told = (k: number): Value[] => {
     const values: Value[] = []
-    for (let j = 0; j < k; j++) {
+    valued ??= toks.flatMap((_, j) => (valueAt(j, true) ? [j] : []))
+    for (const j of valued) {
+      if (j >= k) break
       if (out.dead.some((span) => toks[j]!.from >= span.from && toks[j]!.to <= span.to)) continue
       const edit = out.edits.filter((one) => one.at === toks[j]!.from).at(-1)
       const value = valueAt(j, true)

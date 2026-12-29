@@ -10,6 +10,7 @@
  *   carry     a clause with no evidence stays with the trade being told, unless it opens a new
  *             start: then it goes with the next trade whose evidence follows.
  */
+import { everydayEnd } from '../../reading/everydayEnd'
 import type { Clause } from './scan'
 import type { PieceWhy } from './types'
 import type { Direction, Hundredths } from '../types'
@@ -65,6 +66,7 @@ interface Stories {
 
 /** Told as the way out of a trade, or as more of the same one: never the opening of the next. */
 const STILL = /\b(?:out|covered|closed|exited|stopped|added|add|trimmed|sold|bought|tp|sl|stop|target)\b/
+const SPOKEN_OF = /\b(?:that|besides|except(?: for)?|apart from|other than) (?:the |that |my )?(?:first|second|third|fourth|1st|2nd|3rd|4th|last)\b/
 /** Two Ins so close are one told twice ("long 6911.25 ... got in at 6911"). */
 const TWICE = 50
 
@@ -125,9 +127,15 @@ function storiesOf(clauses: Clause[], held: ReadonlySet<number>, alone: boolean)
     const fromEnd = outs && own.length === 1 && ways[0] === 'in' && sameWay && clause.cue === null && clause.ordinal === null && (clause.sentence === since || clause.line === line) && !(goesOut && goesOut.line === clause.line && goesOut.prices.find((price) => !price.level)!.way === 'out')
     // "Out at 7308 then 7311 then 7316": more of one list of ways out.
     const more = own.length > 0 && prices.length > 0 && ways.every((way) => way === 'more') && sameWay && clause.ordinal === null
+    // "Took a long at 8:47 and won. shorted at 9:31 and lost": how the one told went is said, and here is the other side, or another time.
+    const nextOne = closing && own.length === 0 && prices.length !== 1 && entered && clause.side !== null && (clause.took || clause.times.length > 0) && clause.entryWord && !STILL.test(clause.words.split(' ', 1)[0]!)
+      && ((direction !== null && clause.side !== direction) || (clause.times.length > 0 && times >= 1))
     let starts = false
     if (count === 0) starts = evidence
     else if (fromEnd || more) starts = false
+    // "Good day besides that second one": one he speaks of, never one more.
+    else if (clause.ordinal !== null && clause.side === null && clause.times.length === 0 && own.length === 0 && SPOKEN_OF.test(clause.words)) starts = false
+    else if (nextOne) starts = true
     else if (clause.ordinal !== null) starts = place > count
     else if (cue === 'strong') starts = true
     else if (heads) starts = true
@@ -567,6 +575,10 @@ function laterLines(clauses: readonly Clause[], stories: Stories, known: readonl
   return { pins, anew }
 }
 
+/** "Took the short at 9:05, then stopped": what came of the trade it stands behind, where the next one is told on a line or in a sentence of its own. */
+const endsIt = (clause: Clause, of: Clause, next: Clause): boolean =>
+  clause.cue === 'weak' && clause.line === of.line && (next.line !== clause.line || next.sentence !== clause.sentence) && (clause.closing || everydayEnd(clause.words) !== null)
+
 /** The clauses without evidence of their own: with the trade being told, with the next one after a new start, or with the day. */
 function carry(clauses: Clause[], targets: Array<Target | null>, why: Array<Set<PieceWhy>>, quiet: ReadonlySet<number>): void {
   const anchors = clauses.filter((clause) => targets[clause.i] !== null).map((clause) => clause.i)
@@ -600,7 +612,7 @@ function carry(clauses: Clause[], targets: Array<Target | null>, why: Array<Set<
     let boundary = q
     if (!sameTarget(from, to)) {
       let cue = -1
-      for (let i = p + 1; i <= q && cue < 0; i++) if (clauses[i]!.cue !== null) cue = i
+      for (let i = p + 1; i <= q && cue < 0; i++) if (clauses[i]!.cue !== null && !(i < q && endsIt(clauses[i]!, clauses[p]!, clauses[q]!))) cue = i
       if (cue >= 0) {
         boundary = cue
         // "last one | long again ...": words cut off in mid-flow by the new start go with it.

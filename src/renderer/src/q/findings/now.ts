@@ -6,8 +6,9 @@
  *   useFindings(book?)       the same for a view
  *   tableNow(book?)          the trades they are read from, and his limits
  *   findingsAt(day)          as they stood at the end of that day, for the page of an earlier week
- *   patternToTell(day)       the one pattern the line under that day's week may tell, and
- *   patternTold(finding, day)  that it did (ledger.ts)
+ *   patternToTell(day)       the one pattern a line under that day's week may tell, and
+ *   patternTold(finding, day)  that it did (ledger.ts). Nothing draws one yet: the line that stands there
+ *                            (WeekLine.tsx) counts what he let go. A pattern would come before it.
  *   useFindingsReady()       QWatch.tsx: read again after a change, in the window's idle moments, and noted
  *
  * They are worked out from his journal each time it changed, and only the ledger is kept. What his notes
@@ -167,20 +168,22 @@ export const patternTold = (finding: Finding, day: DayKey): void => keep(told(le
 
 /** He may still be writing, or the rest of an import coming in. */
 const QUIET_MS = 3000
+/** Where the window has only short idle moments, or none (lib/idle.ts), there is a look this often all the same. */
+const LOOK_MS = 1000
 
 /** Read a look at a time while the window has nothing else to do; what it found is noted at the end. */
-function whenIdle(): void {
+function whenIdle(last = performance.now()): void {
   requestIdleCallback(
     (idle) => {
       const job = jobOf(null)
-      while (!job.findings && (idle.didTimeout || idle.timeRemaining() > 8)) {
+      while (!job.findings && (idle.timeRemaining() > 8 || performance.now() - last >= LOOK_MS)) {
         goOn(job)
-        if (idle.didTimeout) break
+        last = performance.now()
       }
       if (job.findings) keep(noted(ledgerNow(), job.findings))
-      else whenIdle()
+      else whenIdle(last)
     },
-    { timeout: 5000 }
+    { timeout: LOOK_MS }
   )
 }
 

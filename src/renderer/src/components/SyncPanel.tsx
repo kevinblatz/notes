@@ -8,7 +8,7 @@ import { cleanMessage } from '../state/saver'
 import { appNow, useStore } from '../state/store'
 import { lookAgain, startSyncWith, stopSync } from '../state/sync'
 import { Sheet } from './Sheet'
-import { list, syncWords, troubleWords } from './syncWords'
+import { list, syncWords, troubleWords, versionWords } from './syncWords'
 
 const LOOK_AGAIN_MS = 3000
 
@@ -49,6 +49,7 @@ export function SyncPanel() {
             ))}
           </div>
           {state.trouble ? <p className="setting-warning" role="alert" data-testid="sync-trouble">{troubleWords(state.trouble, state.place?.name ?? 'The folder', list(state.peers.map((peer) => peer.name)) || 'other computer')}</p> : null}
+          <p className="setting-help" data-testid="sync-version">{versionWords(state)}</p>
           <p className="setting-help">Each computer keeps its own size, colors and hotkeys.</p>
           <p className="setting-help">Replay videos stay on the computer they were made on.</p>
           <button type="button" className="link-button" disabled={busy} onClick={() => run(stopSync)} data-testid="sync-stop">

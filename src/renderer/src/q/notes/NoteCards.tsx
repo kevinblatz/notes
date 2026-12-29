@@ -10,11 +10,11 @@
  * until then the card says it is loading, and one that could not be read says that.
  */
 import { ArrowUpRight } from 'lucide-react'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { ctParts, tradeDay } from '@shared/bias/clock'
 import type { NoteEntry } from '@shared/noteEntries'
 import { dayOfWriting } from '@shared/sessionLog'
-import { ctStamp, ctTime } from '@shared/timeWindow'
+import { ctStamp, ctTime, dayName } from '@shared/timeWindow'
 import type { Entry } from '@shared/trades/types'
 import { openEntry } from '../../trades/actions'
 import { tradeTitle } from '../../trades/format'
@@ -170,8 +170,17 @@ function ToldRow({ moment, loaded, nav }: { moment: Moment | undefined; loaded: 
   )
 }
 
-/** "What happened between X and Y": one row per thing, in the order of their times. */
+/** A trade he wrote no time on has its day, never a clock it was not at. */
+const dayOnly = (entry: Entry | undefined): string => (entry && entry.data.entryMin === null && !entry.data.imported ? dayName(entry.data.day) : '')
+
+/** This many rows of a list that starts with the newest. */
+const FEW = 4
+/**
+ * "What happened between X and Y": one row per thing, in the order of their times. A list that starts with the newest
+ * ("what am I missing?") is one to look into: its first few, and the rest when he asks for them.
+ */
 function TimelineCard({ timeline, nav }: { timeline: TimelineAnswer; nav: Navigation }) {
+  const [whole, setWhole] = useState(false)
   useShared()
   const journal = useJournal()
   const told = useTold()
@@ -183,7 +192,10 @@ function TimelineCard({ timeline, nav }: { timeline: TimelineAnswer; nav: Naviga
     if (item.kind === 'trade' || item.kind === 'moment') part++
     return { item, entry: entryOf(item), part: `${part} ${ctParts(item.at).day}` }
   })
-  const rows = itemRows(items, ({ item, entry, part }) => entry && { noteId: item.noteId!, entry, part })
+  const every = itemRows(items, ({ item, entry, part }) => entry && { noteId: item.noteId!, entry, part })
+  const newestFirst = timeline.items.length > 1 && timeline.items[0]!.at > timeline.items.at(-1)!.at
+  // One more is shown, not offered.
+  const rows = newestFirst && !whole && every.length > FEW + 1 ? every.slice(0, FEW) : every
   return (
     <ol className="q-notes-card" data-testid="q-timeline" aria-label={timeline.label}>
       {rows.map(({ all, under }, i) => {
@@ -191,7 +203,7 @@ function TimelineCard({ timeline, nav }: { timeline: TimelineAnswer; nav: Naviga
         return (
           <li key={i} className="q-notes-row" data-kind={item.kind} data-testid="q-timeline-row">
             <div className="q-notes-when">
-              <time dateTime={new Date(item.at).toISOString()}>{clock(item.at)}</time>
+              <time dateTime={new Date(item.at).toISOString()}>{(item.kind === 'trade' && dayOnly(journal.entries.find((entry) => entry.id === item.entryId))) || clock(item.at)}</time>
               <span>{KINDS[item.kind]}</span>
             </div>
             <div className="q-notes-what">
@@ -206,6 +218,13 @@ function TimelineCard({ timeline, nav }: { timeline: TimelineAnswer; nav: Naviga
           </li>
         )
       })}
+      {rows.length < every.length && (
+        <li className="q-notes-more">
+          <button type="button" className="qb-action" onClick={() => setWhole(true)}>
+            Show all {every.length}
+          </button>
+        </li>
+      )}
     </ol>
   )
 }

@@ -135,6 +135,12 @@ describe('figures that are not the trade', () => {
   const NUMERIC: Field[] = ['pnl', 'risk', 'r', 'resultPoints', 'stopDistance', 'entryPrice', 'stopPrice', 'targetPrice', 'exitPrice', 'contracts', 'entryTime', 'exitTime']
   const overlaps = (suggestion: Suggestion, from: number, to: number): boolean => suggestion.spans.some((span) => span.from < to && from < span.to)
 
+  it('points behind a stop are what it cost, whatever small word stands between', () => {
+    const points = (text: string): unknown[] => readEntry(text, context()).suggestions.filter(({ field }) => field === 'resultPoints').map(({ key }) => key)
+    for (const text of ['long at 9:05, stopped for 8 points', 'short at 9:05, stopped out for about 8 points', 'long at 9:05, lost 8 points']) expect(points(text), text).toEqual(['resultPoints:-800:points'])
+    for (const text of ['long at 9:05 for 8 points', 'stopped out, then long at 9:40 for 8 points']) expect(points(text), text).toEqual(['resultPoints:800:points'])
+  })
+
   it('reads any beginning of a paragraph without throwing, and never points outside it', () => {
     for (const item of CORPUS) {
       const ctx = context(item.ctx ?? {})

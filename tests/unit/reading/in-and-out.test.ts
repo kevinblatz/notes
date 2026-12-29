@@ -155,7 +155,7 @@ describe('several trades in one go', () => {
   })
   it('a count is no size, and one he did not take is none', () => {
     all({
-      '5 setups, took 2, passed on 3. long 7308 out 7315, short 7334 out 7338': ['took MES long in 7308 out 7315 won', 'took MES short in 7334 out 7338 lost'],
+      '5 setups, took 2, passed on 3. long 7308 out 7315, short 7334 out 7338': ['passed MES', 'passed MES', 'passed MES', 'took MES long in 7308 out 7315 won', 'took MES short in 7334 out 7338 lost'],
       'short 7334 out 7327, no reentry at 7331, wasnt feeling it': ['took MES short in 7334 out 7327 won'],
       'long 7308 out 7315. actually short at 7334 was the better trade': ['took MES long in 7308 out 7315 won']
     })

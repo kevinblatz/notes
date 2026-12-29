@@ -8,6 +8,7 @@ import { dayRecordsOf, sleptOn } from '../behavior/calendar'
 import { findingsNow, tableNow } from '../findings/now'
 import { q } from '../memory'
 import { entriesBetween } from '../notes/collect'
+import { toldBetween } from '../notes/told'
 import { ofParts, type Of } from './of'
 
 /** `book`: the one calendar he named, by itself; else both, each trade once. */
@@ -20,6 +21,8 @@ export function ofNow(book: Book | null, asked: string, before?: string): Of {
   return ofParts({
     table, limits, book, facts, prefs, asked, before,
     entries: book ? entriesIn(all, book) : all,
+    // The same list as letGo.ts has: his journal's setups let go, and his notes'.
+    tells: toldBetween('', table.journal.today),
     config: book ? { ...state.config, ui: withBook(state.config.ui, book) } : state.config,
     now: appNow(),
     findings: () => findingsNow(book),

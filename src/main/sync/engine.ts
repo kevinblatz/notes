@@ -75,6 +75,8 @@ interface Peer {
   taken: number
   /** When that computer wrote the newest one that was read. */
   at: number
+  /** And the version of the app that wrote it. */
+  app?: string
   lastTakenAt: number | null
   was: StateHead['was']
   /** The newest state of ours it has taken in. */
@@ -206,6 +208,7 @@ class Engine implements Sync {
     const since = real.some((peer) => peer.behind && !peer.stopped) ? (this.versions.get<number | null>('behindAt') ?? undefined) : undefined
     return {
       on: this.place !== null,
+      app: this.host.appVersion,
       place: this.place && { name: this.place.name, path: this.place.path },
       places: this.place ? [] : this.places,
       ...(!this.place && !this.looked ? { looking: true as const } : {}),
@@ -214,7 +217,7 @@ class Engine implements Sync {
       ...(this.place && this.checked && this.unsent ? { unsent: true as const } : {}),
       ...(pictures > 0 ? { pictures } : {}),
       ...(since === undefined ? {} : { behindSince: since }),
-      peers: real.map((peer): SyncPeer => ({ id: peer.id, name: peer.name === own ? `other ${peer.name}` : peer.name, lastTakenAt: peer.lastTakenAt, wroteAt: peer.at, ...(peer.stopped ? { stopped: true as const } : peer.behind ? { behind: true as const } : {}) })),
+      peers: real.map((peer): SyncPeer => ({ id: peer.id, name: peer.name === own ? `other ${peer.name}` : peer.name, lastTakenAt: peer.lastTakenAt, wroteAt: peer.at, ...(peer.app ? { app: peer.app } : {}), ...(peer.stopped ? { stopped: true as const } : peer.behind ? { behind: true as const } : {}) })),
       working: this.working,
       trouble: this.trouble ?? (this.newer ? 'older-app' : this.notArriving ? 'not-arriving' : null)
     }
@@ -719,7 +722,7 @@ class Engine implements Sync {
         }
         const { head } = read
         const before = this.peers[id]
-        this.peers[id] = { id, name: head.name, taken: before?.taken ?? 0, at: head.at, lastTakenAt: before?.lastTakenAt ?? null, was: head.was, has: head.took[this.computer] ?? 0, stopped: names.includes(STOPPED) }
+        this.peers[id] = { id, name: head.name, taken: before?.taken ?? 0, at: head.at, app: head.app, lastTakenAt: before?.lastTakenAt ?? null, was: head.was, has: head.took[this.computer] ?? 0, stopped: names.includes(STOPPED) }
         this.versions.set('peers', this.peers)
         for (const item of read.items) item.from = id
         // Once for each computer that asks: a picture nobody has whole is no reason to go on writing.
@@ -733,6 +736,13 @@ class Engine implements Sync {
         for (const key of [...this.unread.keys()]) if (key.startsWith(`computers/${id}/`)) this.unread.delete(key)
         arriving = this.heard(head) ?? arriving
         break
+      }
+      // Taken in by 1.1.0, which kept no version: its newest state says it in its first bytes, and a new one may be long in coming.
+      const peer = this.peers[id]
+      if (peer && peer.app === undefined && here[0] !== undefined) {
+        const head = await this.wait(folder.readStart(4096, 'computers', id, stateName(here[0])).then(headOf).catch(() => null))
+        peer.app = head?.computer === id ? head.app : ''
+        this.versions.set('peers', this.peers)
       }
     }
     this.newer = newer
@@ -1445,7 +1455,8 @@ class Engine implements Sync {
     // Someone emptied the folder: it is filled again.
     const missing = !own.includes(this.counter) || this.counter === 0
     if (!this.unsent && !missing) return false
-    let dirty = missing || this.tellBad || this.again.size > 0
+    // The app was updated: the other computer shows which version is here.
+    let dirty = missing || this.tellBad || this.again.size > 0 || versions.get('app') !== this.host.appVersion
     for (const item of versions.items.values()) if (item.sent !== item.v) dirty = true
     if (!dirty) {
       this.unsent = false
@@ -1477,6 +1488,7 @@ class Engine implements Sync {
       this.counter = counter
       versions.set('counter', counter)
       versions.set('written', { counter, size: bytes.length })
+      versions.set('app', this.host.appVersion)
       versions.set('oldest', old[0] ?? null)
     })
     const over = old.length > 0 && !isStuck && (await this.wait(folder.writeOver(home, stateName(old[0]!), stateName(counter), bytes)))

@@ -16,7 +16,7 @@ import { evenWords, valueText } from '../insights/model'
 import { countOf, enough } from '../sample'
 import { groupsBy, KIND, slotOf, type Group } from './groups'
 import {
-  allOpen, amountWords, askedOf, capital, chosen, count, dateOf, dayWords, didWords, fewWords, figuresOf, leftOpen, letGo, listed, made, moneyIn, notYet, ofAWay, onDay, outside, partly, resultWords, say, scopeFor, spelled, sumWords, times, tradeWords, under, wonWords, writtenOn,
+  allOpen, amountWords, askedOf, capital, chosen, count, dateOf, dayWords, didWords, fewWords, figuresOf, leftOpen, letGo, listed, made, moneyIn, noneOn, notesTell, notYet, ofAWay, onDay, outside, partly, resultWords, say, scopeFor, spelled, sumWords, times, tradeWords, under, wonWords, writtenOn,
   type Figures, type Money, type Of
 } from './say'
 import { limitRule } from './limits'
@@ -52,10 +52,17 @@ const DROPS: ReadonlyArray<keyof Filters> = ['without', 'tf', 'side', 'market', 
 export function none(ask: Ask, of: Of): Answer {
   const passes = letGo(ask, of).length
   const passed = passes > 0 && `You passed on ${passes}.`
-  if (of.starts === null || !of.taken.length) return answer(notYet(of), passed)
+  if (of.starts === null || !of.taken.length) {
+    const told = notesTell(ask.days, of)
+    if (ask.days?.part) return answer(`No trade in your journal ${scopeOf({ days: ask.days }, of.config)}.`)
+    return answer(told && isDay(ask) ? noneOn(ask.days!.from, of) : notYet(of, told), told, passed)
+  }
   const since = `since ${dateOf(of.starts, of.today)}`
   if (ask.book && !of.taken.some((row) => row.books === 'both' || row.books === ask.book)) return answer(`Nothing in ${BOOK_NAME[ask.book]} yet.`, of.taken.length > 0 && `Every trade I have is on ${BOOK_NAME[otherBook(ask.book)]}.`)
-  const slots = slotsIn(ask)
+  // "Last night" and "this morning" are one thing he named, its day and its hours.
+  const part = ask.days?.part && ask.clock?.label === '' ? ask.days : null
+  const slots = slotsIn(ask).filter((slot) => slot !== 'clock' || !part)
+  if (part && slots.length === 1) return answer(`No trades ${scopeOf({ days: part }, of.config)}.`, passed)
   const { open } = chosen(ask, of)
   // "How many of my last 20 were longs": none of those.
   if (ask.last !== null && ask.among) {
@@ -65,19 +72,21 @@ export function none(ask: Ask, of: Of): Answer {
   }
   // Never written on any trade, and that is all Q can say of it.
   const unseen = ask.tags.filter((id) => !of.taken.some((row) => row.tags.includes(id)))
-  if (unseen.length) return answer('None that you wrote down.', `No trade ${since} names ${listed(unseen.map((id) => aTag(id, of.config)))}.`, passed)
+  if (unseen.length) return answer('None that you wrote down.', `No trade ${since} names ${listed(unseen.map((id) => aTag(id, of.config)))}.`, passes > 0 && `You passed on ${passes}${ask.days ? ` ${scopeOf({ days: ask.days }, of.config)}` : ''}.`)
   if (slots.length === 1 && ask.days) {
     if (!isDay(ask)) return answer(`No trades ${scopeOf({ days: ask.days }, of.config)}.`, passed, partly(ask.days, of))
     const { from: day } = ask.days
-    const [from, to] = spanOf(day)
+    const [from, to] = spanOf(ask.days.label === 'today' ? (ask.days.written ?? day) : day)
+    const noted = notesTell(ask.days, of)
+    if (noted) return answer(noneOn(day, of), noted, passed)
     const wrote = of.lines(from, to).length
     const told = of.told.filter((entry) => entry.data.day === day).length
-    return answer(`Nothing in your file for ${day === of.today ? 'today' : ask.days.label}${wrote || told || passes ? '' : ', and no notes'}.`, told > 0 && `You told me about ${count(told, 'trade')}.`, passed, wrote > 0 && `You wrote ${count(wrote, 'line')} that day.`)
+    return answer(`Nothing in your file for ${day === of.today ? 'today' : ask.days.label}${wrote || told || passes ? '' : ', and no notes'}.`, told > 0 && `You told me about ${count(told, 'trade')}.`, passed, wrote > 0 && `You wrote ${count(wrote, 'line')} ${ask.days.label === 'today' ? 'today' : 'that day'}.`)
   }
   const some = (slot: keyof Filters): Taken[] => pick(of.taken, { ...ask, [slot]: EMPTY[slot], ...(slot === 'order' ? { nth: null, onward: null } : {}) }, of.usual).rows
   const days = slots.includes('days') && some('days')
   // "None yesterday" is only so when he took none at all that day.
-  if (days && days.length) return answer(chosen({ ...ask, ...EMPTY, days: ask.days, book: ask.book, last: null }, of).rows.length ? `No ${scopeOf(ask, of.config, true)}.` : `None ${scopeOf({ days: ask.days }, of.config)}.`, `The last one was ${onDay(days.at(-1)!.day, of.today)}.`, passed)
+  if (days && days.length) return answer(chosen({ ...ask, ...EMPTY, days: ask.days, book: ask.book, last: null }, of).rows.length ? `No ${scopeOf(ask, of.config, true)}.` : `None ${scopeOf({ days: ask.days }, of.config)}.`, `The last one was ${onDay(days.at(-1)!.day, of)}.`, passed)
   for (const slot of slots.length > 1 ? DROPS : []) {
     const rest = slots.includes(slot) ? some(slot) : []
     if (!rest.length) continue
@@ -89,11 +98,18 @@ export function none(ask: Ask, of: Of): Answer {
     if (cannot) return answer(cannot, passed)
     return answer('None.', `You have ${thingsOf(rest.length, kept, of.config)}, ${rest.length === 1 ? 'but not one' : 'none of them'} ${missing(slot, ask, of)}.`, leftOpen(open), passed)
   }
-  return answer(`No ${scopeOf(ask, of.config, true)} ${since}.`, leftOpen(open), passed)
+  // The span he named is what he asked for; without one, it is all there is.
+  return answer(`No ${scopeOf(ask, of.config, true)}${part ? '' : ` ${since}`}.`, leftOpen(open), passed)
 }
 /** One day from midnight to midnight, Chicago. */
 export const spanOf = (from: DayKey, to: DayKey = from): [number, number] => [atMidnight(from), atMidnight(addDays(to, 1))]
 const atMidnight = (day: DayKey): number => momentOf(day, 0, CT)
+/** A minute of a date as the clock on the wall has it: 8 PM on Tuesday is Tuesday's, though a trade of then is Wednesday's. Below 0 it is the evening before, from 1440 on the night after. */
+export function onDate(day: DayKey, minutes: number): number {
+  const date = addDays(day, Math.floor(minutes / 1440))
+  const minute = ((minutes % 1440) + 1440) % 1440
+  return momentOf(minute >= 17 * 60 ? addDays(date, 1) : date, minute, CT)
+}
 
 // ---------------------------------------------------------------- how some of them went
 
@@ -216,7 +232,7 @@ const lastFew = (ask: Ask, of: Of): string => scopeFor(ask, of, ask.among ?? ask
 /** "You said 2, I took 3": what the file has, and what he only told Q. */
 function doubted(ask: Ask, of: Of): Answer {
   const { rows } = chosen(ask, of, { side: null, tags: [], outcome: null })
-  const day = ask.days ? ` for ${isDay(ask) ? dayWords(ask.days.from, of.today) : ask.days.label}` : ''
+  const day = ask.days ? ` for ${isDay(ask) ? dayWords(ask.days.from, of) : ask.days.label}` : ''
   const told = of.told.filter(({ data }) => !ask.days || (data.day >= ask.days.from && data.day <= ask.days.to))
   const head = `Your file has ${rows.length}${day}.`
   if (!told.length) return answer(head, 'If one is missing, it isn’t in the file you brought in.')
@@ -237,7 +253,7 @@ function spansOf(unit: Exclude<Ask['unit'], 'trade'>, rows: readonly Taken[], of
   for (const row of rows) groups.set(UNITS[unit](row.day), [...(groups.get(UNITS[unit](row.day)) ?? []), row])
   return [...groups].map(([key, own]) => ({ key, rows: own, sum: figuresOf(of, own, money).t.total }))
 }
-const spanName = (unit: Ask['unit'], key: string, of: Of): string => (unit === 'week' ? `the week of ${dateOf(key, of.today)}` : unit === 'month' ? new Date(`${key}-15T12:00:00Z`).toLocaleString('en-US', { month: 'long', timeZone: 'UTC' }) : dayWords(key, of.today))
+const spanName = (unit: Ask['unit'], key: string, of: Of): string => (unit === 'week' ? `the week of ${dateOf(key, of.today)}` : unit === 'month' ? new Date(`${key}-15T12:00:00Z`).toLocaleString('en-US', { month: 'long', timeZone: 'UTC' }) : dayWords(key, of))
 /** "How many green days", "how many green days in my last 10". */
 function spans(ask: Ask, of: Of): Answer {
   const unit = ask.unit as Exclude<Ask['unit'], 'trade'>
@@ -264,7 +280,7 @@ export function dayByDay(ask: Ask, of: Of): Answer {
   const all = figuresOf(of, rows)
   const days = spansOf('day', rows, of, all.money)
   const shown = days.length > 7 ? days.slice(-5) : days
-  const each = shown.map((day) => `${dayWords(day.key, of.today)} ${day.sum === null ? 'no result yet' : valueText(day.sum, all.money.basis)}`).join(', ')
+  const each = shown.map((day) => `${dayWords(day.key, of)} ${day.sum === null ? 'no result yet' : valueText(day.sum, all.money.basis)}`).join(', ')
   return answer(under(scopeFor(ask, of), `${sumWords(all)} on ${count(days.length, 'day')}.`), `${days.length > shown.length ? 'The last five: ' : ''}${days.length > shown.length ? each : capital(each)}.`, partly(ask.days, of))
 }
 /** "Which setup do I take most", "what mistakes do I make". */
@@ -466,7 +482,7 @@ export function top(ask: Ask, of: Of): Answer {
     const groups = spansOf(ask.unit, rows, of, money)
     if (ask.measure === 'count') {
       const [most] = [...groups].sort((a, b) => b.rows.length - a.rows.length)
-      return answer(under(scope, `${count(most!.rows.length, 'trade')} ${ask.unit === 'day' ? onDay(most!.key, of.today) : `in ${spanName(ask.unit, most!.key, of)}`}, ${sumWords(figuresOf(of, most!.rows, money))}.`))
+      return answer(under(scope, `${count(most!.rows.length, 'trade')} ${ask.unit === 'day' ? onDay(most!.key, of) : `in ${spanName(ask.unit, most!.key, of)}`}, ${sumWords(figuresOf(of, most!.rows, money))}.`))
     }
     const { best, worst } = one(groups, ({ sum }) => sum)
     const it = lost ? worst : best
@@ -501,7 +517,7 @@ function streak(rows: readonly Taken[], outcome: 'win' | 'loss', of: Of): string
   }
   if (!most.length) return `no ${outcome === 'win' ? 'wins' : 'losses'} there.`
   const [from, to] = [most[0]!.day, most.at(-1)!.day]
-  return `${count(most.length, outcome, outcome === 'win' ? 'wins' : 'losses')} in a row, ${from === to ? onDay(from, of.today) : `${dateOf(from, of.today)} to ${dateOf(to, of.today)}`}. ${capital(sumWords(figuresOf(of, most)))}${sumWords(figuresOf(of, most)) ? '.' : ''}`.trim()
+  return `${count(most.length, outcome, outcome === 'win' ? 'wins' : 'losses')} in a row, ${from === to ? onDay(from, of) : `${dateOf(from, of.today)} to ${dateOf(to, of.today)}`}. ${capital(sumWords(figuresOf(of, most)))}${sumWords(figuresOf(of, most)) ? '.' : ''}`.trim()
 }
 /** "How many days in a row was I red": by what the trades of each made together. */
 function daysInARow(rows: readonly Taken[], lost: boolean, of: Of, money: Money): string {
@@ -513,7 +529,7 @@ function daysInARow(rows: readonly Taken[], lost: boolean, of: Of, money: Money)
   }
   if (!most.length) return `no ${lost ? 'red' : 'green'} day there.`
   const [from, to] = [most[0]![0]!.day, most.at(-1)![0]!.day]
-  return `${count(most.length, `${lost ? 'red' : 'green'} day`)} in a row, ${from === to ? onDay(from, of.today) : `${dateOf(from, of.today)} to ${dateOf(to, of.today)}`}. ${sumWords(figuresOf(of, most.flat(), money))}.`
+  return `${count(most.length, `${lost ? 'red' : 'green'} day`)} in a row, ${from === to ? onDay(from, of) : `${dateOf(from, of.today)} to ${dateOf(to, of.today)}`}. ${sumWords(figuresOf(of, most.flat(), money))}.`
 }
 /** From the high of his closed trades down to the low after it. */
 function drawdown(rows: readonly Taken[], of: Of, money: Money): string {
@@ -525,7 +541,7 @@ function drawdown(rows: readonly Taken[], of: Of, money: Money): string {
     if (high - sum > deep.cents) deep = { cents: high - sum, from: highDay, to: row.day }
   }
   if (!deep.cents) return 'none, on closed trades.'
-  return `${amountWords(-deep.cents, money)} from your high, ${deep.from === deep.to ? onDay(deep.from, of.today) : `${dateOf(deep.from, of.today)} to ${dateOf(deep.to, of.today)}`}, on closed trades.`
+  return `${amountWords(-deep.cents, money)} from your high, ${deep.from === deep.to ? onDay(deep.from, of) : `${dateOf(deep.from, of.today)} to ${dateOf(deep.to, of.today)}`}, on closed trades.`
 }
 
 // ---------------------------------------------------------------- averages, how long, how big
@@ -628,18 +644,18 @@ export function sized(ask: Ask, of: Of): Answer {
   if (ask.size && !ask.size.than) {
     const hits = pick(known, { size: ask.size }, of.usual).rows
     const name = scopeOf({ size: ask.size }, of.config, true)
-    return answer(under(scope, hits.length ? `${name}: ${times(hits.length)}, the last ${onDay(hits.at(-1)!.day, of.today)}.` : `no ${name}.`), hits.length > 1 && `${capital(resultWords(figuresOf(of, hits)))}.`)
+    return answer(under(scope, hits.length ? `${name}: ${times(hits.length)}, the last ${onDay(hits.at(-1)!.day, of)}.` : `no ${name}.`), hits.length > 1 && `${capital(resultWords(figuresOf(of, hits)))}.`)
   }
   if (ask.measure === 'most' || ask.measure === 'least') {
     const size = (ask.measure === 'most' ? Math.max : Math.min)(...known.map((row) => row.contracts!))
     const hits = known.filter((row) => row.contracts === size)
-    return answer(under(scope, `${count(size, 'contract')}, ${times(hits.length)}, ${hits.length === 1 ? '' : 'the last '}${onDay(hits.at(-1)!.day, of.today)}.`), `${capital(resultWords(figuresOf(of, hits)))}.`)
+    return answer(under(scope, `${count(size, 'contract')}, ${times(hits.length)}, ${hits.length === 1 ? '' : 'the last '}${onDay(hits.at(-1)!.day, of)}.`), `${capital(resultWords(figuresOf(of, hits)))}.`)
   }
   const by = new Map<number, Taken[]>()
   for (const row of known) by.set(row.contracts!, [...(by.get(row.contracts!) ?? []), row])
   const sizes = [...by].sort((a, b) => b[1].length - a[1].length)
   const [[usual, often], ...others] = sizes as [[number, Taken[]], ...Array<[number, Taken[]]>]
-  const other = others.slice(0, 2).map(([size, some]) => `${size} on ${some.length}${some.length < 4 && daysOf(some) === 1 ? `, ${some.length === 1 ? '' : some.length === 2 ? 'both ' : 'all '}${onDay(some[0]!.day, of.today)}` : ''}`)
+  const other = others.slice(0, 2).map(([size, some]) => `${size} on ${some.length}${some.length < 4 && daysOf(some) === 1 ? `, ${some.length === 1 ? '' : some.length === 2 ? 'both ' : 'all '}${onDay(some[0]!.day, of)}` : ''}`)
   return answer(under(scope, `${spelled(usual)}${usual === 1 ? ' contract' : ' contracts'}${known.length === 1 ? '' : often.length === known.length ? ` on all ${known.length} trades` : `, on ${often.length} of ${known.length} trades`}.`), other.length > 0 && `${capital(listed(other))}.`)
 }
 
@@ -650,5 +666,5 @@ export function bestAndWorst(rows: readonly Taken[], of: Of, money: Money, what:
     return [best && `${bestWas} ${tradeWords(best, of, daysOf(rows) > 1)}, ${amountWords(made(best, money), money)}.`, worst && `${worstWas} ${tradeWords(worst, of, daysOf(rows) > 1)}, ${amountWords(made(worst, money), money)}.`].filter((words): words is string => !!words)
   }
   const { best, worst } = one(spansOf('day', rows, of, money), ({ sum }) => sum)
-  return [best && `${bestWas} ${dayWords(best.key, of.today)}, ${amountWords(best.sum, money)}.`, worst && `${worstWas} ${dayWords(worst.key, of.today)}, ${amountWords(worst.sum, money)}.`].filter((words): words is string => !!words)
+  return [best && `${bestWas} ${dayWords(best.key, of)}, ${amountWords(best.sum, money)}.`, worst && `${worstWas} ${dayWords(worst.key, of)}, ${amountWords(worst.sum, money)}.`].filter((words): words is string => !!words)
 }

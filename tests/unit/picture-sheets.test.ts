@@ -6,7 +6,7 @@
 import { getSchema, type AnyExtension } from '@tiptap/core'
 import { closeHistory, history, redo, undo } from '@tiptap/pm/history'
 import type { Node as PMNode } from '@tiptap/pm/model'
-import { EditorState, TextSelection, type Transaction } from '@tiptap/pm/state'
+import { EditorState, NodeSelection, TextSelection, type Transaction } from '@tiptap/pm/state'
 import { describe, expect, test, vi } from 'vitest'
 
 vi.mock('../../src/renderer/src/components/editor/ImageNodeView', () => ({ ImageNodeView: () => null }))
@@ -37,7 +37,7 @@ function sheetsOf(state: EditorState): string[] {
     const names = new Set(String(here[0]?.spec.name ?? '').split(' '))
     const on = names.has('picset') || (most && !names.has('picset-off'))
     expect(on && names.has('picset-next')).toBe(false)
-    out.push([on ? 'on' : 'off', ...['top', 'foot', 'next'].filter((name) => names.has(`picset-${name}`))].join(' '))
+    out.push([on ? 'on' : 'off', ...['top', 'foot', 'next', 'here'].filter((name) => names.has(`picset-${name}`))].join(' '))
     marks.splice(0, marks.length, ...marks.filter((one) => !here.includes(one)))
   })
   // None left over from a block that is gone.
@@ -46,7 +46,8 @@ function sheetsOf(state: EditorState): string[] {
 }
 /** The same note, opened anew. */
 const opened = (state: EditorState): string[] => sheetsOf(EditorState.create({ doc: state.doc, selection: state.selection, plugins: [pictureSheets()] }))
-const sheets = (...blocks: PMNode[]): string[] => opened(EditorState.create({ doc: note(...blocks) }))
+/** Where he writes left out: a note opened anew has its first block chosen. */
+const sheets = (...blocks: PMNode[]): string[] => opened(EditorState.create({ doc: note(...blocks) })).map((what) => what.replace(' here', ''))
 
 describe('what lies on a sheet', () => {
   test('a picture and its words, from the picture to the last of them', () => {
@@ -54,7 +55,7 @@ describe('what lies on a sheet', () => {
   })
   test('a bare picture with its own empty line', () => {
     expect(sheets(picture(), empty())).toEqual(['on top', 'on foot'])
-    expect(sheets(picture(), empty(), empty(), line())).toEqual(['on top', 'on foot', 'off', 'off'])
+    expect(sheets(picture(), empty(), empty(), line())).toEqual(['on top', 'on foot', 'off next', 'off'])
   })
   test('pictures with nothing between them, on one', () => {
     expect(sheets(picture(), picture(), line(), picture())).toEqual(['on top', 'on', 'on foot', 'on top foot'])
@@ -68,9 +69,27 @@ describe('what lies on a sheet', () => {
       state = state.apply(state.tr.setSelection(TextSelection.create(doc, pos)))
       return sheetsOf(state)
     }
-    expect(caretOn(1)).toEqual(['on top', 'on foot', 'off next', 'off'])
-    expect(caretOn(2)).toEqual(['on top', 'on', 'on foot', 'off'])
+    expect(caretOn(1)).toEqual(['on top here', 'on foot here', 'off next', 'off'])
+    expect(caretOn(2)).toEqual(['on top here', 'on', 'on foot here', 'off'])
     expect(caretOn(3)).toEqual(['on top', 'on foot', 'off next', 'off'])
+  })
+  test('the one he writes on shows it, and before he types: what he writes is on it then', () => {
+    const doc = note(line(), picture(), empty(), empty(), empty(), picture(), picture(), line(), line())
+    const starts: number[] = []
+    doc.forEach((_node, pos) => starts.push(pos))
+    const base = EditorState.create({ doc, plugins: [plugin] })
+    for (const [index, pos] of starts.entries()) {
+      const chosen = doc.child(index).isTextblock ? TextSelection.create(doc, pos + 1) : NodeSelection.create(doc, pos)
+      const state = base.apply(base.tr.setSelection(chosen))
+      const here = sheetsOf(state).flatMap((what, at) => (what.includes('here') ? [at] : []))
+      expect(here, `on block ${index}`).toEqual(index === 0 || index === 4 ? [] : index < 4 ? [1, index === 3 ? 3 : 2] : [5, 8])
+      if (!doc.child(index).isTextblock) continue
+      const typed = state.apply(state.tr.insertText('x'))
+      expect(sheetsOf(typed)[index]!.startsWith('on'), `written on block ${index}`).toBe(here.length > 0)
+    }
+    // Marked from one sheet into another he writes on neither.
+    const both = base.apply(base.tr.setSelection(TextSelection.create(doc, starts[2]! + 1, starts[7]! + 3)))
+    expect(sheetsOf(both).filter((what) => what.includes('here'))).toEqual([])
   })
   test('a note without a picture has none, and nothing on it', () => {
     const state = EditorState.create({ doc: note(line(), empty(), list(), heading()), plugins: [plugin] })

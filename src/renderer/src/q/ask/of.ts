@@ -1,6 +1,6 @@
 /**
  * All an answer is made from, read once for each question: his trades as the decision table has them, the
- * setups he let go, what he only told Q, his limits, what Q was asked to keep, and his notes through the q
+ * setups he let go, what he only told Q or his notes, his limits, what Q was asked to keep, and his notes through the q
  * switch. now.ts reads it from the window's stores; a test makes one from entries of its own.
  */
 import type { Book, DayKey, Entry, JournalConfig } from '@shared/trades/types'
@@ -10,7 +10,8 @@ import type { Table } from '../findings/table'
 import type { Journal } from '../insights/model'
 import type { Fact, Preferences } from '../saved'
 import type { Filters } from './types'
-import { passedOf, takenOf, toldOf, usualSize, type Passed, type Taken } from './trades'
+import type { Told } from '../notes/told'
+import { passedOf, takenOf, toldOf, usualSize, wroteOf, type Passed, type Taken, type Wrote } from './trades'
 
 /** A line of his notes, as the q switch lets Q see it now. */
 export interface NoteLine {
@@ -27,10 +28,13 @@ export interface Of {
   journal: Journal
   /** Oldest first. */
   taken: Taken[]
+  /** His journal's and his notes', each once (trades.ts `passedOf`). */
   passed: Passed[]
   /** Trades he only told Q: in no count. */
   told: Entry[]
-  /** The first day anything of his is on; null when there is nothing. */
+  /** Trades only his notes tell of: in no count either. */
+  wrote: Wrote[]
+  /** The first day anything of his is on in the journal; null when there is nothing. His notes may go back further. */
   starts: DayKey | null
   /** The contracts he trades most. */
   usual: number | null
@@ -55,19 +59,20 @@ export interface Of {
   named?: Partial<Filters> | null
 }
 
-/** `entries`: those of the calendar the table is of. */
-export type Parts = Pick<Of, 'now' | 'config'> & Partial<Pick<Of, 'book' | 'limits' | 'facts' | 'prefs' | 'findings' | 'lines' | 'slept' | 'page' | 'asked' | 'before' | 'it' | 'named'>> & { table: Table; entries: readonly Entry[] }
+/** `entries`: those of the calendar the table is of. `tells`: what his notes tell of his trading (notes/told.ts), which no calendar has. */
+export type Parts = Pick<Of, 'now' | 'config'> & Partial<Pick<Of, 'book' | 'limits' | 'facts' | 'prefs' | 'findings' | 'lines' | 'slept' | 'page' | 'asked' | 'before' | 'it' | 'named'>> & { table: Table; entries: readonly Entry[]; tells?: readonly Told[] }
 
-export function ofParts({ table, entries, config, now, ...rest }: Parts): Of {
+export function ofParts({ table, entries, tells = [], config, now, ...rest }: Parts): Of {
   const { journal } = table
   const today = journal.today
   const taken = takenOf(table, entries, config)
-  const passed = passedOf(entries, config, today)
+  const passed = passedOf(entries, config, today, tells)
   const told = toldOf(entries, today)
-  const days = [taken[0]?.day, passed[0]?.day, ...told.map((entry) => entry.data.day)].filter((day): day is DayKey => day !== undefined).sort()
+  const days = [taken[0]?.day, passed.find(({ note }) => !note)?.day, ...told.map((entry) => entry.data.day)].filter((day): day is DayKey => day !== undefined).sort()
   const limits = rest.limits ?? {}
   return {
     now, today, config, journal, taken, passed, told, limits,
+    wrote: wroteOf(tells, today, config.profile.timeZone),
     starts: days[0] ?? null,
     usual: usualSize(taken),
     book: rest.book ?? null,

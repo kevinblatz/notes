@@ -102,7 +102,8 @@ export interface Clause {
   mood: boolean
 }
 
-const TOKEN = /(\d{1,2}):(\d{2})(?::\d{2})?(?:\s?(am|pm)\b)?|([#$+\-−])?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|(?<![\p{L}\d.])\.\d+)((?:am|pm|st|nd|rd|th|ish|secs?|mins?|hrs?|ticks?|pts?|rr|mes|mnq|es|nq|[smhkxrdw])\b|%)?|\p{L}[\p{L}'’]*|\S/giu
+// ("8:30-10:45", "-9:05 long": the dash before a clock is no sign of its hour.)
+const TOKEN = /(\d{1,2}):(\d{2})(?::\d{2})?(?:\s?(am|pm)\b)?|([#$+\-−](?!\d{1,2}:\d{2}(?!\d)))?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|(?<![\p{L}\d.])\.\d+)((?:am|pm|st|nd|rd|th|ish|secs?|mins?|hrs?|ticks?|pts?|rr|mes|mnq|es|nq|[smhkxrdw])\b|%)?|\p{L}[\p{L}'’]*|\S/giu
 
 const PART_OF_A_POINT = new RegExp(LX.PART_OF_A_POINT, 'iy')
 /** What is said of a point right after a price that ends at `at`: how much, and how long the words are. */

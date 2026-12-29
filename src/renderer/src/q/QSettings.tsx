@@ -23,6 +23,7 @@ import { forget, patch, preference, q, remember, save, useQ, type Fact, type Pre
 import { exportMemory, restore } from './notesFile'
 import { MAC } from '../lib/platform'
 import { voiceOnOpen, voiceOnOpenKey } from './activation'
+import { keep, keeping } from './keeping'
 import './qSettings.css'
 
 interface Props {
@@ -57,6 +58,32 @@ function Toggle({ name, label, detail, disabled }: { name: ToggleKey; label: str
         disabled={disabled}
         checked={checked}
         onChange={(e) => change(e.target.checked)}
+      />
+    </label>
+  )
+}
+
+/** Its own switch: what Q was told of it stays on this computer (keeping.ts), so it is no choice in Q's memory. */
+function KeepsMissing({ disabled }: { disabled: boolean }) {
+  const [on, set] = useState(() => keeping().on)
+  return (
+    <label className="qs-toggle">
+      <span>
+        Tell me what I keep missing
+        <small>
+          On a trading morning, once a day at most: a setup you let go 3, 5, 8 times or more in 30 days. Counted from your journal and your
+          notes with q on. For this computer only.
+        </small>
+      </span>
+      <input
+        type="checkbox"
+        role="switch"
+        aria-label="Tell me what I keep missing"
+        disabled={disabled}
+        checked={on}
+        onChange={(e) => {
+          if (keep({ on: e.target.checked })) set(e.target.checked)
+        }}
       />
     </label>
   )
@@ -133,6 +160,7 @@ function Reminders() {
             )
           })}
         </div>
+        <KeepsMissing disabled={disabled} />
         <label className="qs-field">
           Plan for setup reviews
           <textarea

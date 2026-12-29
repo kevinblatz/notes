@@ -6,8 +6,9 @@
  * so a note switched off later is out of old answers too. His rules and what he asked Q to keep are no notes.
  */
 import { CT } from '@shared/bias/clock'
+import { dayName } from '@shared/timeWindow'
 import { readFibs } from '@shared/reading/fib'
-import { journalClock, momentOf, tradingDayAt } from '@shared/trades/time'
+import { addDays, journalClock, momentOf, tradingDayAt } from '@shared/trades/time'
 import { notesAroundOf } from '@shared/trades/notesAround'
 import type { DayKey, Entry } from '@shared/trades/types'
 import { clockName } from '../findings/cuts'
@@ -15,12 +16,12 @@ import { aroundWindow, tradeSpan } from '../notes/around'
 import { tradeMoment } from '../notes/journal'
 import { named, noSuch } from './days'
 import { limitAsked, limitRule, rulesIn, type Limit } from './limits'
-import { bestAndWorst, none, spanOf } from './figures'
-import { capital, chosen, clockWords, count, dateOf, dayWords, didWords, figuresOf, letGo, listed, moneyIn, onDay, outside, resultWords, say, scopeFor, spelled, sumOnTrades, sumWords, times, tradeWords, under, type NoteLine, type Of } from './say'
+import { bestAndWorst, none, onDate, spanOf } from './figures'
+import { capital, chosen, clockWords, count, dateOf, dayWords, didWords, figuresOf, lastDate, letGo, listed, moneyIn, onDay, outside, resultWords, say, scopeFor, spelled, sumOnTrades, sumWords, times, toldWords, tradeWords, under, type NoteLine, type Of } from './say'
 import { scopeOf, tagName } from './scope'
 import type { Taken } from './trades'
 import type { Answer, Ask } from './types'
-import { A_RULE } from './words'
+import { A_RULE, SMALL } from './words'
 
 const isDay = (ask: Ask): boolean => !!ask.days && ask.days.from === ask.days.to
 const escaped = (words: string): string => words.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')
@@ -55,17 +56,17 @@ function limitOf(limit: Limit, ask: Ask, of: Of): Answer {
   const { max, cutoff } = of.limits
   const day = ask.days?.from ?? of.today
   const rows = of.taken.filter((row) => row.day === day)
-  const taken = rows.length ? `${count(rows.length, 'trade')} ${onDay(day, of.today)}.` : ''
+  const taken = rows.length ? `${count(rows.length, 'trade')} ${onDay(day, of)}.` : ''
   const rule = limitRule(limit, of)
   const says = rule && `Your rule says “${rule}”.`
   if (limit === 'time') {
     // "Did I trade past my cutoff": when his last one was, beside it.
     const last = /\b(?:did|have|was|am) i\b/.test(ask.said) ? rows.at(-1) : undefined
-    return { text: say(cutoff ? `At ${clockName(cutoff)}, by your own cutoff.` : says || 'No rule of yours names a time to stop.', !!last && `Your last trade ${onDay(day, of.today)} was at ${clockWords(last.minute)}.`) }
+    return { text: say(cutoff ? `At ${clockName(cutoff)}, by your own cutoff.` : says || 'No rule of yours names a time to stop.', !!last && `Your last trade ${onDay(day, of)} was at ${clockWords(last.minute)}.`) }
   }
-  if (limit === 'loss') return { text: say(says || 'No rule of yours names a loss limit.', rows.length > 0 && `${capital(sumWords(figuresOf(of, rows)))} ${onDay(day, of.today)}.`) }
+  if (limit === 'loss') return { text: say(says || 'No rule of yours names a loss limit.', rows.length > 0 && `${capital(sumWords(figuresOf(of, rows)))} ${onDay(day, of)}.`) }
   if (!max) return { text: say(says || 'No rule of yours names a number of trades.', taken) }
-  if (/\b(?:left|more|can|may|allowed)\b/.test(ask.said)) return { text: rows.length >= max ? `None left ${onDay(day, of.today)}: ${rows.length} against your max of ${max}.` : `${spelled(max - rows.length)} left ${onDay(day, of.today)}, of your max of ${max}.` }
+  if (/\b(?:left|more|can|may|allowed)\b/.test(ask.said)) return { text: rows.length >= max ? `None left ${onDay(day, of)}: ${rows.length} against your max of ${max}.` : `${spelled(max - rows.length)} left ${onDay(day, of)}, of your max of ${max}.` }
   return { text: say(`Your max is ${max} trades a day.`, taken) }
 }
 /** Did he keep to them, on which trades: a question about what he did, not about what they say. */
@@ -81,15 +82,51 @@ export function rulesOf(ask: Ask, of: Of): Answer {
   if (ask.days || ask.last !== null || ask.trade) return checked(ask, of)
   // "Did I keep to my rules": of today, or of the last day he traded.
   const last = of.taken.at(-1)?.day
-  if (last && KEPT_TO.test(ask.said)) return checked(/\bhave i\b/.test(ask.said) ? ask : { ...ask, days: { from: last, to: last, label: dayWords(last, of.today) } }, of)
+  if (last && KEPT_TO.test(ask.said)) return checked(/\bhave i\b/.test(ask.said) ? ask : { ...ask, days: { from: last, to: last, label: dayWords(last, of) } }, of)
   const rules = rulesIn(of)
-  if (!rules.length) return { text: 'You have no rules written down. Type “remember” and the rule, and I keep it.' }
-  const words = looksFor(ask.about)
+  const topic = ask.about.length ? ask.about : topicOf(ask.said)
+  const words = looksFor(topic)
   const about = words.length ? rules.filter((rule) => holds(rule, words)) : []
-  if (about.length) return { text: about.join('\n') }
+  // After the ones he had Q keep, what his notes tell himself of it: how often and when. The lines stand on the card.
+  const noted = tellsHimself(topic, of)
+  const { text: line = '', ...shown } = noted ?? {}
+  if (about.length) return { text: [...about, line].filter(Boolean).join('\n'), ...shown }
+  if (!rules.length) return noted ? { text: say('You haven’t had me remember a rule yet.', line), ...shown } : { text: 'You have no rules written down. Type “remember” and the rule, and I keep it.' }
+  if (words.length && noted) return { text: line, ...shown }
   // "What rule do I have on Fridays" with none about it: said, never the others in its place.
-  if (words.length && ask.about.length && A_RULE.test(ask.said)) return { text: `No rule of yours names ${listed(ask.about.map((word) => `“${word}”`))}.` }
-  return { text: `${rules.length === 1 ? 'Your one rule:' : `Your ${rules.length} rules:`}\n${rules.join('\n')}` }
+  if (words.length && A_RULE.test(ask.said)) return { text: `No rule of yours names ${listed(topic.map((word) => `“${word}”`))}.` }
+  return { text: [`${rules.length === 1 ? 'Your one rule:' : `Your ${rules.length} rules:`}`, ...rules, line].filter(Boolean).join('\n'), ...shown }
+}
+
+/** What "any rules about being scared" is about, when the reader took the word for a mood or a setup of a trade. */
+const topicOf = (said: string): string[] => (/\brules? (?:(?:do )?i have |have i got |i (?:made|set|wrote) )?(?:on|about|for|around|regarding) (.+)$/.exec(said)?.[1] ?? '').split(/[^\w'’.]+/).filter((word) => word && !SMALL.has(word))
+
+/** Where a sentence of his starts, or goes on after a comma, "and", "so", "please". */
+const CLAUSE = String.raw`(?:^|[.,;:!?\n]\s*|\b(?:and|so|but|just|please|then|rule:?)\s+)`
+/** After "always" and "never" at the start of one: what was, and no rule ("never came back"). */
+const WAS = 'came|comes?|got|gets|filled|went|goes|hit|hits|had|has|was|is|did|does|been|gave|gives|saw|took|ran|runs|works?|worked|happens?|happened|looked|looks|broke|breaks|touched|reached'
+/** He tells himself what to do: "dont chase it", "need to stop chasing", "always wait for the close", "remember to ...". */
+const TELLS_HIMSELF = new RegExp(
+  [
+    `${CLAUSE}(?:do not|don[’']?t) (?!(?:know|think|see|get why|have|care|like|understand|remember)\\b)[a-z]+`,
+    String.raw`(?<!(?:don[’']?t|didn[’']?t|not|you|they|we|it|price) )\b(?:need|have|got|want) to (?:stop|quit|start|wait|let|be|take|trust|hold|stay|keep|stick|slow|sit|only|not)\b`,
+    String.raw`\bgotta (?:stop|quit|start|wait|let|be|take|trust|hold|stay|keep|stick|slow|sit|only)\b`,
+    `${CLAUSE}(?:i (?:should|must|will|have to|need to) )?(?:always|never) (?!(?:${WAS})\\b)[a-z]+`,
+    String.raw`\bremember to\b`,
+    `${CLAUSE}(?:stop|quit) (?!hit|out)[a-z]+ing\\b`
+  ].join('|'),
+  'i'
+)
+/** "Stop" as an order to himself is no line about his stops. */
+const STOP_IT = /\b(?:to|gotta|please|just|and|so)\s+stop\b|(?:^|[.,;:!?\n]\s*)stop (?=[a-z]+ing\b)/gi
+
+/** The lines of his notes that tell himself what to do, about these words, or all of them; null for none. */
+function tellsHimself(about: readonly string[], of: Of): Answer | null {
+  const words = looksFor(about)
+  const lines = of.lines(0, of.now + 1).filter(({ text }) => TELLS_HIMSELF.test(text) && (!words.length || holds(text.replace(STOP_IT, ' '), words)))
+  if (!lines.length) return null
+  const n = lines.length
+  return { text: `${linesWord(n)} in your notes ${n === 1 ? 'tells' : 'tell'} you what to do${words.length ? ' there' : ''}, ${whenOf(lines, of, true)}.`, ...card('What you tell yourself', lines.map(itemOf)) }
 }
 
 /** "Which rule do I break most": as he ticked them. */
@@ -183,32 +220,43 @@ const dayAt = (at: number): DayKey => journalClock(at, CT).date
 /** "8:41 and 8:45 on Dec 3", "8:41 to 10:20". */
 function whenOf(lines: readonly NoteLine[], of: Of, withDay: boolean): string {
   const [first, last] = [lines[0]!, lines.at(-1)!]
-  if (dayAt(first.at) !== dayAt(last.at)) return `the last ${onDay(dayAt(last.at), of.today)} at ${atClock(last.at)}`
-  const day = withDay ? ` ${onDay(dayAt(first.at), of.today)}` : ''
+  if (dayAt(first.at) !== dayAt(last.at)) return `the last ${onDay(dayAt(last.at), of)} at ${atClock(last.at)}`
+  const day = withDay ? ` ${onDay(dayAt(first.at), of)}` : ''
   if (lines.length === 1) return `at ${atClock(first.at)}${day}`
   return lines.length === 2 ? `${atClock(first.at)} and ${atClock(last.at)}${day}` : `${atClock(first.at)} to ${atClock(last.at)}${day}`
 }
 const linesWord = (n: number): string => `${spelled(n)} ${n === 1 ? 'line' : 'lines'}`
 
 /** Words a man writes when he learned something: for choosing which of his lines to show, and nothing else. */
-const LESSON = /\b(?:wait(?:ed)? for|always|never|next time|should(?:a|ve|'ve| have)|from now on|means|rules?|lessons?|learn(?:ed|t)?|remember|remind|no \w+,? no \w+|if i \w+|gotta|need to|(?:stop|quit) (?:chasing|trading|doing|taking|moving|forcing)|only (?:take|trade)|do(?:n[’']?t| not) (?:chase|trade|take|move|force|fight|rush))\b/i
+const LESSON = /\b(?:wait(?:ed)? for|always|never(?! (?:filled|came|got|hit|reached|touched|tapped|tagged|ran|went|gave|made it|traded|showed|happened|retraced|pulled back|closed|broke)\b)|next time|should(?:a|ve|'ve| have)|from now on|means|rules?|lessons?|learn(?:ed|t)?|remember|remind|no \w+,? no \w+|if i \w+|gotta|need to|(?:stop|quit) (?:chasing|trading|doing|taking|moving|forcing)|only (?:take|trade)|do(?:n[’']?t| not) (?:chase|trade|take|move|force|fight|rush))\b/i
 
 function spanAsked(ask: Ask, of: Of): { from: number; to: number; label: string } {
-  const [first, last] = ask.days ? [ask.days.from, ask.days.to] : [of.today, of.today]
-  if (ask.clock && first === last) return { from: momentOf(first, ask.clock.from, CT), to: momentOf(first, ask.clock.to, CT), label: ask.days ? whenWords(ask, of) : `today${ask.clock.label ? `, ${ask.clock.label}` : ''}` }
+  // What he wrote is of the date he wrote it on, in the evening and on a Saturday too.
+  const date = dayAt(of.now)
+  const [first, last] = ask.days ? [ask.days.from, ask.days.to] : [date, date]
+  if (ask.clock && first === last) return { from: onDate(first, ask.clock.from), to: onDate(first, ask.clock.to), label: ask.days ? whenWords(ask, of) : `today${ask.clock.label ? `, ${ask.clock.label}` : ''}` }
   const [from, to] = spanOf(first, last)
   return { from, to, label: ask.days ? whenWords(ask, of) : 'today' }
 }
 /** The days and the clock he names, in words: "today before 10", "this week", "on Tue Dec 1". */
 const whenWords = (ask: Ask, of: Of): string => scopeOf({ days: ask.days, clock: ask.clock }, of.config).replace(/^trades /, '')
 
+/** "What did I write yesterday" on a Monday is of Sunday; with nothing written then, of the Friday his trades of "yesterday" are of. */
 export function quoteOf(ask: Ask, of: Of): Answer {
+  const date = ask.days?.written
+  if (!date || ask.trade || ask.on) return quoted(ask, of)
+  const own = quoted({ ...ask, days: { from: date, to: date, label: date === dayAt(of.now) ? 'today' : date === addDays(dayAt(of.now), -1) ? 'yesterday' : dayName(date) } }, of)
+  if (own.timeline || ask.days!.label === 'today') return own
+  const session = quoted(ask, of)
+  return session.timeline && of.lines(...spanOf(date)).length === 0 ? { ...session, text: `Nothing ${onDay(date, of)}. ${session.text}` } : own
+}
+function quoted(ask: Ask, of: Of): Answer {
   // "What's my plan": the one he keeps in Q, before anything a note says of it.
   const plan = of.prefs.plan.trim()
   if (plan && /\bplan\b/.test(ask.said) && !/\b(?:did|was|had|wrote|write|said|say)\b/.test(ask.said) && !ask.trade && !ask.on && (!ask.days || ask.days.to >= of.today)) return { text: `Your plan in Q: “${plan.slice(0, 600)}”.` }
   if (ask.on) return onDayOf(ask, of)
   if (ask.trade) return aroundTrade(ask, of)
-  if (ask.days && ask.days.from > of.today) return { text: `${capital(ask.days.label)} isn’t here yet.` }
+  if (ask.days && ask.days.from > lastDate(of)) return { text: `${capital(ask.days.label)} isn’t here yet.` }
   const words = looksFor(ask.about)
   if (words.length) return written(ask, words, of)
   if (ask.measure === 'ideas') return ideas(ask, of)
@@ -226,12 +274,12 @@ export function quoteOf(ask: Ask, of: Of): Answer {
     if (last) {
       ;[from, to] = spanOf(dayAt(last.at))
       lines = of.lines(from, to)
-      label = onDay(dayAt(last.at), of.today)
+      label = onDay(dayAt(last.at), of)
     }
   }
   if (!lines.length) return { text: `${NOTHING}, ${label}.` }
   // "What's the last thing I wrote": that line, and no other.
-  if (/\blast (?:thing|line|note|entry|one)\b|\bwrote last\b/.test(ask.said)) return { text: `Your last line${ask.days ? ` ${label}` : ''} is from ${atClock(lines.at(-1)!.at)}${isDay(ask) ? '' : ` ${onDay(dayAt(lines.at(-1)!.at), of.today)}`}.`, ...card(capital(label), [itemOf(lines.at(-1)!)]) }
+  if (/\blast (?:thing|line|note|entry|one)\b|\bwrote last\b/.test(ask.said)) return { text: `Your last line${ask.days ? ` ${label}` : ''} is from ${atClock(lines.at(-1)!.at)}${isDay(ask) ? '' : ` ${onDay(dayAt(lines.at(-1)!.at), of)}`}.`, ...card(capital(label), [itemOf(lines.at(-1)!)]) }
   if (ask.measure === 'lessons') {
     const learned = lines.filter((line) => LESSON.test(line.text))
     if (!learned.length) return { text: `None of your ${count(lines.length, 'line')} ${label} reads like a lesson to me.`, ...card(capital(label), lines.map(itemOf)) }
@@ -242,8 +290,8 @@ export function quoteOf(ask: Ask, of: Of): Answer {
 
 /** "Did I write anything on CPI": the lines that hold the words, and the trades whose own words do. */
 function written(ask: Ask, words: readonly RegExp[], of: Of): Answer {
-  const [from, to] = ask.days ? spanOf(ask.days.from, ask.days.to) : [0, of.now + 1]
-  const inClock = (at: number): boolean => !ask.clock || (journalClock(at, CT).minutes >= ask.clock.from && journalClock(at, CT).minutes < ask.clock.to)
+  const [from, to] = ask.days?.part && ask.clock ? [onDate(ask.days.from, ask.clock.from), onDate(ask.days.from, ask.clock.to)] : ask.days ? spanOf(ask.days.from, ask.days.to) : [0, of.now + 1]
+  const inClock = (at: number): boolean => !ask.clock || !!ask.days?.part || (journalClock(at, CT).minutes >= ask.clock.from && journalClock(at, CT).minutes < ask.clock.to)
   const lines = of.lines(from, to).filter((line) => inClock(line.at) && holds(line.text, words))
   const about = listed(ask.about.filter((word) => word.toLowerCase().split(/\s+/).some((one) => one.length > 1 && !KINDS.test(one))).map((word) => `“${word}”`))
   const inDays = ask.days || ask.clock ? ` ${whenWords(ask, of)}` : ''
@@ -252,22 +300,28 @@ function written(ask: Ask, words: readonly RegExp[], of: Of): Answer {
     const at = tradeMoment(entry!.data, zone)
     return at === null || at < from || at >= to || !inClock(at) ? [] : [{ kind: 'trade' as const, at, entryId: entry!.id }]
   })
-  const [took, passed] = [naming(of.taken), naming(of.passed)]
+  // One only a note tells of is that line of his, which is among them.
+  const [took, passed] = [naming(of.taken), naming(of.passed.filter(({ note }) => !note))]
   const trades = [...took, ...passed]
   if (!lines.length && !trades.length) return { text: `${NOTHING} about ${about}${inDays}, and no trade names it.` }
   // "When did I first write about it".
-  const when = /\bfirst\b/.test(ask.said) && lines.length > 1 ? `the first ${onDay(dayAt(lines[0]!.at), of.today)} at ${atClock(lines[0]!.at)}` : whenOf(lines, of, true)
+  const when = /\bfirst\b/.test(ask.said) && lines.length > 1 ? `the first ${onDay(dayAt(lines[0]!.at), of)} at ${atClock(lines[0]!.at)}` : lines.length ? whenOf(lines, of, true) : ''
   const text = say(lines.length ? `${linesWord(lines.length)} about ${about}${inDays}, ${when}.` : `${NOTHING} about ${about}${inDays}.`, trades.length > 0 && `${capital(listed([took.length > 0 && count(took.length, 'trade'), passed.length > 0 && `${count(passed.length, 'setup')} you passed on`].filter((one): one is string => !!one)))} ${trades.length === 1 ? 'names' : 'name'} it${lines.length ? ' too' : ''}.`)
   return { text, ...card(`About ${ask.about.join(', ')}`, [...lines.map(itemOf), ...trades]) }
 }
 
 /** "What was on my mind before the 9:21 long": what he wrote around it, as far around as Journal setup says. */
 function aroundTrade(ask: Ask, of: Of): Answer {
-  const { taken, passed, told, near } = named(ask, of)
-  const entry = taken?.entry ?? passed?.entry ?? told
+  const { taken, passed, told, wrote, near } = named(ask, of)
+  const byNote = passed?.note ? { ...passed, note: passed.note } : wrote
+  if (byNote && ask.trade!.when !== 'after') {
+    const own = byNote.note.at.map(({ noteId, ref, words }): NoteLine => ({ noteId, at: ref.at, n: ref.n ?? 0, text: words })).sort((a, b) => a.at - b.at)
+    return { text: `${linesWord(own.length)} on ${tradeWords(byNote, of)}, ${whenOf(own, of, false)}.`, entry: byNote.id, ...card(capital(tradeWords(byNote, of)), own.map(itemOf)) }
+  }
+  const entry = taken?.entry ?? passed?.entry ?? told ?? wrote?.note.entry
   if (!entry) return { text: noSuch(ask, of, near) }
   const span = tradeSpan(entry.data, of.config.profile.timeZone)
-  const name = tradeWords(taken ?? passed ?? { day: entry.data.day, minute: entry.data.entryMin, side: entry.data.direction, symbol: entry.data.instrument }, of)
+  const name = taken || passed || wrote ? tradeWords((taken ?? passed ?? wrote)!, of) : toldWords(entry, of)
   if (!span) return { text: `I don’t have the time of ${name}, so I can’t tell what you wrote around it.`, entry: entry.id }
   const { from, to } = aroundWindow(span, notesAroundOf(of.config.profile))
   const later = ask.trade!.when === 'after'
@@ -295,8 +349,8 @@ function onDayOf(ask: Ask, of: Of): Answer {
     return at === null || at === undefined ? [] : [{ kind: 'trade' as const, at, entryId: row.id }]
   })
   return {
-    text: say(`${capital(dayWords(top.day, of.today))}: ${sumOnTrades(figuresOf(of, top.rows, money), top.rows.length)}.`, slept !== null && `You slept ${slept} hours.`, states.length > 0 && `Tagged ${listed(states)}.`, lines.length ? `You wrote ${count(lines.length, 'line')}.` : of.page(top.day) ? 'What you wrote about it is on that day’s page.' : 'No notes I can read from it.'),
-    ...card(capital(dayWords(top.day, of.today)), [...lines.map(itemOf), ...trades])
+    text: say(`${capital(dayWords(top.day, of))}: ${sumOnTrades(figuresOf(of, top.rows, money), top.rows.length)}.`, slept !== null && `You slept ${slept} hours.`, states.length > 0 && `Tagged ${listed(states)}.`, lines.length ? `You wrote ${count(lines.length, 'line')}.` : of.page(top.day) ? 'What you wrote about it is on that day’s page.' : 'No notes I can read from it.'),
+    ...card(capital(dayWords(top.day, of)), [...lines.map(itemOf), ...trades])
   }
 }
 
@@ -360,11 +414,11 @@ export function levelOf(ask: Ask, of: Of): Answer {
     }
     return null
   }
-  const source = ({ line }: { line: NoteLine }): string => `from your ${atClock(line.at)} note${tradingDayAt(line.at, CT) === of.today ? '' : ` ${onDay(dayAt(line.at), of.today)}`}`
+  const source = ({ line }: { line: NoteLine }): string => `from your ${atClock(line.at)} note${tradingDayAt(line.at, CT) === of.today ? '' : ` ${onDay(dayAt(line.at), of)}`}`
   if (!ids.length) {
     const all = LEVEL_IDS.map((id) => ({ id, found: find(id) })).filter((one): one is { id: string; found: { line: NoteLine; price: string } } => one.found !== null && (!!ask.days || tradingDayAt(one.found.line.at, CT) === tradingDayAt(lines[0]!.at, CT)))
     if (!all.length) return { text: `No level with a number in the notes I can read${ask.days ? `, ${ask.days.label}` : ''}.` }
-    return { text: `${listed(all.map(({ id, found }) => `${tagName(id, of.config)} ${found.price}`))}, from your notes ${onDay(dayAt(all[0]!.found.line.at), of.today)}.`, ...card('Your levels', all.map(({ found }) => itemOf(found.line))) }
+    return { text: `${listed(all.map(({ id, found }) => `${tagName(id, of.config)} ${found.price}`))}, from your notes ${onDay(dayAt(all[0]!.found.line.at), of)}.`, ...card('Your levels', all.map(({ found }) => itemOf(found.line))) }
   }
   const found = ids.map((id) => ({ id, found: find(id) }))
   const has = found.filter((one): one is { id: string; found: { line: NoteLine; price: string } } => one.found !== null)

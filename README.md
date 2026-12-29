@@ -80,11 +80,15 @@ on every trade's page, the pictures those pages show from it, the calendar's **N
 that day's trades, Q's review drafts and Similar setups. Switch it on and it is back at once. What you do yourself works on any note:
 opening it, linking it to a trade, or **Log as a trade**.
 
-Q also reads the notes that are on to answer two questions on this computer, never through a
-model: whether it has seen a market read like this one before (a quiet *q has seen this before*
+Q also reads the notes that are on, on this computer and never through a model. Write your day in
+paragraphs and it tells a setup you let go from a trade, a plan and talk, and counts it with the
+missed trades of your journal: ask “What am I missing?”, “What am I doing good?” or “What are my
+rules on stops?”. Nothing is added to your journal, and a trade only a note tells of is in no
+figure. When Q took something for a missed trade that is none, **Not a missed trade** under the note
+takes it out. It also answers two more questions: whether it has seen a market read like this one before (a quiet *q has seen this before*
 line under the note, and “Have I seen this before?” in Q), and what happened between two times
 (“Give me what happened between 9:30 and 10:15”, on Chicago time). Switch a note off and it leaves
-those answers at once. The [Q guide](docs/Q.md#ask-about-your-notes) has the details.
+all of these answers at once. The [Q guide](docs/Q.md#ask-about-your-notes) has the details.
 
 ## Install
 
@@ -149,6 +153,8 @@ are open or the next time they are. It shows up by itself, also in a note you ha
   says how it stands: "Same as your Mac" only once the Mac has everything. **Stop syncing on this computer** deletes nothing anywhere.
 - "Same as your PC as of Mon, 2:41 PM": nothing has come from it for a day. If you wrote there since, look
   at the OneDrive icon there: it may be paused, full or signed out, and it tells the app nothing about it.
+- The panel names the version on each: "Version 1.1.1 on both", or which one still needs the newer one.
+  With two different versions your notes stay the same on both; what is new works where the new one is.
 - The folder `Trading Notes Sync` in your cloud is the app's. Leave it as it is.
 
 ### From source
@@ -168,7 +174,7 @@ The installer and the portable app are written to `release/`. On a Mac it is `np
 
 ## Upgrading
 
-Install the new version over the one you have the usual way: run `Trading-Notes-Setup-1.1.0.exe`, or use
+Install the new version over the one you have the usual way: run `Trading-Notes-Setup-1.1.1.exe`, or use
 the new portable file in place of the old one. It is the same app with the same data folder, so it
 opens everything where the version before left it (0.9.0, 0.8.1 or 0.6.x).
 
@@ -343,7 +349,7 @@ Settings (Ctrl + Shift + Space was the default before).
 | Click empty space on the board | Start a note right there: between two notes, beside one, or at the end. |
 | **Enter** on the board (no note chosen), or **Ctrl + N** | Start a note at the end without the mouse. In an open note, **Ctrl + N** logs it and starts the next one. |
 | Click a note | Open it for editing, with the caret where you clicked. On one of its pictures: under that picture, after its words. The button in the picture's corner opens it bigger instead. |
-| Click anywhere in the open note | Write there: on a line, beside it, above the first picture, between two, or under the last. |
+| Click anywhere in the open note | Write there: on a line, at its start when you click left of it and at its end right of it (its time counts too), right under a picture, or on a new line in the free room above, between and under them. |
 | **Enter** | New paragraph. |
 | **Tab** | Move a list item in (**Shift + Tab** moves it out). In any other line it does nothing, so it never takes the keyboard out of your words. |
 | **Ctrl + Enter**, *Log note*, *Back*, or **Esc** | Return to the board, or to the note you were in when you opened this one from Find, a trade or Q. The note is kept either way. |
@@ -380,14 +386,17 @@ older notes have it when you open them.
 - Paste, type, paste, type: each chart has its own words. **Enter** goes on under the same chart;
   **Enter** twice starts something new. Charts pasted right after each other share the words under
   the last one.
-- Click on the sheet and you write on it. Click above it, between two sheets or under the last one and
-  you get a line of its own right there, on none of them. Leave that line empty and it is gone again.
+- Click on the sheet and you write on it: a line down its left side shows that what you type goes with
+  that chart. No line, and you are writing on none of them.
+- Between two sheets, and between a sheet and a line, there is room to write. Point there and a thin
+  mark shows where; click, once or twice, and you get a line of its own right there. Leave that line
+  empty and it is gone again. Only under a last chart that has no words yet, a click writes its words.
 - Drag the chart and its words come along. Delete it and the words stay where they are, and never
   end up under the chart above. One **Ctrl + Z** takes any of it back.
 - A line you write hours later, straight under a chart or its words, is one of its words too, and
   keeps its own time.
-- To have a line stand on its own, put an empty line above it. To have it join the chart above, take
-  that empty line out.
+- To take a line off the sheet, press **Enter** at its start. **Backspace** at the start of the line under
+  a sheet puts it back on.
 - **Backspace** or **Delete** pressed against a picture outlines it first; pressed again it removes it.
 
 They stand together everywhere: close to each other on the board's card, under the chart in the

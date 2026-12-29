@@ -5,6 +5,7 @@
 import { isNoteEmpty, noteLabel, setTaskChecked } from '@shared/content'
 import { anchorOf, describePosition, findNote, keyboardMove, layoutsEqual, moveNote, placeByAnchor, type MoveDirection } from '@shared/layout'
 import { clampOpacity, formatOpacity, stepOpacity } from '@shared/preferences'
+import { setNotMissed, type NotMissed } from '@shared/notMissed'
 import { setQ, type QMark } from '@shared/qSwitch'
 import type { Term } from '@shared/search'
 import type { BoardLayout, Note, Placement, Preferences, RichNode } from '@shared/types'
@@ -661,12 +662,12 @@ export async function restoreTrashedEntry(entryId: string): Promise<void> {
  * Save a change to a stored note outside its editor's words (checklist tick, collapse, the q
  * switch). Resolves false when nothing was saved (the change is then taken back).
  */
-async function patchNote(noteId: string, patch: { content?: Note['content']; collapsed?: boolean; q?: QMark }): Promise<boolean> {
+async function patchNote(noteId: string, patch: { content?: Note['content']; collapsed?: boolean; q?: QMark; notMissed?: NotMissed }): Promise<boolean> {
   const note = getState().notes[noteId]
   if (!note) return false
-  // Show the change immediately; roll back if the write fails. The q switch lives in extra.q.
-  const { q, ...fields } = patch
-  const shown: Note = { ...note, ...fields, ...(q ? { extra: setQ(note, q.on, q.at) } : {}) }
+  // Show the change immediately; roll back if the write fails. The q switch, and a setup that was none, live in extra.
+  const { q, notMissed, ...fields } = patch
+  const shown: Note = { ...note, ...fields, ...(q ? { extra: setQ(note, q.on, q.at) } : notMissed ? { extra: setNotMissed(note.extra, notMissed) } : {}) }
   setState((s) => ({ notes: { ...s.notes, [noteId]: shown } }))
   try {
     let result = await api.saveNote({ id: noteId, expectedRevision: note.revision, ...patch })
@@ -712,6 +713,11 @@ export function setCollapsed(noteId: string, collapsed: boolean): void {
  */
 export function saveNoteQ(noteId: string, mark: QMark): Promise<boolean> {
   return patchNote(noteId, { q: mark })
+}
+
+/** "Not a missed trade" on a setup Q read out of a stored note, or that it is one after all (shared/notMissed.ts): his words stay as they are. */
+export function saveNotMissed(noteId: string, said: NotMissed): Promise<boolean> {
+  return patchNote(noteId, { notMissed: said })
 }
 
 /** The q switch flipped from the board (the card's menu). An open note flips it at its top. */

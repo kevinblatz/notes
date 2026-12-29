@@ -7,9 +7,10 @@ import { faded, soFar, caution, type Finding } from '../findings/level'
 import { groupsBy } from './groups'
 import { none } from './figures'
 import { capital, chosen, count, dateOf, figuresOf, listed, moneyIn, outside, partly, resultWords, say, scopeFor, sumWords, tradeWords, under, wonWords, amountWords, type Money, type Of } from './say'
+import { letGoAgain } from './passes'
 import { aTag, tagName } from './scope'
 import type { Taken } from './trades'
-import type { Answer, Ask } from './types'
+import { filled, type Answer, type Ask } from './types'
 
 const rowsAt = (ids: readonly string[], of: Of): Taken[] => {
   const has = new Set(ids)
@@ -38,7 +39,12 @@ function total(of: Of): string {
   return sum === 0 ? 'You’re flat overall.' : `You’re ${sum > 0 ? 'up' : 'down'} ${amount} since ${dateOf(of.starts!, of.today)}.`
 }
 
+/** He asks what to do about it, with nothing else named. */
+const plain = (ask: Ask): boolean => !ask.days && !ask.axis && !ask.outcome && !filled(ask).length
 export function whyOf(ask: Ask, of: Of): Answer {
+  const again = plain(ask) ? letGoAgain(of) : null
+  // Before there is a trade, what he keeps letting go is known from his notes.
+  if (again && !of.taken.length) return again
   const away = outside(ask.days, of)
   if (away) return { text: away }
   const { rows } = chosen(ask, of, { outcome: null })
@@ -55,6 +61,7 @@ export function whyOf(ask: Ask, of: Of): Answer {
       const side = leaks(worst, of, money)!
       return { text: say(total(of), sideOf(worst, side, of, money, true), sideOf(worst, other(side), of, money), caution(worst)) }
     }
+    if (again) return { ...again, text: say('Nothing in your trades stands out yet that costs you more than luck would.', again.text) }
     const back = list.map(faded).find(Boolean)
     return { text: say(total(of), 'Nothing stands out yet that costs you more than luck would.', back) }
   }

@@ -244,12 +244,21 @@ export function takeSlots(line: Line, names: Names, world: AskWorld): Found {
     found.last = m[1] ? numberOf(m[1]) : 1
     outcomeOf(m[0])
   })
+  // "My last missed trade", "the last thing I let go", "the last 3 I skipped": that they were missed is still to be read.
+  each(line, String.raw`(?:(?:in|of|on|over|for) )?(?:my |the |our |that )?last(?: (${A_NUMBER}|\d{1,3}))?(?:(?= (?:missed|skipped|passed|hesitated)(?: on| up)? (?:trades?|ones?|setups?|entr(?:y|ies)|S+|T+|M+)(?![\w']))| (?:things?|ideas?)(?= (?:that )?i (?:(?:did|do) not (?:take|get|click)|never (?:took|take|clicked)|miss|skip|pass|let|sat|hesitat|froze)))`, 'L', (m) => {
+    found.last = m[1] ? numberOf(m[1]) : 1
+  })
   each(line, String.raw`(?:(?:in|of|out of|over|from|across|on|for) )?(?:all (?:of )?)?(?:my |the |these |those )?last (\d{1,3}|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|fifty|few)(?! (?:of (?:the|my) (?:day|session)|minutes?|mins?|hours?|hrs?|days?|weeks?|months?|years?|sessions?|points?|pts?|handles?|ticks?|times?|candles?|bars?|contracts?|micros?|minis?|dollars|bucks|percent|%|T|F|D|C))`, 'L', (m) => {
     found.last = numberOf(m[1]!)
   })
-  each(line, String.raw`(?:the )?last time (?:that )?i (?:ever |actually )?(?:traded?|took|take|entered|S+|won|lost|got stopped(?: out)?|was (?:green|red|up|down)|(?:had|made) (?=(?:an? |my )?(?:big |good |bad )?(?:win|winner|loss|loser|green|red|full|money|trade)))|(?:did|have) i last (?:traded?|taken?|take|enter|win|won|lose|lost|S+)`, 'L', (m) => {
+  each(line, String.raw`(?:the )?last time (?:that )?i (?:ever |actually )?(?:traded?|took|take|entered|S+|won|lost|got stopped(?: out)?|was (?:green|red|up|down)|(?:had|made)(?= (?:an? |my )?(?:big |good |bad )?(?:win|winner|loss|loser|green|red|full|money|trade)(?![\w'])))|(?:did|have) i last (?:traded?|taken?|take|enter|win|won|lose|lost|S+|(?:have|had|make|made)(?= (?:an? |my )?(?:big |good |bad )?(?:win|winner|loss|loser|green|red|full|money|trade)(?![\w'])))`, 'L', (m) => {
     found.last = 1
     outcomeOf(m[0].replace(/\bwin\b/, 'won').replace(/\blose\b/, 'lost'))
+  })
+  // "When did I last miss a long", "the last time I passed on one": what he did with it is still to be read. "The last time I was calm",
+  // "when did I last chase": the last one named so, so "was" goes with it and asks nothing of that one.
+  each(line, String.raw`(?:(?:the )?last time (?:that )?i(?: ever| actually)?|(?:did|have|was|am) i last)(?:(?= (?:(?:miss|skip|pass|let|sat|sit|hesitat|froze|freeze)[a-z]*|(?:was |got |get )?P+)(?![\w']))|(?: was| felt| feel| got| get| made an?| make an?)?(?= [EX]+(?![\w'])))|(?:the )?last time(?: that)?(?= [EPX])`, 'L', () => {
+    found.last = 1
   })
 
   // "Am I worse the longer the day gets": the later trades beside the first.

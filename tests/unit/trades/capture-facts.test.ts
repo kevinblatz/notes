@@ -55,7 +55,7 @@ describe('the rows of one trade', () => {
     const rows = factRows(data, config, { ...extras, ruleChips: true })
     expect(rows.map((row) => row.id)).toEqual(['trade', 'prices', 'result', 'accounts', 'plan', 'mind', 'worked'])
     // The setup he was not sure of ("think it was a silver bullet idk") is asked in the Not sure row, not drawn here.
-    expect(texts(data, 'trade')).toEqual(['MES', 'Long', '5m', 'Liquidity sweep', 'FVG 5m', 'MSS'])
+    expect(texts(data, 'trade')).toEqual(['MES', 'Long', '5m', 'Liquidity sweep', 'Sell-side liquidity', 'FVG 5m', 'MSS'])
     expect(texts(data, 'prices')).toEqual(['In 6104.00', '9:42', 'Stop 6096.00', 'Target 6120.00', 'Out 6120.00'])
     expect(texts(data, 'mind')).toEqual(['Calm'])
     const market = rows[0]!.facts[0]!

@@ -47,6 +47,14 @@ function endedAt(toks: Tok[], i: number): boolean {
   return false
 }
 
+/** "9:11 out, +6 points", "8:52 stopped out": the time a line or a sentence begins with, and then that it ended. */
+function endsAt(toks: Tok[], i: number): boolean {
+  if (!toks[i]!.lineFirst && !toks[i]!.sentenceFirst) return false
+  const next = toks.slice(i + 1).filter((tok) => tok.kind !== 'punct').slice(0, 3)
+  const at = next[0]?.kind === 'word' && ['am', 'pm', 'i', 'got', 'and', 'then', 'just'].includes(next[0].w) ? 1 : 0
+  return next[at]?.kind === 'word' && next[at].line === toks[i]!.line && ENDED.has(next[at].w) && next[at + 1]?.w !== 'of'
+}
+
 const ENTERS = set('took|got|entered|reentered|shorted|longed|shorting|longing|filled|chased')
 const OF_THE_FILL = set('it|that|one|on|the|a|my|retest|second|tap|try|in|at|around|like|about|long|short|mes|mnq|es|nq|again|finally|only|just')
 /** "Got it on the retest at 9:02", "took the short at 9:15": when he got in. */
@@ -113,7 +121,10 @@ export function wordTrade(clauses: readonly Clause[], toks: Tok[], before: numbe
     } else if (outs.length === prices.length) inPrice = null
   }
   // "Runner is still on, the rest came off 7319": what came off is no way out of what he still holds.
-  const open = stillOn(clauses.map((clause) => clause.words).join(' . '))
+  // ("8:50 still in it", and on a later line "9:02 out 7311": he was then, and is not now.)
+  const held = clauses.findLast((clause) => stillOn(clause.words))
+  const since = held ? prices.some((price) => price.way === 'out' && toks[price.tok]!.line > toks[held.t0]!.line && !partOff(toks, price.tok) && !cameOff(toks, price.tok)) : false
+  const open = !since && stillOn(clauses.map((clause) => clause.words).join(' . '))
   if (open) {
     inPrice = prices.find((price) => entryCued(toks, price.tok) || SIDED.has(toks[price.tok - 1]?.w ?? '')) ?? (inPrice && !cameOff(toks, inPrice.tok) ? inPrice : null)
     outPrice = null
@@ -130,9 +141,13 @@ export function wordTrade(clauses: readonly Clause[], toks: Tok[], before: numbe
   // A time belongs to the fill it stands nearest to; a fill takes the nearest of its times.
   if (prices.length > 0) {
     const nearest = new Map<number, { gap: number; min: number }>()
-    const end = trade.entry !== null && !outPrice && !open ? times.find((time) => endedAt(toks, time.tok)) : undefined
+    const end = trade.entry !== null && !outPrice && !open ? times.find((time) => endedAt(toks, time.tok) || (times.length > 1 && endsAt(toks, time.tok))) : undefined
     const start = inPrice ? times.find((time) => time !== end && enteredAt(toks, time.tok)) : undefined
-    for (const time of times) {
+    // "9:02 long 7304", and on the next line "9:08 out 7311": the time a line begins with is of the price in that line. One with none of
+    // his prices in it ("8:50 still in it") tells when he wrote that, and goes to a fill only where no other time does.
+    const opens = (time: (typeof times)[number]): boolean => toks[time.tok]!.lineFirst
+    const inLine = (time: (typeof times)[number]): (typeof prices)[number] | undefined => prices.find((price) => price.tok > time.tok && toks[price.tok]!.line === toks[time.tok]!.line)
+    for (const time of [...times.filter((time) => !opens(time) || inLine(time)), ...times.filter((time) => opens(time) && !inLine(time))]) {
       if (time === end || time === start) continue
       let at = prices[0]!
       for (const price of prices) if (Math.abs(price.tok - time.tok) < Math.abs(at.tok - time.tok)) at = price
@@ -141,9 +156,11 @@ export function wordTrade(clauses: readonly Clause[], toks: Tok[], before: numbe
       const right = toks[said]?.kind === 'num' && toks[said]!.value >= 1000 && !prices.some((price) => price.tok === said) ? prices.findLast((price) => price.tok < said) : undefined
       // "Long 7304, 9:20 out 7311": when he got out.
       const outs = toks[time.tok - 1]?.kind === 'punct' && ENDED.has(toks[time.tok + 1]?.w ?? '') ? prices.find((price) => price.tok > time.tok && price.way === 'out') : undefined
-      at = right ?? outs ?? at
+      const own = opens(time) ? inLine(time) : undefined
+      at = own ?? right ?? outs ?? at
       const gap = Math.abs(at.tok - time.tok)
       const had = nearest.get(at.tok)
+      if (had && opens(time) && !own) continue
       if (!had || gap < had.gap) nearest.set(at.tok, { gap, min: asWritten(time) })
     }
     if (inPrice) trade.entryMin = nearest.get(inPrice.tok)?.min ?? null

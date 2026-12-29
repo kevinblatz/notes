@@ -16,8 +16,9 @@ import { hasPicture } from '@shared/compactCard'
 import { noteLabel } from '@shared/content'
 import type { MoveDirection } from '@shared/layout'
 import { qReads } from '@shared/qSwitch'
-import type { Note } from '@shared/types'
+import type { Note, RichDoc } from '@shared/types'
 import { motionReduced } from '../lib/flip'
+import { isNear, lastPress } from '../lib/hand'
 import { moveNoteByKeyboard, openLink, openNote, setCollapsed, setNoteQ, togglePin, toggleTask, trashNote } from '../state/actions'
 import { useStore, type CaretHint } from '../state/store'
 import { fadeOf } from './cardFade'
@@ -57,6 +58,28 @@ function caretHintAt(card: HTMLElement, x: number, y: number): CaretHint | null 
   }
 }
 
+/** Where he writes on after a click on the card: under the picture he clicked or clicked beside, or in the words; beside them all, by the nearest of them. Null off the note's text. */
+function placeOf(card: HTMLElement, content: RichDoc, target: HTMLElement, x: number, y: number): CaretHint | null {
+  const prose = target.closest('.note-body') ? card.querySelector('.prose') : null
+  const underIt = (picture: Element): CaretHint | null => under(content, [...card.querySelectorAll('.note-image')].indexOf(picture))
+  const clicked = target.closest('.note-image')
+  if (clicked) return underIt(clicked)
+  let nearest: { block: Element; box: DOMRect; away: number } | null = null
+  for (const block of prose?.children ?? []) {
+    const box = block.getBoundingClientRect()
+    if (box.height === 0) continue
+    // By height alone: a small picture has room beside it, and a line above is as wide as the card. Above its top edge a picture is not meant while there is a line.
+    const away: number = y < box.top && nearest && block.matches('.note-image') ? Infinity : Math.max(box.top - y, y - box.bottom, 0)
+    if (!nearest || away < nearest.away) nearest = { block, box, away }
+  }
+  if (!nearest) return null
+  const { block, box } = nearest
+  if (block.matches('.note-image')) return underIt(block)
+  const within = (value: number, from: number, to: number): number => Math.max(from + 1, Math.min(value, to - 1))
+  const blockIndex = [...prose!.childNodes].indexOf(block as ChildNode)
+  const hint = caretHintAt(card, within(x, box.left, box.right), within(y, box.top, box.bottom))
+  return hint?.blockIndex === blockIndex ? hint : { blockIndex, textOffset: x < box.left ? 0 : Number.MAX_SAFE_INTEGER }
+}
 
 /** The note after this card, or before it when it is the last, has the keyboard: the next Delete is for that one. */
 function focusNeighbour(card: HTMLElement | null): void {
@@ -127,13 +150,16 @@ export const NoteCard = memo(function NoteCard({ note, rowId, slot, paired, pinn
     if (placeholder || event.button !== 0) return
     const target = event.target as HTMLElement
     if (target.closest('[data-interactive], button, a, input, .note-tools')) return
+    // Where he pressed is what counts: a hand slips a little before it lets go, over a letter too.
+    const press = event.detail > 0 ? lastPress() : null
+    const from = press && !event.shiftKey && isNear(event, press) ? press : null
     // Finishing a text selection inside the note is not a request to open it.
     const selection = window.getSelection()
-    if (selection && !selection.isCollapsed && selection.toString().trim().length > 0 && event.currentTarget.contains(selection.anchorNode)) return
+    if (!from && selection && !selection.isCollapsed && selection.toString().trim().length > 0 && event.currentTarget.contains(selection.anchorNode)) return
+    const { x, y, on } = from ? { x: from.x, y: from.y, on: from.target ?? target } : { x: event.clientX, y: event.clientY, on: target }
     // On the fade the note goes on, and he wants its end; on a picture he writes on under it.
-    const picture = target.closest('.note-image')
-    const place = picture ? under(note.content, [...event.currentTarget.querySelectorAll('.note-image')].indexOf(picture)) : caretHintAt(event.currentTarget, event.clientX, event.clientY)
-    openNote(note.id, note.collapsed || event.clientY >= fadeOf(event.currentTarget) ? null : place)
+    const place = placeOf(event.currentTarget, note.content, on as HTMLElement, x, y)
+    openNote(note.id, note.collapsed || y >= fadeOf(event.currentTarget) ? null : place)
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>): void => {

@@ -210,6 +210,8 @@ const S = {
   sweepVerbs: set(LX.SWEEP_VERBS),
   sweepObjects: set(LX.SWEEP_OBJECTS),
   sweepBetween: set(LX.SWEEP_BETWEEN),
+  sweptLevels: set(LX.SWEPT_LEVELS),
+  inverseGap: set(LX.INVERSE_GAP),
   experiencer: set(LX.EXPERIENCER),
   marketSubjects: set(LX.MARKET_SUBJECTS),
   otherFeelers: set(LX.OTHER_FEELERS),
@@ -1061,7 +1063,9 @@ function matchPhrases(text: string, toks: Tok[], table: PhraseTable): Hit[] {
   // Longest first within a type; a shorter hit of the same type inside a longer one goes.
   const kept: Hit[] = []
   for (const hit of found.sort((a, b) => b.end - b.start - (a.end - a.start) || a.start - b.start)) {
-    const clash = kept.some((other) => other.type === hit.type && hit.start <= other.end && other.start <= hit.end && (other.id !== hit.id || (hit.start >= other.start && hit.end <= other.end)))
+    // "swept pdh", "took out the asia low": the sweep, and the level it was of, which is a confluence of its own.
+    const level = hit.type === 'conf' && S.sweptLevels.has(hit.id)
+    const clash = kept.some((other) => other.type === hit.type && hit.start <= other.end && other.start <= hit.end && !(level && other.id === 'sweep') && (other.id !== hit.id || (hit.start >= other.start && hit.end <= other.end)))
     if (!clash) kept.push(hit)
   }
   const inside = (hit: Hit, type: HitType): boolean => kept.some((other) => other.type === type && other !== hit && hit.start >= other.start && hit.end <= other.end)
@@ -2380,14 +2384,34 @@ class Read {
     return false
   }
 
+  /** "the 5m gap", "a 15 min bullish gap", "that inverse gap": on a chart a gap is the fair value gap. With no chart, or the day's or the week's, it may be the one between two sessions. */
+  chartGaps(timeframes: ReadonlyMap<number, string>): Hit[] {
+    const has = (id: string): boolean => this.ctx.confluences.some((item) => item.id === id)
+    return this.toks.flatMap((tok): Hit[] => {
+      if ((tok.norm !== 'gap' && tok.norm !== 'gaps') || this.hitAt(tok.i, 'conf')) return []
+      let at = tok.i - 1
+      let id = 'fvg'
+      let start = tok.i
+      for (; this.toks[at]?.sentence === tok.sentence && tok.i - at <= 2 && !timeframes.has(at); at--) {
+        if (S.inverseGap.has(this.toks[at]!.norm)) [id, start] = ['ifvg', at]
+        else if (!this.hitAt(at, 'biasw')) break
+      }
+      const chart = this.toks[at]?.sentence === tok.sentence ? timeframes.get(at) : undefined
+      if (!has(id) || (id === 'fvg' && (chart === undefined || !/^\d+[mh]$/.test(chart)))) return []
+      return [{ type: 'conf', id, start, end: tok.i, strong: false, weak: false, selfNeg: false }]
+    })
+  }
+
   resolveConfluences(timeframes: Map<number, string>): void {
     const found = new Map<string, { confidence: Confidence; spans: Span[]; tf: string | null }>()
-    for (const hit of this.hits.filter((candidate) => candidate.type === 'conf')) {
+    const hits = [...this.hits.filter((candidate) => candidate.type === 'conf'), ...this.chartGaps(timeframes)]
+    const exits = hits.filter((hit) => hit.id === 'sweep' && this.exitLevel(hit))
+    for (const hit of hits) {
       const mod = this.modHit(hit)
       if (mod !== 'fact' && mod !== 'hedge') continue
       const first = this.toks[hit.start]!
       if (hit.start === hit.end && S.ambiguousCodes.has(first.norm) && !first.market && !first.caps) continue
-      if (hit.id === 'sweep' && this.exitLevel(hit)) continue
+      if (exits.some((exit) => hit.start >= exit.start && hit.end <= exit.end)) continue
       if (this.notYet(hit) || this.expectedOnly(hit) || this.tradedInto(hit, timeframes)) continue
       const entry = found.get(hit.id) ?? { confidence: 'medium' as Confidence, spans: [], tf: null }
       if (this.hitConfidence(hit, 'high') === 'high') entry.confidence = 'high'
@@ -2647,7 +2671,7 @@ class Read {
       // "She made 20 points, i made 8" (sameUnit).
       if (num.kind === 'plain' && num.unit === 'pts') {
         this.placed.add(i)
-        const sign = this.cueOf(i).role === 'money-' || ['lost', 'dropped'].includes(this.toks[i - 1]?.norm ?? '') ? -1 : 1
+        const sign = this.cueOf(i).role === 'money-' || ['lost', 'dropped'].includes(this.toks[i - 1]?.norm ?? '') || this.costHim(i) ? -1 : 1
         if (real) this.add('resultPoints', `${sign * Math.round(num.value * 100)}:points`, { value: sign * num.value, unit: 'points' }, `${sign > 0 ? '+' : '-'}${num.value} pts`, this.tokConfidence(i, 'high'), [this.span(i)], 'unit:points')
         continue
       }
@@ -2735,8 +2759,8 @@ class Read {
         const stopWord = (word: string | undefined): boolean => !!word && (S.stopCues.has(word) || word === 'risk')
         if (cue.role === 'stop' || cue.role === 'risk' || stopWord(stopAfter?.norm)) {
           this.add('stopDistance', `${Math.round(num.value * 100)}:${ticks ? 'ticks' : 'points'}`, { value: num.value, unit: ticks ? 'ticks' : 'points' }, `Stop ${num.value} ${ticks ? 'ticks' : 'pts'}`, this.tokConfidence(i, 'high'), [this.span(Math.min(i, cue.role === 'stop' || cue.role === 'risk' ? cue.cue!.i : i), Math.max(unit.i, stopAfter && stopWord(stopAfter.norm) ? stopAfter.i : unit.i))], 'unit:points')
-        } else if (cue.role !== 'target' && (num.sign !== 0 || cue.role === 'money+' || cue.role === 'money-' || this.prevIn(i, new Set(['caught', 'got', 'for', 'grabbed', 'took', 'made', 'banked']), 2))) {
-          const sign = num.sign === -1 || cue.role === 'money-' ? -1 : 1
+        } else if (cue.role !== 'target' && !this.marketsMove(i, unit.i) && (num.sign !== 0 || cue.role === 'money+' || cue.role === 'money-' || this.prevIn(i, new Set(['caught', 'got', 'for', 'grabbed', 'took', 'made', 'banked']), 2))) {
+          const sign = num.sign === -1 || cue.role === 'money-' || (num.sign === 0 && this.costHim(i)) ? -1 : 1
           this.add('resultPoints', `${sign * Math.round(num.value * 100)}:${ticks ? 'ticks' : 'points'}`, { value: sign * num.value, unit: ticks ? 'ticks' : 'points' }, `${sign > 0 ? '+' : '-'}${num.value} ${ticks ? 'ticks' : 'pts'}`, this.tokConfidence(i, 'high'), [this.span(i, unit.i)], 'unit:points')
         }
         continue
@@ -2855,6 +2879,21 @@ class Read {
     }
   }
   bareRisk: Array<{ tok: Tok; cue: Tok; value: number }> = []
+
+  /** "Stopped for 8 points", "stopped out for 8 points": the points at `i` are what it cost him, and no win. */
+  private costHim(i: number): boolean {
+    let at = i - 1
+    while (at > i - 4 && /^(?:for|about|like|only|just|a|full|by|around)$/.test(this.toks[at]?.norm ?? '')) at--
+    return !!this.toks[at] && this.toks[at]!.sentence === this.toks[i]!.sentence && this.hitAt(at, 'outcome')?.id === 'loss'
+  }
+
+  /** "Lost a short and then it just ran up 30 points without me": how far price went once he was out, and no result of his. */
+  private marketsMove(i: number, unit: number): boolean {
+    const words = (from: number, to: number): string => this.toks.slice(Math.max(0, from), to).map((tok) => tok.norm).join(' ')
+    if (/^without (?:me|us)$/.test(words(unit + 1, unit + 3))) return true
+    return /(?:^| )(?:it|price|market|that|just|then|and) (?:just |then )?(?:ran|went|ripped|shot|flew|moved|popped|climbed|bounced|squeezed|dropped|dumped|fell|tanked)(?: (?:right|straight|back|another|like))* (?:up|down)$/.test(words(i - 6, i))
+      && this.toks.slice(Math.max(0, i - 25), i).some((tok) => /^(?:lost|stopped|smoked|loss|loser)$/.test(tok.norm) && tok.sentence >= this.toks[i]!.sentence - 1)
+  }
 
   /**
    * "risked 150" is dollars. "caught 22 points ... risked 10" is the stop in points: filled when the R

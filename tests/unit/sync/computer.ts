@@ -50,6 +50,8 @@ export class Computer {
   cloud: Watched
   /** Its clock beside the true time. */
   skew = 0
+  /** The version of the app that is on it. */
+  app = '1.1.1'
   /** How many times he is in the middle of something when he is asked. */
   busy = 0
   leave = new Set<ItemKey>()
@@ -94,7 +96,7 @@ export class Computer {
     this.sync = await this.openSync(
       {
         library,
-        appVersion: '1.1.0',
+        appVersion: this.app,
         platform: this.platform,
         now: () => this.now(),
         settle: async () => {

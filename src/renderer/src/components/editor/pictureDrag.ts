@@ -2,12 +2,16 @@
  * Dragging a picture of the open note takes its words along, and it lands between two sheets or
  * lines, never inside one; a line shows where. One of several pictures with nothing between them
  * goes alone. A picture file dragged in from outside lands the same way.
+ *
+ * The page starts to drag after a few pixels, and a hand slips as far on a click. Let go about where
+ * he pressed, the picture was clicked: it is outlined, and nothing has moved.
  */
 import { closeHistory } from '@tiptap/pm/history'
-import type { Node as PMNode } from '@tiptap/pm/model'
+import type { Node as PMNode, ResolvedPos } from '@tiptap/pm/model'
 import { NodeSelection, Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { pictureSets } from '@shared/pictureWords'
+import { isNear } from '../../lib/hand'
 import { KEEP_TIMES } from './entryTimes'
 import { blockStart, isPicture, kindIn, kindsIn, ON_TOP, setAround } from './pictureWords'
 
@@ -29,11 +33,12 @@ export function carriedWith(doc: PMNode, index: number): Span {
   return { from: blockStart(doc, first), to: blockStart(doc, end) }
 }
 
-/** Move the blocks of `span` to `pos`: one step of undo, every time kept. */
+/** Move the blocks of `span` to `pos`: one step of undo, every time kept. A picture that brings no words takes the line it is put right on top of; with an empty line between them that one stays what it was. */
 export function moveBlocks(state: EditorState, { from, to }: Span, pos: number): Transaction {
   const carried = state.doc.slice(from, to).content
   const tr = closeHistory(state.tr)
-  if (!carried.content.some((node) => kindIn(node) === 'words')) tr.setMeta(ON_TOP, true)
+  const below = state.doc.resolve(pos).nodeAfter
+  if (below && kindIn(below) === 'words' && !carried.content.some((node) => kindIn(node) === 'words')) tr.setMeta(ON_TOP, true)
   tr.delete(from, to)
   const at = tr.mapping.map(pos)
   tr.insert(at, carried)
@@ -100,7 +105,18 @@ const bringsPicture = (transfer: DataTransfer | null): boolean => Array.from(tra
 const dragKey = new PluginKey<Span | null>('pictureDrag')
 
 export function pictureDrag(): Plugin<Span | null> {
-  let carried: Span | null = null
+  /** The picture he took hold of, as the page shows it, and where he pressed on it. */
+  let held: { shown: Element; x: number; y: number } | null = null
+  /** Where it stands: read each time, for an empty line above it can go meanwhile. */
+  const heldAt = (view: EditorView): ResolvedPos | null => {
+    const $pos = held?.shown.isConnected ? view.state.doc.resolve(view.posAtDOM(held.shown, 0)) : null
+    return isPicture($pos?.nodeAfter) ? $pos : null
+  }
+  /** What goes along with it. One inside a quote or a list is dragged as ever. */
+  const carriedNow = (view: EditorView): Span | null => {
+    const $pos = heldAt(view)
+    return $pos?.depth === 0 ? carriedWith(view.state.doc, $pos.index()) : null
+  }
   let line: HTMLElement | null = null
   const showLine = (view: EditorView, y: number): void => {
     const around = view.dom.parentElement!
@@ -119,9 +135,18 @@ export function pictureDrag(): Plugin<Span | null> {
     line = null
     view.dom.classList.remove('is-placing-picture')
   }
+  /** Let go about where he pressed: that is a click on it. */
+  const clicked = (view: EditorView, event: DragEvent): boolean => {
+    if (!held || !isNear(event, held)) return false
+    const $pos = heldAt(view)
+    end(view)
+    if ($pos) view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, $pos.pos)))
+    view.focus()
+    return true
+  }
   const end = (view: EditorView): void => {
     hideLine(view)
-    carried = null
+    held = null
     if (dragKey.getState(view.state)) view.dispatch(view.state.tr.setMeta(dragKey, null))
   }
   return new Plugin<Span | null>({
@@ -146,7 +171,9 @@ export function pictureDrag(): Plugin<Span | null> {
         return DecorationSet.create(state.doc, paler)
       },
       handleDrop: (view, event, _slice, moved) => {
-        if (!carried || !moved) return false
+        if (moved && clicked(view, event)) return true
+        const carried = moved ? carriedNow(view) : null
+        if (!carried) return false
         const { from, to } = carried
         const { pos } = nearestEdge(view, event.clientY)
         end(view)
@@ -157,20 +184,21 @@ export function pictureDrag(): Plugin<Span | null> {
       handleDOMEvents: {
         dragstart: (view, event) => {
           const shown = event.target instanceof Element ? event.target.closest('.node-noteImage') : null
-          if (!shown) return false
-          const { doc } = view.state
-          const $pos = doc.resolve(view.posAtDOM(shown, 0))
-          // One inside a quote or a list is dragged as ever.
-          if ($pos.depth !== 0 || !isPicture($pos.nodeAfter)) return false
-          const span = (carried = carriedWith(doc, $pos.index()))
-          // A moment later: the picture the pointer carries is taken from the page as it is now.
-          window.setTimeout(() => carried === span && view.dispatch(view.state.tr.setMeta(dragKey, span)))
+          // The page gives the place where he pressed, not how far he has come since.
+          held = shown && { shown, x: event.clientX, y: event.clientY }
           return false
         },
         dragover: (view, event) => {
+          const carried = carriedNow(view)
           if (!carried && !bringsPicture(event.dataTransfer)) return false
-          showLine(view, carried ? nearestEdge(view, event.clientY).y : fileSpot(view, event).y)
           event.preventDefault()
+          // Not carried anywhere yet, or back again.
+          if (held && isNear(event, held)) {
+            hideLine(view)
+            return false
+          }
+          if (carried && !dragKey.getState(view.state)) view.dispatch(view.state.tr.setMeta(dragKey, carried))
+          showLine(view, carried ? nearestEdge(view, event.clientY).y : fileSpot(view, event).y)
           return false
         },
         dragleave: (view, event) => {
@@ -181,8 +209,9 @@ export function pictureDrag(): Plugin<Span | null> {
           hideLine(view)
           return false
         },
-        dragend: (view) => {
-          end(view)
+        dragend: (view, event) => {
+          // Let go beside the text, or before the page had said where it is: no drop came.
+          if (!clicked(view, event)) end(view)
           return false
         }
       }

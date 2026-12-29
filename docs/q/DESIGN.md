@@ -1132,7 +1132,9 @@ the journal's reader. Made-up lines, typed while an MES short is open:
 Undo and backups already cover it). Ways in: the missed key (9.5); the quick box (done, 0a); "Didn't
 take it" on an entry; Q's capture when his words say he did not take it. A pass Decision that names a side
 is listed with them as "passed (Decision)", without a second entry. Lines in notes with q on that read as
-missed are listed as "from your words". When a pass Decision, a missed entry and a line are the same
+missed are listed as "from your words"; since 1.1.1 they are worked out of the notes again each time and
+never stored (`q/notes/told.ts`), counted with the entries, and one he says is none is kept out by its
+note (`shared/notMissed.ts`). When a pass Decision, a missed entry and a line are the same
 setup (the same picture, or the same side or no side within 5 minutes), they show once.
 
 - **Kind** (`EntryData.missedKind`: `passed`, `late`, `wanted`; new, optional, kept by `sanitize.ts`):

@@ -38,9 +38,12 @@ vi.mock('../../src/renderer/src/q/memory', () => ({
   },
   relevant: () => []
 }))
-vi.mock('../../src/renderer/src/state/store', () => ({ getState: () => h.store, useStore: () => undefined, appNow: () => NOW }))
+vi.mock('../../src/renderer/src/state/store', () => ({ getState: () => h.store, useStore: { subscribe: () => () => undefined }, appNow: () => NOW }))
 vi.mock('../../src/renderer/src/trades/select', () => ({ allEntries: () => h.entries }))
-vi.mock('../../src/renderer/src/trades/store', () => ({ getTrades: () => ({ loaded: true, config: defaultJournalConfig('America/Chicago', 0), days: {} }) }))
+vi.mock('../../src/renderer/src/trades/store', () => ({
+  useTrades: { subscribe: () => () => undefined },
+  getTrades: () => ({ loaded: true, entries: Object.fromEntries((h.entries as Entry[]).map((entry) => [entry.id, entry])), config: defaultJournalConfig('America/Chicago', 0), days: {} })
+}))
 vi.mock('../../src/renderer/src/q/research/moments', () => ({ loadMoments: async () => {}, readMoments: () => h.moments }))
 vi.mock('../../src/renderer/src/q/insights/evidence', async () => {
   const { indexJournal, reportEvidence } = await vi.importActual<typeof import('../../src/renderer/src/q/insights/model')>('../../src/renderer/src/q/insights/model')

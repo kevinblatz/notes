@@ -6,20 +6,23 @@
  *   endings    "did that short get to target"                          clocked   "when did I stop today"
  *   between    "what happened between 9 and 10": his notes, trades and decisions in that stretch (notes/answers.ts)
  */
-import { CT } from '@shared/bias/clock'
+import { CT, ctParts } from '@shared/bias/clock'
 import { pointsOf } from '@shared/trades/math'
-import { journalClock, momentOf, weekdayOf } from '@shared/trades/time'
+import { journalClock, weekdayOf } from '@shared/trades/time'
 import type { DayKey, Entry } from '@shared/trades/types'
 import { price } from '../../trades/format'
 import { valueText } from '../insights/model'
 import { enough, rate } from '../sample'
-import { bestAndWorst, bySleep, none, record } from './figures'
-import { amountWords, capital, chosen, clockWords, count, dayWords, didWords, figuresOf, leftOpen, letGo, listed, made, moneyIn, onDay, outside, partly, resultWords, say, scopeFor, spelled, sumOnTrades, sumWords, tradeWords, under, wonWords, writtenOn, type Money, type Of } from './say'
+import { wroteWords } from './byNotes'
+import { bestAndWorst, bySleep, none, onDate, record, spanOf } from './figures'
+import { amountWords, capital, chosen, clockWords, count, dayWords, didWords, figuresOf, inOne, leftOpen, letGo, listed, made, moneyIn, onDay, outside, partly, resultWords, say, scopeFor, spelled, sumOnTrades, sumWords, toldWords, tradeWords, under, wonWords, writtenOn, type Money, type Of } from './say'
 import { limitRule } from './limits'
 import { nthWord, scopeOf, thingsOf } from './scope'
-import { pick, type Passed, type Taken } from './trades'
+import { minuteOf, writtenAt, pick, type Passed, type Taken, type Wrote } from './trades'
 import type { Answer, Ask } from './types'
 import { dayName, parseTimeWindow, sessionsOf } from '@shared/timeWindow'
+import type { Told } from '../notes/told'
+import { lastSession } from './when'
 
 const isDay = (ask: Ask): boolean => !!ask.days && ask.days.from === ask.days.to
 const daysOf = (rows: readonly Taken[]): number => new Set(rows.map((row) => row.day)).size
@@ -31,7 +34,7 @@ function byDays(rows: readonly Taken[]): Map<DayKey, Taken[]> {
 /** "The 8:39 short lost $55, the 8:53 short made $48." */
 const each = (rows: readonly Taken[], of: Of, money: Money, withDay: boolean): string => `${capital(rows.map((row) => `${tradeWords(row, of, withDay)} ${didWords(row, money)}`.trim()).join(', '))}.`
 /** "Passed on the 9:33 short.", "Passed on 4." */
-const passedOn = (passes: readonly Passed[], of: Of, withDay: boolean): string => (passes.length === 0 ? '' : `Passed on ${passes.length > 2 ? passes.length : listed(passes.map((pass) => tradeWords(pass, of, withDay)))}.`)
+const passedOn = (passes: readonly Passed[], of: Of, withDay: boolean): string => (passes.length === 0 ? '' : `Passed on ${passes.length > 2 ? passes.length : listed(inOne(passes.map((pass) => tradeWords(pass, of, withDay))))}.`)
 
 /** "My last red day": which one it was, and how it went. */
 export function lastDay(ask: Ask, of: Of): Answer {
@@ -86,18 +89,24 @@ export function listedOf(ask: Ask, of: Of): Answer {
 
 const sameClock = (minute: number | null, asked: number): boolean => minute !== null && minute % 720 === asked % 720
 /** The trade he names by its time: on the day he names, else the last day he had one then. */
-export function named(ask: Ask, of: Of): { taken?: Taken; passed?: Passed; told?: Entry; near?: Taken } {
+export function named(ask: Ask, of: Of): { taken?: Taken; passed?: Passed; told?: Entry; wrote?: Wrote; near?: Taken } {
   const { minute, side = ask.side ?? undefined, day, id } = ask.trade ?? {}
-  if (id !== undefined) return { taken: of.taken.find((row) => row.id === id), passed: of.passed.find((pass) => pass.id === id), told: of.told.find((entry) => entry.id === id) }
+  if (id !== undefined) return { taken: of.taken.find((row) => row.id === id), passed: of.passed.find((pass) => pass.id === id), told: of.told.find((entry) => entry.id === id), wrote: of.wrote.find((row) => row.id === id) }
   const on = (one: { day: DayKey }): boolean => (day ? one.day === day : !ask.days || (one.day >= ask.days.from && one.day <= ask.days.to))
-  const fits = (one: { day: DayKey; minute: number | null; side: string | null }): boolean => on(one) && (minute === undefined || sameClock(one.minute, minute)) && (side === undefined || one.side === side)
+  // On Chicago's clock; of one he typed or wrote in a journal kept on another, the time as he wrote it finds it too.
+  const typed = (one: { entry?: Entry | null; note?: Told | null }): number | null => (('seen' in one ? null : (one.entry ?? one.note?.entry))?.data.entryMin ?? null)
+  const fits = (one: { day: DayKey; minute: number | null; side: string | null; entry?: Entry | null; note?: Told | null }): boolean => on(one) && (minute === undefined || sameClock(one.minute, minute) || sameClock(typed(one), minute)) && (side === undefined || one.side === side)
   if (minute === undefined) return { taken: chosen(ask, of).rows.filter(fits).at(-1) }
   const taken = of.taken.filter(fits).at(-1)
-  const passed = of.passed.filter(fits).at(-1)
+  // One his note tells of has the time he wrote it.
+  const passed = of.passed.filter((pass) => fits({ ...pass, minute: pass.minute ?? writtenAt(pass) })).at(-1)
   if (passed && ask.taken === 'passed') return { passed }
   if (taken || passed) return !passed || (taken && taken.day >= passed.day) ? { taken } : { passed }
-  const told = of.told.filter(({ data }) => fits({ day: data.day, minute: data.entryMin, side: data.direction })).at(-1)
+  const told = of.told.filter(({ data }) => fits({ day: data.day, minute: minuteOf(data, of.config.profile.timeZone), side: data.direction })).at(-1)
   if (told) return { told }
+  // One he took that only a note tells of.
+  const wrote = of.wrote.filter((row) => fits({ ...row, minute: row.minute ?? writtenAt(row) })).at(-1)
+  if (wrote) return { wrote }
   const asked = day ?? (ask.days ? ask.days.to : of.today)
   const near = of.taken.filter((row) => row.day === asked && row.minute !== null).sort((a, b) => Math.abs((a.minute! % 720) - (minute % 720)) - Math.abs((b.minute! % 720) - (minute % 720)))[0]
   return { near }
@@ -105,7 +114,7 @@ export function named(ask: Ask, of: Of): { taken?: Taken; passed?: Passed; told?
 /** "I have no 9:21 today. There’s the 9:24 long." */
 export const noSuch = (ask: Ask, of: Of, near?: Taken | Passed): string => {
   const day = ask.trade?.day ?? (isDay(ask) ? ask.days!.from : null)
-  return say(`I have no ${ask.trade?.minute === undefined ? 'such' : clockWords(ask.trade.minute)} ${ask.trade?.side ?? 'trade'}${day ? ` ${onDay(day, of.today)}` : ''}.`, near && `There’s ${tradeWords(near, of, near.day !== day)}.`)
+  return say(`I have no ${ask.trade?.minute === undefined ? 'such' : clockWords(ask.trade.minute)} ${ask.trade?.side ?? 'trade'}${day ? ` ${onDay(day, of)}` : ''}.`, near && `There’s ${tradeWords(near, of, near.day !== day)}.`)
 }
 const ENDED = { stop: 'It hit your stop.', target: 'It hit your target.', self: 'You closed it yourself.' } as const
 
@@ -124,9 +133,10 @@ function asideOf(also: Ask['also'], row: Taken): string {
 }
 
 export function oneTrade(ask: Ask, of: Of): Answer {
-  const { taken, passed, told, near } = named(ask, of)
-  if (passed) return { text: say(`You passed on ${tradeWords(passed, of)}.`, passed.ran !== null && `You wrote it went ${passed.ran / 100} points.`), entry: passed.id }
-  if (told) return { text: `You told me about ${tradeWords({ day: told.data.day, minute: told.data.entryMin, side: told.data.direction, symbol: told.data.instrument }, of)}, but it isn’t in your file, so I don’t count it.`, entry: told.id }
+  const { taken, passed, told, wrote, near } = named(ask, of)
+  if (wrote) return { text: wroteWords(wrote, of), entry: wrote.id }
+  if (passed) return { text: say(`You passed on ${tradeWords(passed, of)}.`, passed.ran !== null ? `You wrote it went ${passed.ran / 100} points.` : passed.against !== null && `You wrote it went ${passed.against / 100} points the other way.`), entry: passed.id }
+  if (told) return { text: `You told me about ${toldWords(told, of)}, but it isn’t in your file, so I don’t count it.`, entry: told.id }
   if (!taken) return { text: ask.trade?.minute === undefined ? none(ask, of).text : noSuch(ask, of, near) }
   const money = moneyIn(of, [taken])
   const data = taken.entry?.data
@@ -216,11 +226,11 @@ export function gaveBack(ask: Ask, of: Of): Answer {
     const { peak, at, end, after, day } = falls[0]!
     // "Was I up at any point today": the high of his day, before what came of it.
     if (!GAVE.test(ask.said)) {
-      const on = capital(isDay(ask) ? scopeFor({ ...ask, clock: null }, of) : onDay(day, of.today).replace(/^on /, ''))
+      const on = capital(isDay(ask) ? scopeFor({ ...ask, clock: null }, of) : onDay(day, of).replace(/^on /, ''))
       if (peak <= 0) return { text: `${on}: never up on closed trades, ${valueText(end, money.basis)} at the end.` }
       return { text: `${on}: up ${flat(peak)} at the most${at === null ? '' : `, at ${clockWords(at)}`}, on closed trades. ${end >= peak ? 'You ended there.' : `You ended ${valueText(end, money.basis)}.`}` }
     }
-    const when = isDay(ask) ? '' : `${capital(dayWords(day, of.today))}: `
+    const when = isDay(ask) ? '' : `${capital(dayWords(day, of))}: `
     if (peak <= 0) return { text: `${when}Nothing: you were never up on closed trades.`.replace(/: N/, ': n') }
     if (end >= peak) return { text: `${when}Nothing. You ended at your high, ${valueText(end, money.basis)}.`.replace(/: N/, ': n') }
     const by = after.length === 0 ? '' : `${capital(listed(after.slice(0, 3).map((row) => tradeWords(row, of, false))))} did it.`
@@ -230,13 +240,13 @@ export function gaveBack(ask: Ask, of: Of): Answer {
     const up = falls.filter((fall) => fall.peak > 0)
     if (!up.length) return { text: under(scopeOf(ask, of.config), 'never up on closed trades.') }
     const high = [...up].sort((a, b) => b.peak - a.peak)[0]!
-    return { text: under(scopeOf(ask, of.config), `up at some point on ${up.length} of ${falls.length} days, on closed trades. The most was ${flat(high.peak)} ${onDay(high.day, of.today)}.`) }
+    return { text: under(scopeOf(ask, of.config), `up at some point on ${up.length} of ${falls.length} days, on closed trades. The most was ${flat(high.peak)} ${onDay(high.day, of)}.`) }
   }
   const gave = falls.filter((fall) => fall.peak > fall.end && fall.peak > 0).sort((a, b) => b.peak - b.end - (a.peak - a.end))
   const scope = scopeOf(ask, of.config)
   if (!gave.length) return { text: under(scope, 'nothing, on closed trades.') }
   const most = gave[0]!
-  return { text: under(scope, `${flat(gave.reduce((sum, fall) => sum + fall.peak - fall.end, 0))} given back on ${gave.length} of ${falls.length} days, from each day’s high on closed trades. The most was ${flat(most.peak - most.end)} ${onDay(most.day, of.today)}.`) }
+  return { text: under(scope, `${flat(gave.reduce((sum, fall) => sum + fall.peak - fall.end, 0))} given back on ${gave.length} of ${falls.length} days, from each day’s high on closed trades. The most was ${flat(most.peak - most.end)} ${onDay(most.day, of)}.`) }
 }
 
 // ---------------------------------------------------------------- habits
@@ -261,7 +271,7 @@ export function habits(ask: Ask, of: Of): Answer {
     const others = chosen(own, of, { days: null }).rows.filter((row) => row.day !== rows[0]!.day)
     const past = max ? (rows.length > max ? `, past your max of ${max}` : `, your max is ${max}`) : ''
     const rule = max ? '' : limitRule('trades', of)
-    return { text: say(`${count(rows.length, 'trade')} ${onDay(rows[0]!.day, of.today)}${past}.`, others.length > 0 && `Other days about ${round(others.length / daysOf(others))}.`, rule && `Your rule says “${rule}”.`) }
+    return { text: say(`${count(rows.length, 'trade')} ${onDay(rows[0]!.day, of)}${past}.`, others.length > 0 && `Other days about ${round(others.length / daysOf(others))}.`, rule && `Your rule says “${rule}”.`) }
   }
   const perDay = [...byDays(rows).values()].map((day) => day.length)
   // Past his own limit: of every trade that day, not only of the ones he asks about.
@@ -300,20 +310,23 @@ function tagged(ask: Ask, of: Of): Answer {
   const what = `${some.length} ${winners ? 'winners' : 'trades'}`
   if (!rows.length) return { text: some.length < 2 ? under(scope, 'not that you tagged.') : under(scope || 'Not that you tagged', `none of your ${what} is marked ${name}.`) }
   const mine = rows.filter((row) => some.includes(row))
-  return { text: say(under(scope, `${mine.length < 13 ? spelled(mine.length).toLowerCase() : mine.length} of your ${what} ${mine.length === 1 ? 'is' : 'are'} tagged ${name}, the last ${onDay(rows.at(-1)!.day, of.today)}.`), !winners && `${capital(resultWords(figuresOf(of, rows)))}.`) }
+  return { text: say(under(scope, `${mine.length < 13 ? spelled(mine.length).toLowerCase() : mine.length} of your ${what} ${mine.length === 1 ? 'is' : 'are'} tagged ${name}, the last ${onDay(rows.at(-1)!.day, of)}.`), !winners && `${capital(resultWords(figuresOf(of, rows)))}.`) }
 }
 
 // ---------------------------------------------------------------- a stretch of the clock
 
 /** What he wrote, traded and decided between two times of one day: the card lists it (notes/answers.ts). */
 export async function between(ask: Ask, of: Of): Promise<Answer> {
-  const day = ask.days?.from ?? of.today
+  // What he wrote stands on the date he wrote it; what he traded on a day with no market, on the last one with it.
+  const date = ctParts(of.now).day
+  const wrote = ask.want === 'quote' && ask.days?.written
+  const day = wrote && of.lines(...spanOf(wrote)).length ? wrote : (ask.days?.from ?? (ask.want === 'quote' ? date : lastSession(date)))
   const { from, to, label } = ask.clock!
   const { timelineAnswer } = await import('../notes/answers')
-  const [start, end] = [momentOf(day, from, CT), momentOf(day, to, CT)]
+  const [start, end] = [onDate(day, from), onDate(day, to)]
   // "Between 9:30 and 10:15", read the same by the words themselves: named as every stretch of a day is.
   const said = parseTimeWindow(of.asked, of.now, CT, sessionsOf(of.config.windows, of.config.profile.timeZone, of.now))
-  const name = said && !('problem' in said) && said.from === start && said.to === end ? said.label : ask.days?.part ? capital(ask.days.label) : `${capital(dayWords(day, of.today))}${label ? `, ${label}` : ''}`
+  const name = said && !('problem' in said) && said.from === start && said.to === end ? said.label : ask.days?.part ? capital(ask.days.label) : `${capital(dayWords(day, of))}${label ? `, ${label}` : ''}`
   const { text, timeline } = await timelineAnswer({ from: start, to: end, day, zone: CT, label: name, asked: '' })
   return { text, timeline }
 }

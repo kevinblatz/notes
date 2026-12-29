@@ -242,7 +242,7 @@ async function afterwards({ box, thread, body, heard }: Sent, of: OfLast): Promi
 }
 
 /** Behind a trade he tells, these are no question to his journal: "why didn't I wait", "should I stop now". */
-const ALOUD: ReadonlySet<Want> = new Set<Want>(['why', 'should', 'future', 'feeling', 'act', 'chat', 'define', 'memory', 'me'])
+const ALOUD: ReadonlySet<Want> = new Set<Want>(['why', 'should', 'future', 'feeling', 'act', 'chat', 'define', 'memory', 'good', 'me'])
 /** All of it is saved or answered when this is done, but for a model's answer: that is what it returns, for later. */
 async function handle(sent: Sent, mode: Lane, decision: { kind: Moment['kind']; at: number } | undefined): Promise<(() => Promise<void>) | void> {
   const { box, thread, body, question, heard, unseen, told } = sent

@@ -45,7 +45,7 @@ vi.mock('../../src/renderer/src/q/insights/evidence', () => ({
 }))
 vi.mock('../../src/renderer/src/q/voice/VoicePicker', () => ({ stopSpeaking: () => {}, isSpeechEnabled: () => false }))
 vi.mock('../../src/renderer/src/q/capture/log', () => ({}))
-vi.mock('../../src/renderer/src/state/store', () => ({ appNow: () => NOW }))
+vi.mock('../../src/renderer/src/state/store', () => ({ appNow: () => NOW, getState: () => ({ notes: {} }), useStore: () => undefined }))
 vi.mock('../../src/renderer/src/news/useBias', () => ({}))
 vi.mock('../../src/renderer/src/trades/actions', () => ({ ensureJournalLoaded: async () => {} }))
 vi.mock('../../src/renderer/src/trades/store', () => ({ getTrades: () => ({ loaded: true, config }) }))

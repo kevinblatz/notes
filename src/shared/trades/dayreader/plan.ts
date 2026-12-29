@@ -201,6 +201,9 @@ function passFromWords(pass: WordPass, piece: DayPiece, input: DayPlanInput, opt
   if (pass.side !== null) data = setByHand(data, 'direction', pass.side, config, apply)
   if (pass.price !== null) data = setByHand(data, 'entryPrice', pass.price, config, apply)
   if (pass.minute !== null) data = setByHand(data, 'entryMin', pass.minute, config, apply)
+  // One of as many as he says: why may stand in other words of the day ("sat out, nervous all morning. 2 of my 3 ideas worked").
+  const felt = pass.counted ? (pass.why === 'fear' ? 'fearful' : pass.why === 'froze' ? 'hesitant' : null) : null
+  if (felt && config.states.some(({ id }) => id === felt)) data = { ...data, states: [{ id: felt, phase: null }] }
   return data
 }
 

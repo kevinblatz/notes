@@ -18,6 +18,7 @@ describe('keys, as a Mac names them', () => {
     ['Undo (Ctrl+Z) and redo (Ctrl+Y)', 'Undo (⌘Z) and redo (⇧⌘Z)'],
     ['Ctrl+Shift+Minus, Ctrl+Shift+Plus', '⇧⌘-, ⇧⌘+'],
     ['Ctrl ↵', '⌘↵'],
+    ['Move up (Alt+↑)', 'Move up (⌥↑)'],
     ['Nothing to turn', 'Nothing to turn']
   ])('%s', (text, mac) => expect(macKeys(text)).toBe(mac))
 

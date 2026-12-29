@@ -16,11 +16,17 @@ import { App } from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { installCursors } from './lib/cursors'
 import { installFieldUndo } from './lib/fieldUndo'
+import { installHand } from './lib/hand'
 import { reportUncaught } from './lib/problems'
+import { getState } from './state/store'
 
 reportUncaught()
 installCursors()
 installFieldUndo()
+installHand(() => {
+  const { tab, view, preview } = getState()
+  return `${tab} ${view.mode === 'note' ? view.noteId : ''} ${preview ? 'picture' : ''}`
+})
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

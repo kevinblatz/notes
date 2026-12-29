@@ -205,6 +205,10 @@ export const AMBIGUOUS_CODES = 'ob|obs|bb|ce|macro|macros|premium|discount|raid|
 /** "took out the asia low", "ran the highs", "ssl taken": a sweep however it is said. */
 export const SWEEP_VERBS = 'took|taken|take|takes|ran|run|raided|swept|grabbed|cleared|purged|hunted|tagged|wicked'
 export const SWEEP_OBJECTS = 'high|highs|low|lows|liquidity|liq|stops|ssl|bsl|eql|eqh|pdh|pdl|pwh|pwl|onh|onl|hod|lod|buyside|sellside'
+/** Confluences that are a level a sweep can be of: "swept pdh" has both. */
+export const SWEPT_LEVELS = 'pdh|pdl|pwh|pwl|onh|onl|hod|lod|eqh|eql|ssl|bsl|session-hl'
+/** "the inverse gap": an IFVG by its short name. */
+export const INVERSE_GAP = 'inverse|inversed|inverted|inversion'
 export const SWEEP_BETWEEN = 'out|the|that|those|these|asia|asian|london|ny|pd|session|overnight|equal|old|prior|previous|recent|a|an|some|all|day|week|of|below|above|under|over|side'
 
 export const DEFAULT_MINDSET: ListItem[] = [
@@ -423,7 +427,7 @@ export const OUTCOME = {
   win: "hit it|winner|won|win|tp hit|hit tp|hit my tp|hit target|hit my target|target hit|hit the target|full tp|took profit|took profits|tp'd|tpd|tped|tp'ed|paid|printed|banked|worked|worked out|played out|green|closed green|hit tp1|tp1 hit|tp2 hit|hit tp2|ran to target|ran to tp|reached target",
   loss: "stopped out|got stopped|was stopped|stopped for|stopped on|stop hit|hit my stop|hit stop|hit the stop|sl hit|hit sl|full stop|loser|loss|lost|took the l|took an l|took a l|didn't work|red|closed red|full loss|stop out|stopout|wicked out|got wicked out|tagged my stop|tagged the stop|stopped me|stopped me out",
   breakeven:
-    "breakeven|break even|b/e|scratch|scratched|stopped out at be|stopped at be|stopped out at breakeven|stopped at breakeven|got stopped at be|got stopped out at be|stopped out be|got out at be|out at be|closed at be|be trade|went be|ended be|be'd|at be|at breakeven|for be|stopped at entry|got stopped at entry|stopped out at entry|got stopped out at entry|stopped at my entry|out at entry|closed at entry|out for nothing"
+    "breakeven|break even|b/e|got out even|out even|closed it even|got out flat|scratch|scratched|stopped out at be|stopped at be|stopped out at breakeven|stopped at breakeven|got stopped at be|got stopped out at be|stopped out be|got out at be|out at be|closed at be|be trade|went be|ended be|be'd|at be|at breakeven|for be|stopped at entry|got stopped at entry|stopped out at entry|got stopped out at entry|stopped at my entry|out at entry|closed at entry|out for nothing"
 }
 /** What "lost the ...", "won my ..." is a trade's result of. Any other thing he lost or won is no trade: "lost my notes", "won the football pool". */
 export const RESULT_OF = 'trade|trades|long|longs|short|shorts|scalp|scalps|one|ones|first|second|third|1st|2nd|3rd|last|next|other|others|session|day|week|month|morning|afternoon|open|am|pm|battle|fight|half|rest|runner|most|money|cash|profit|profits|gains|gain|points|pts|ticks|r|rs|same|exact|setup|entry|re-entry|reentry|both|two|three|amount|bit|lot|little|ass|shirt|bucks|few|couple|full|max|daily|minimum|usual|other'
@@ -825,7 +829,9 @@ const NOT_COME = 'left|gone|took off|flew|without me|no me|not me|never (?:came|
 const AWAY = '(?:making (?:coffee|food|lunch|breakfast|dinner|tea)|cooking|eating|driving|sleeping|asleep|showering|walking|working out|talking to|at (?:the )?(?:gym|store|doctors?|dentist|bank|airport|church|lunch|dinner|desk job)|in (?:the|a) (?:bathroom|shower|toilet|kitchen|car|gym|meeting|store|call|other room)|on (?:the|a|my)(?: [^ .!?,]+)? (?:phone|call|toilet|zoom|break|walk|drive|flight|plane)|on (?:break|lunch)|watching (?:youtube|tv|netflix|tiktok|videos)|getting (?:coffee|food|lunch|gas|water|dressed)|outside|afk|taking a (?:shit|piss|shower|nap|break|call|dump|leak))'
 /** "should have", "couldve", "shoulda": what he did not do. "Would have shorted 7334" waits for its "if". */
 const HAD_BETTER = '(?:should|could)(?:ve|a| have| of)'
-const HAD_TAKEN = '(?:taken|took|shorted|longed|bought|entered|gotten in|got in|clicked|been (?:short|long|in)|gone (?:short|long)|pulled the trigger)'
+/** "Shouldve taken profit on the long", "shouldve taken some off": of one he was in. */
+export const TAKES_OFF = '(?:taken|took|take) (?:(?:my|some|the|a|his|full|more|any|all|at least|quick|easy|those|these|that|of|like|the damn|early) )*(?:profits?|partials?|gains?|tp|tp1|tp2|money|points?|pts|off|half|loss|losses|l|less|smaller|size|a break|the day off|notes?|pics?|screenshots?)'
+const HAD_TAKEN = `(?!${TAKES_OFF}(?![^ .!?,;]))` + '(?:taken|took|shorted|longed|bought|entered|gotten in|got in|clicked|been (?:short|long|in)|gone (?:short|long)|pulled the trigger)'
 const LEFT = '(?:left|ran|turned|bounced|reversed|ripped|dumped|dropped|rejected|took off|went|flew|gone|moved|sent it)'
 /** A setup named right before, by its side: "7334 short", "short at 7334", a dash after it. */
 const ITS_NAME = '(?:^|[ \\n])(?:long|short)(?: (?:at )?#p)? ?(?:[-–—:,] )?'
@@ -901,10 +907,13 @@ export const PASS_CUES: ReadonlyArray<{ why: 'fear' | 'froze' | 'doubt' | 'choic
   { why: 'said', quiet: true, words: '(?:would|could)(?:ve|a| have| of) (?:(?:been|got|gotten|made|paid|given|netted|banked|cost|stopped|saved|worked|run|ran|hit|printed|caught|had)(?= ?(?:$|[.,!;]| ))|(?:easily|easy) [^ .!?,]+)' },
   { why: 'choice', quiet: true, rule: true, words: '(?:(?:my )?rules?|(?:my|the) (?:plan|cutoff|window|limit|max)) (?:says?|said|is|are|was|were)|(?:past|after|outside|before) my (?:cutoff|window|time|hours|session)|(?:hit|at|over|past) (?:my )?(?:max|daily|the max)|(?:so|and|already|but) (?:i )?(?:was|im|am) (?:done|finished|over|out for the day)(?! with)|not allowed(?: to)?|no trades after|cut myself off|max(?:ed)? (?:trades|loss|out)' },
   // ---- One word for all of them.
-  { why: 'choice', firm: true, words: `(?:pass(?:ed)?|skip(?:ped)?|miss(?:ed)?|sat|ignored|watched|let|left|turned down|avoided)(?: (?:on|out|out on|up on|every))? ${ALL_OF}(?: (?:go|out|alone|by|down|be))?` },
+  { why: 'choice', firm: true, words: `(?:pass(?:ed)?|skip(?:ped)?|sat|ignored|let|left|turned down|avoided)(?: (?:on|out|out on|up on|every))? ${ALL_OF}(?: (?:go|out|alone|by|down|be))?` },
+  // ("Missed both", "watched all 3 run": that is no reason, and no choice of his.)
+  { why: 'said', firm: true, words: `(?:miss(?:ed)?|watched)(?: (?:out on|on))? ${ALL_OF}(?: (?:go|out|by))?` },
   { why: 'froze', firm: true, words: `(?:hesitated|froze|choked|locked up|stalled|chickened out|bailed)(?: (?:on|of|with|for))? ${ALL_OF}` },
   { why: 'said', firm: true, words: `(?:took|clicked|caught|got|traded|hit|had|was in|entered|bought|sold|pressed)(?: on)? (?:(?:neither|none)(?: of (?:them|it|em|those|these))?|zero(?: of (?:them|it|em|those|these)|${ENDS}))` },
-  { why: 'choice', firm: true, words: 'glad i (?:(?:didnt|did not) take|skipped|passed on|sat out|left)' },
+  // ("Almost passed on it, glad i didnt": then he took it.)
+  { why: 'choice', firm: true, words: `(?<!(?:pass|passed|skip|skipped|miss|missed|let|bail|bailed|sat)(?: [^ .!?]+){0,8} ?[,.]? ?)(?:(?:so |im |was |pretty )*(?:glad|happy|relieved|thankful|grateful|proud)|thank (?:god|goodness|fuck|the lord)|(?:its a |was a )?good thing|luckily|lucky)(?: that)? (?:i|we) (?:(?:didnt|did not) (?:take|click)|(?:didnt|did not)${ENDS}|skipped|passed on|sat out|left)` },
   // ---- He was somewhere else, or something of his day took him away.
   { why: 'away', leaves: true, words: `(?:(?:my|the|our|a|his|her) )?${LIFE} (?:just |then |of course |also )*${CALLS_AWAY}` },
   // (A machine that fails may as well do it in the middle of a trade.)
@@ -932,11 +941,11 @@ export const PASS_CUES: ReadonlyArray<{ why: 'fear' | 'froze' | 'doubt' | 'choic
   { why: 'froze', words: '(?:hands?|fingers?) (?:just )?(?:wouldnt|would not|didnt|couldnt|wont|refused to) (?:even )?(?:move|click|press|work|do it|go)' },
   { why: 'froze', firm: true, words: 'typed (?:it |in |the |that |a )?[^.!?]{0,40}?(?:(?:deleted|erased|cleared|closed) it|backed out(?! (?:of|at)))' },
   { why: 'froze', firm: true, words: '(?:filled (?:out|in)|pulled up|had|built|set up) (?:the |a |my )?[^.!?]{0,30}?(?:ticket|order)[^.!?]{0,30}? (?:closed (?:it|the (?:window|ticket|dom))(?= ?(?:$|[.,!;]))|never sent(?: it)?|didnt send(?: it)?)' },
-  { why: 'froze', words: '(?:watched|watching) (?:it|that|them|the whole thing|this) (?:just )?(?:go|run|rip|dump|drop|tap|climb|leave|fly|work|hit|bounce|sell off|rally|move)' },
-  { why: 'froze', words: '(?:watched|watching|watch)(?: (?!my )[^ .!?,]+){1,7}? (?:go|run|rip|dump|drop|climb|leave|fly|work|bounce|rally|play out|pay|print|melt|tank|pump|take off)(?! (?:red|negative|green|against|to be|back))', near: 'from (?:my|the) (?:chair|couch|bed|phone|car|sofa|kitchen)|like an idiot|like a (?:statue|bitch|pussy|coward)' },
+  { why: 'said', words: '(?:watched|watching) (?:it|that|them|the whole thing|this) (?:just )?(?:go|run|rip|dump|drop|tap|climb|leave|fly|work|hit|bounce|sell off|rally|move)' },
+  { why: 'said', words: '(?:watched|watching|watch)(?: (?!my )[^ .!?,]+){1,7}? (?:go|run|rip|dump|drop|climb|leave|fly|work|bounce|rally|play out|pay|print|melt|tank|pump|take off)(?! (?:red|negative|green|against|to be|back))', near: 'from (?:my|the) (?:chair|couch|bed|phone|car|sofa|kitchen)|like an idiot|like a (?:statue|bitch|pussy|coward)' },
   { why: 'froze', words: '(?:just|only|had to) watch(?:ed)? (?:the|that|this|both|those)' },
-  { why: 'froze', words: '(?:went|ran|left|gone|go|run|ripped|dumped|dropped|climbed|worked|leave|leaving|moved|flew|pts|points|ticks|handles|#n|#p)(?: right| straight)? without me(?! \S+ing)' },
-  { why: 'froze', words: '(?:from|on) the sidelines?' },
+  { why: 'said', words: '(?:went|ran|left|gone|go|run|ripped|dumped|dropped|climbed|worked|leave|leaving|moved|flew|pts|points|ticks|handles|#n|#p)(?: right| straight)? without me(?! \S+ing)' },
+  { why: 'said', words: '(?:from|on) the sidelines?' },
   { why: 'doubt', firm: true, words: 'talked (?:myself|me) (?:right |straight |completely )?(?:out of|outta)' },
   { why: 'doubt', words: 'second guess(?:ed|ing) (?:it|that|myself|the|this)' },
   { why: 'doubt', words: '(?:didnt|dont|did not|couldnt|never) (?:really |fully |quite )?trust(?:ed)? (?:it|that|the|this|my)' },
@@ -1190,9 +1199,6 @@ export const DATE_SAID = { prev: 'on|from|for|log|logging|date', days: 45, weekd
 export const WHOSE = {
   people:
     'buddy|buddies|friend|friends|homie|homies|homeboy|boy|boys|gang|crew|squad|lads|guy|guys|dude|dudes|trader|someone|somebody|everyone|everybody|mentor|coach|teacher|streamer|youtuber|influencer|guru|furu|cousin|brother|bro|sister|dad|mom|wife|girlfriend|gf|husband|boyfriend|bf|roommate|coworker|colleague|boss|uncle|neighbor|partner|kid|lady|girl',
-  /** First names, where one stands as who did it: "mike got long 7311", "jen caught 7318 to 7330". */
-  names:
-    'mike|mikey|michael|jen|jenny|jennifer|jenna|tom|tommy|thomas|john|johnny|jon|jonny|dave|davey|david|chris|christian|steve|steven|stephen|brian|bryan|matt|matty|matthew|josh|joshua|dan|danny|daniel|alex|andrew|andy|tony|anthony|nick|nicky|nicholas|joe|joey|joseph|jason|jake|jacob|ryan|eric|erik|adam|sean|shawn|shaun|kyle|tyler|zach|zack|brandon|justin|ben|benny|sam|sammy|samuel|luke|logan|noah|ethan|liam|mason|dylan|connor|evan|aaron|jeremy|carlos|luis|jose|juan|miguel|diego|pedro|jorge|omar|ali|ahmed|raj|amit|vijay|ravi|chen|wei|ken|kenny|greg|gary|larry|jerry|terry|barry|harry|phil|philip|pete|peter|paul|paulie|scott|scotty|todd|craig|doug|keith|jeff|jeffrey|george|fred|frank|frankie|ed|eddie|ted|teddy|vince|vinny|victor|ivan|igor|sergio|marco|mario|dom|dominic|nate|nathan|seth|cody|brad|bradley|derek|dustin|travis|trevor|troy|wade|wes|wesley|sarah|sara|emily|emma|olivia|ava|mia|sophia|sophie|anna|annie|hannah|kate|katie|katy|kathy|kim|kimmy|lisa|laura|lauren|linda|maria|mary|megan|meg|michelle|nicole|rachel|rebecca|becky|sandra|stephanie|steph|susan|tina|tracy|amanda|amy|angela|ashley|brittany|chelsea|christina|crystal|danielle|diana|heather|jess|jessica|julia|julie|karen|kelly|kristen|melissa|natalie|priya|samantha|vanessa|victoria',
   talk: 'dude|dudes|bro|guys|man|brother|homie',
   places: 'room|chat|discord|stream|server|twitter|telegram|people|traders|retail',
   tools: 'indicator|indicators|oracle|signal|signals|script|bot|bots|alert|alerts|chatgpt|gpt|ai',

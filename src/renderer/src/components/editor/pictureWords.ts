@@ -38,6 +38,23 @@ export function kindsIn(doc: PMNode): BlockKind[] {
 /** The pictures and words a block is one of, their empty line counted in. */
 export const setAround = (kinds: readonly BlockKind[], index: number): PictureSet | undefined => pictureSets(kinds).find((set) => index >= set.pictures[0]! && index < set.end)
 
+const isPictureKind = (kind: BlockKind | undefined): boolean => kind === 'picture' || kind === 'snapshot'
+
+/**
+ * The first picture of the sheet that block `index` is on, -1 when it is on none. An empty line counts as
+ * what is written on it would: one straight under a picture or its words is on their sheet. Found from
+ * the block up, so that it costs nothing at a key, however long the note.
+ */
+export function sheetAt(kinds: readonly BlockKind[], index: number): number {
+  let at = kinds[index] === 'empty' ? index - 1 : index
+  while (kinds[at] === 'words') at--
+  // The one kept for a picture's words ends nothing.
+  if (kinds[at] === 'empty') at--
+  if (!isPictureKind(kinds[at])) return -1
+  while (kinds[at] === 'picture' && isPictureKind(kinds[at - 1])) at--
+  return at
+}
+
 /** Where a top-level block starts. */
 export function blockStart(doc: PMNode, index: number): number {
   let pos = 0

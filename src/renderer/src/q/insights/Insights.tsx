@@ -28,6 +28,7 @@ import {
 import './insights.css'
 import Scenarios from './Scenarios'
 import Patterns from './PatternPanel'
+import LetGo from './LetGo'
 
 interface Props {
   query?: string
@@ -389,6 +390,7 @@ export default function Insights({ query: asked = '', onAsk, onBack, openTrades 
           </small>
         </>
       )}
+      {loaded && <LetGo openTrades={openTrades} />}
     </section>
   )
 }

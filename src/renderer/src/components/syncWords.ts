@@ -27,6 +27,23 @@ export function troubleWords(trouble: SyncTrouble, place: string, other: string)
   return `${place} can't be reached. What you write is safe on this computer and goes over when it's back.`
 }
 
+/** -1, 0 or 1: which of two versions is the older one. */
+function older(a: string, b: string): number {
+  const [x, y] = [a, b].map((version) => version.split('.').map((part) => Number.parseInt(part, 10) || 0)) as [number[], number[]]
+  for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) < (y[i] ?? 0) ? -1 : 1
+  return 0
+}
+
+/** Which version is where. They keep the same notes either way; what is new in one is only in that one. */
+export function versionWords({ app, peers }: SyncState): string {
+  if (!app) return ''
+  const known = peers.filter((peer): peer is SyncPeer & { app: string } => !!peer.app)
+  if (known.length === 0) return `Version ${app}.`
+  const other = known.find((peer) => older(peer.app, app) !== 0)
+  if (!other) return `Version ${app} on ${known.length === 1 ? 'both' : 'all'}.`
+  return `Version ${app} here, ${other.app} on your ${other.name}. Put the newer one on ${older(other.app, app) < 0 ? `your ${other.name}` : 'this computer'} too.`
+}
+
 /** How it stands, in a sentence or two. */
 export function syncWords(state: SyncState, now: number): string[] {
   const place = state.place?.name ?? 'The folder'

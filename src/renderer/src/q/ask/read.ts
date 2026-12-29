@@ -23,12 +23,12 @@ import { addDays, mondayOf, weekdayOf } from '@shared/trades/time'
 import { namesIn } from '../learn/catalog'
 import { partIn } from '../learn/simply'
 import { BREAK, each, lineOf, meant, namesOf, NUMBERS, short, tokens, type Line, type Mark, type Names, type Token } from './line'
-import { carryOver, daysAround, FOLLOWS, LOOKS_FOR, NEXT_TO, ofOne, pointing, restOf } from './follow'
+import { byItself, carryOver, daysAround, FOLLOWS, LOOKS_FOR, NEXT_TO, ofOne, pointing, restOf } from './follow'
 import { FEAR, takeSlots, type Found } from './slots'
 import { EMPTY, FILTER_SLOTS, isSet, type Ask, type AskWorld, type Axis, type Filters, type Want } from './types'
 import { EACH_DAY, fromThenOn, untilThen, MEASURED, measureOf, PASS_ON, ruleOf, unitOf, wantOf } from './want'
 import { ahead, lastSession, readDays, type Days } from './when'
-import { A_RULE, OF, OF_TRADES, SHORT, SMALL, unknown } from './words'
+import { A_RULE, GREETING, OF, OF_TRADES, SHORT, SMALL, unknown } from './words'
 
 export type { Ask, AskWorld, Axis, Filters, Measure, Rule, Slot, Want } from './types'
 
@@ -36,15 +36,16 @@ export type { Ask, AskWorld, Axis, Filters, Measure, Rule, Slot, Want } from './
 
 const ALL_TIME = /\b(?:all ?time|overall|in total|lifetime|altogether|since i started|ever)\b/
 /** Wants that count his trades: a clause Q did not get would leave some of them out. */
-const COUNTS: ReadonlySet<Want> = new Set(['record', 'best', 'worst', 'compare', 'biggest', 'average', 'count', 'hold', 'size', 'recap', 'habits', 'why', 'me'])
+const COUNTS: ReadonlySet<Want> = new Set(['record', 'best', 'worst', 'compare', 'biggest', 'average', 'count', 'hold', 'size', 'recap', 'habits', 'why', 'good', 'me'])
 /** Nothing is counted for these: a word left over changes nothing Q says. */
 const NO_FIGURES: ReadonlySet<Want> = new Set(['act', 'feeling', 'future', 'chat'])
 
 /** `tail`: the second half of one question, which goes on with the first: "… and my average winner". */
 const todayOf = (now: number): Days => readDays('today', now).map(({ at: _, end: __, ...days }) => days)[0]!
-function readOne(all: Token[], world: AskWorld, names: Names, previous: Ask | null, tail = false, second = false): Ask {
+function readOne(all: Token[], world: AskWorld, names: Names, before: Ask | null, tail = false, second = false): Ask {
   const line = lineOf(all.map((token) => ({ ...token, word: token.word === BREAK || /[\d.:$%-]/.test(token.word) ? token.word : meant(token.word, names, world.speller) })))
   const found = takeSlots(line, names, world)
+  const previous = before && !tail && byItself(line, before) ? null : before
   const { its, them, back, why: asksWhy, step, judged, follows } = pointing(line, found, previous, { named: !!world.it, tail, second })
   // "Was that a good day": how it went, never a word of praise.
   // "How did that week go": one Q named, so nothing on the line says which.
@@ -86,7 +87,7 @@ function readOne(all: Token[], world: AskWorld, names: Names, previous: Ask | nu
     its: false,
     back,
     measure: measureOf(line, want),
-    fear: want === 'passes' ? (found.states.some((state) => state.id === 'fearful') || /\bbeing (?:an? )?(?:scared|pussy|bitch|chicken|coward)\b/.test(line.words) ? 'fear' : found.states.some((state) => FEAR.test(state.id)) ? 'froze' : null) : null,
+    fear: want === 'passes' ? (found.states.some((state) => state.id === 'fearful') || /\bbeing (?:an? )?(?:scared|pussy|bitch|chicken|coward)\b/.test(line.words) ? 'fear' : found.states.some((state) => FEAR.test(state.id)) || /\b(?:hesitat|fr[eo]ez|froze)\w*/.test(line.words) ? 'froze' : null) : null,
     axis: null,
     unit,
     on: null,
@@ -214,12 +215,13 @@ function readOne(all: Token[], world: AskWorld, names: Names, previous: Ask | nu
   if (want === 'passes') {
     // "Which side do I skip more", "when do I pass on most": counted by it. "Which one ran the most" is one of them.
     const sorted = /\b(?:most|more|mostly|least|usually)\b/.test(text) && /^(?:(?:and|so|ok|q|hey|but) )*(?:what|which|when)\b/.test(text) && !/\b(?:ran|run|runs|went|moved?|far|works?|worked|paid|P (?:the )?most by)\b/.test(text)
-    ask.axis = sorted || /\bpass on most\b|\bskip (?:the )?most\b/.test(text) ? axisOf(text, found) : null
+    // "What's the most I missed" is the one that went the farthest, and "what do I miss the most" a setup.
+    ask.axis = /\bthe most (?:points?|pts|handles?|ticks?|i (?:have |ever )*P)(?![\w'])/.test(short(line.text)) ? null : sorted || /\bpass on most\b|\bskip (?:the )?most\b/.test(text) ? axisOf(text, found) : null
     // Fear is why he lets one go, never a slot that leaves the others out.
     if (ask.state && FEAR.test(ask.state)) ask.state = null
     // "Were they winners": how far they went, by his own words. He was in none of them.
     if (ask.outcome) [ask.measure, ask.outcome] = ['ended', null]
-    if (/\b(?:versus|or|against|and)\b.*\bP\b|\bP\b.*\b(?:versus|or|against)\b/.test(short(line.text)) && /\b(?:take|took|taken)\b/.test(line.text)) {
+    if (/\b(?:versus|or|against|and|than)\b.*\bP\b|\bP\b.*\b(?:versus|or|against|than)\b/.test(short(line.text)) && /\b(?:take|took|taken)\b/.test(line.text)) {
       ask.versus = [{ taken: 'taken' }, { taken: 'passed' }]
       ask.taken = null
     }
@@ -269,7 +271,10 @@ function readOne(all: Token[], world: AskWorld, names: Names, previous: Ask | nu
   }
   // "And the day after" with no day before it: nothing in it was read, so nothing wider stands in for it.
   if (ask.missed.length && FOLLOWS.test(line.words) && (own === null || own === 'record') && !FILTER_SLOTS.some((slot) => isSet(ask[slot])) && !ask.versus && !ask.measure) ask.stops = true
-  if (previous && follows) want = carryOver(ask, previous, line, own)
+  if (previous && follows) {
+    want = carryOver(ask, previous, line, own)
+    ofEvening(ask)
+  }
   // "Pnl by week", "win rate by setup": the whole of it is not what he asked, so that word is said.
   const sorted = /\bby (?:the )?(?:setup|week|month|hour|market|session|side)\b/.exec(line.words)
   if (sorted && (want === 'record' || want === 'recap' || want === 'average') && ask.unit === 'trade' && !ask.axis && !ask.versus) {
@@ -286,7 +291,7 @@ const WENT_ON = /\bwhat (?:all |else |even |was |exactly )*(?:happened|happen|we
 const LISTS = /^(?:(?:show|list|give|pull up|see|find|name|get|bring up)(?: me)?\b(?!.*\b(?:records?|stats?|rate|recap|summary|pnl|numbers|rundown|breakdown|best|worst|biggest|day|days|setups?)\b).*(?:\btrades?\b|\bones\b|\bentries\b|\bfills\b|\b[SGL]\b)|(?:what|which)(?: (?:were|are|was))?(?: all)?(?: my| the)?(?: (?:trades?|ones?|entries|fills|[SGLMT]))+\b(?!.*\b(?:most|least|best|worst|better|hurt|cost|killed)\b)|what did i (?:take|trade|enter)\b)/
 const ASKS_SETUP = /\b(?:and|with) (?:what|which) (?:setup|model|entry)\b|\b(?:what|which) (?:setup|model) (?:was|is) (?:it|that|on)\b/
 /** Wants that answer over all the days there are, whatever unit he says. */
-const NO_UNIT: ReadonlySet<Want> = new Set(['rules', 'habits', 'me', 'giveback', 'account', 'should', 'define'])
+const NO_UNIT: ReadonlySet<Want> = new Set(['rules', 'habits', 'good', 'me', 'giveback', 'account', 'should', 'define'])
 /** Days from the first to the last. */
 const span = ({ from, to }: Days): number => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1
 const SLOTS_OF: Readonly<Partial<Record<Mark, ReadonlyArray<keyof Filters>>>> = { S: ['side'], M: ['market'], K: ['weekday'], C: ['clock'], D: ['days'], E: ['state'], X: ['mistake'], B: ['book'], G: ['outcome'], Y: ['ended'], O: ['order', 'nth', 'onward'], Z: ['size'], H: ['sleep'], V: ['held'], F: ['tf'], T: ['tags'], N: ['without'] }
@@ -354,12 +359,7 @@ function slotsOf(ask: Ask, found: Found, line: Line): void {
   const mistakes = [...new Set(found.mistakes.map((x) => x.id))]
   ask.days = first(days)
   ask.clock = first(clocks) ?? (days[0]?.part ? { from: days[0].part[0], to: days[0].part[1], label: '' } : null)
-  // An evening's trades belong to the trading day after it: "last night" is where today began.
-  if (!clocks.length && days[0]?.part && days[0].part[0] >= 17 * 60 && COUNTS.has(ask.want)) {
-    const day = addDays(days[0].from, 1)
-    ask.days = { ...days[0], from: day, to: day }
-    ask.clock = { from: days[0].part[0] - 1440, to: days[0].part[1] - 1440, label: '' }
-  }
+  ofEvening(ask)
   ask.side = first(sides)
   ask.market = first(markets)
   ask.weekday = first(weekdays)
@@ -420,10 +420,18 @@ function slotsOf(ask: Ask, found: Found, line: Line): void {
     // "How did IFVGs do this week and breakers": the one kind and the other. "A sweep and a shift" is one trade with both.
     ask.versus = [{ tags: [found.tags[0]!.id] }, { tags: [found.tags[1]!.id] }]
     ask.tags = []
-  } else if (ask.want === 'compare' && days.length === 1 && /\bthan\b|\bcompared to\b|\bversus\b/.test(line.text) && /^last/.test(days[0]!.label)) {
+  } else if ((ask.want === 'compare' || ask.want === 'passes') && days.length === 1 && !days[0]!.part && /\bthan\b|\bcompared to\b|\bversus\b/.test(line.text) && /^last/.test(days[0]!.label)) {
     ask.versus = [{ days: after(days[0]!) }, { days: days[0]! }]
     ask.days = null
   }
+}
+/** An evening's trades, and what he let go then, belong to the trading day after it: "last night" is where today began. What he wrote keeps its date. */
+function ofEvening(ask: Ask): void {
+  const { days, clock, want } = ask
+  if (!days?.part || !clock || clock.label || clock.from < 17 * 60 || !(COUNTS.has(want) || want === 'passes')) return
+  const day = addDays(days.from, 1)
+  ask.days = { ...days, from: day, to: day }
+  ask.clock = { from: clock.from - 1440, to: clock.to - 1440, label: '' }
 }
 /** "Better than last week": this week beside it. */
 const after = (last: Days): Days => {
@@ -674,6 +682,7 @@ const REMEMBER = /^\s*(?:hey\s+)?(?:q[,.:]?\s+)?(?:do (?:you|u) (?:still )?)?rem
 
 export function readAsk(question: string, world: AskWorld): Ask {
   const names = namesOf(world.config)
+  if (GREETING.test(question)) return readOne([], { ...world, it: null }, names, null)
   const previous = typeof world.previous === 'string' ? readAsk(world.previous, { ...world, previous: null }) : (world.previous ?? null)
   const alone = (part: Token[]): Ask => readOne(part, world, names, null)
   const all = split(spelledOut(tokens(question.slice(0, 1500).replace(REMEMBER, ''))), alone)

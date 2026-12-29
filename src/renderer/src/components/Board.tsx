@@ -19,6 +19,7 @@ import { CARD_PICTURE } from '@shared/smallPicture'
 import type { BoardLayout, Placement } from '@shared/types'
 import { overlayDepth, overlayWasOpenAtPointerDown } from '../lib/escape'
 import { captureBoardPositions, motionReduced, playBoardAnimation, registerBoard } from '../lib/flip'
+import { isNear, lastPress } from '../lib/hand'
 import { hasFiles, imageFilesFrom } from '../lib/images'
 import { glow } from '../lib/glow'
 import { bloomFrom, endBloom, useInkDrops } from '../lib/ink'
@@ -260,6 +261,10 @@ export function Board({ hidden }: { hidden: boolean }) {
   const onClick = (event: MouseEvent<HTMLDivElement>): void => {
     const start = press.current
     press.current = null
+    // Pressed on a card near its edge, and the hand slipped off it: the card was clicked.
+    const from = start || event.detail === 0 || event.target !== event.currentTarget ? null : lastPress()
+    const card = from && isNear(event, from) && !from.target?.closest('button, a, input, .note-tools') ? from.target?.closest('[data-note-id]') : null
+    if (card) card.dispatchEvent(new window.MouseEvent('click', { bubbles: true, detail: 1, clientX: event.clientX, clientY: event.clientY, shiftKey: event.shiftKey }))
     if (!start || event.target !== event.currentTarget || dragRef.current) return
     // A drag, a scroll or a selection gesture is not a click on empty space.
     if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > CLICK_SLOP) return

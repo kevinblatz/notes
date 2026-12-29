@@ -1,5 +1,6 @@
 import type { Editor } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'
+import type { EditorView } from '@tiptap/pm/view'
 
 /**
  * Bring the editor's selection in line with the caret the page shows. The browser moves the caret
@@ -7,9 +8,9 @@ import { TextSelection } from '@tiptap/pm/state'
  * on a busy computer comes after the next key. Called before a key acts, and just before the
  * keyboard moves elsewhere, so the caret can be put back exactly where it was.
  */
-export function syncSelectionFromPage(editor: Editor): void {
-  if (editor.isDestroyed) return
-  const { view } = editor
+export function syncSelectionFromPage(from: Editor | EditorView): void {
+  if (from.isDestroyed) return
+  const view = 'view' in from ? from.view : from
   const selection = view.dom.ownerDocument.getSelection()
   const { anchorNode, focusNode } = selection ?? {}
   if (!selection || !anchorNode || !focusNode || !view.dom.contains(anchorNode) || !view.dom.contains(focusNode)) return

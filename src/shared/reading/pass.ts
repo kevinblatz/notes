@@ -25,10 +25,17 @@ import { allFacts, hisTaking, letGoIn, levelOf, tokenize, tookNoTrade, type Tok 
 import { besideOnly, otherScale } from './beside'
 import * as LX from '../trades/reader/lexicon'
 import type { DayKey, Direction, Hundredths } from '../trades/types'
+import { byResult } from './byResult'
 import type { Fact } from './fact'
+import { clauseBefore, farthest, noMove, signedFor } from './howFar'
+import type { ToldAs } from './sameSetup'
 import { provedIn, signsIn } from './signs'
+import { readAccount, type Account } from './account'
+import { withAccount } from './agree'
+import { mayBeNamed, personAt } from './names'
+import { putTogether } from './story'
 import { sideByTurn } from './turn'
-import { readWhose, saysPractice } from './whose'
+import { readWhose, saysPractice, type WhoseSpan } from './whose'
 
 /** What kept him out. said: he only says that he did not take it. */
 export type PassWhy = 'fear' | 'froze' | 'doubt' | 'choice' | 'noFill' | 'neverCame' | 'away' | 'said'
@@ -49,14 +56,16 @@ export interface Pass {
   minute: number | null
   /** What of the market he names with it, as notes are read: sweep:pdh, fvg@15m. */
   keys: string[]
-  /** How far he says it went after, in points: his words, never a result. */
+  /** How far he says it went after, in points: his words, never a result. Below zero where price went the other way (howFar.ts). */
   after: number | null
   /** Where he says how far it went. */
   afterAt: Span | null
   /** An indicator called it, and he turned it down. */
   tool: boolean
-  /** The words that say he did not take it. */
+  /** The words that say he did not take it; told several times, those that give the reason. */
   cue: Span
+  /** Told several times: the words that first say it. */
+  firstCue?: Span
   /** Every word about it, in text order. */
   spans: Span[]
   /** "too nervous for the next two": the words that head it, when they stand with another setup. */
@@ -67,6 +76,13 @@ export interface Pass {
   another: boolean
   /** Read by the words both readers always knew (LX.LET_GO); the entry reader reads those itself. */
   known: boolean
+  /** The level or the chart that tells it from another (reading/sameSetup.ts), and how he brings it up. */
+  names: string[]
+  told: ToldAs
+  /** He says no more of it than when it was, or that it was ("missed a trade at 9:40", "missed one today", "missed 3 trades today"): one setup, of no side he names. */
+  when?: true
+  /** One of as many as he says he let go, of which he tells no more: its words are those of the others too. */
+  counted?: true
 }
 export interface PassContext {
   speller?: Speller | null
@@ -78,6 +94,10 @@ export interface PassContext {
   othersOnly?: boolean
   /** His words as the day reader has them, when it asks: they are not cut up twice. */
   toks?: Tok[]
+  /** When each stretch was written, where that is known: only to tell two setups with no time of their own apart. */
+  written?: ReadonlyArray<Span & { minute: number }>
+  /** The day reader asks: the words are a day told, and are also read as one (reading/account.ts). */
+  day?: boolean
 }
 export interface PassReading {
   passes: Pass[]
@@ -93,6 +113,8 @@ export interface PassReading {
    * on the 7319 short at 855, then got it at 902". No number and no time of that trade; the words are its own.
    */
   first: Span[]
+  /** The day clause by clause (reading/account.ts), for who asks further: the day reader, of the trades he was in. */
+  account?: Account
 }
 
 // ---------------------------------------------------------------- his words, as the cues read them
@@ -171,7 +193,7 @@ const NOT_FACT = set('never|didnt|not|dont|couldnt|cant|wouldnt|wasnt|wont|witho
 const PLACES = set('on|in|with|for|to|told')
 
 const DAYS = '(?:mon|tues|wednes|thurs|fri|satur|sun)days?|mon|tue|tues|wed|thu|thur|thurs|fri'
-const OTHER_DAY = words(`yesterday(?! (?:high|low))|the other day|last (?:week|month|year|time|night|session|${DAYS})|(?:that|on|since|from|this past) (?:${DAYS})`)
+const OTHER_DAY = words(`yesterday(?! (?:high|low))|the other day|last (?:week|month|year|time|night|session|${DAYS})|(?:that|on|since|from|this past|reviewing|reviewed|review of|recap of|looking back at) (?:${DAYS})`)
 const HABIT = words(`${LX.GENERAL_CLAUSE}|${LX.HYPOTHETICAL_SENTENCE}|my rule|rule|rules|lesson|remember|goal|stop doing`)
 /** "Had it drawn since last night": the level is older, the setup is not. */
 const SINCE = /(?<![^ ])(?:since|from|(?:marked|drawn|mapped|circled|planned|had)(?: [^ .!?,]+){0,4}?) (?:yesterday|last night)(?![^ ])/g
@@ -273,6 +295,7 @@ const BUYS = words('buy|buys|buying|bid|bids|bidding|go long|longing|limit long'
 const SELLS = words('sell|sells|selling|offer|offers|go short|shorting|limit short')
 const ITS_ORDER = words('(?:the|my|a|had) (?:buy|sell|bid|offer)|(?:bid|bids|offer|offers) (?:was|were|at|sat|sitting|in|is)|#p (?:bid|offer)')
 const HAD_TO = words('(?:had|have) to (?:go|leave|run|drive|step away|pick up|take a call)')
+const WENT_OFF = /^(?:went|ran|going|off) /
 /** Beside a regret: it is about how he took one ("should have taken the 7304 long earlier"). */
 const HOW_TAKEN = words('earlier|sooner|bigger|smaller|more|less|again|higher|lower|better|off|size|profit|profits|partials?|longer|stop|half|also|instead of|rather than')
 const HAS_ONE = set('hit|took|taken|entered|bought|sold|caught|hold|holding|held|closed|covered|trimmed|added|in|into|during|inside|managing|exited|scalped|got|grabbed')
@@ -424,10 +447,12 @@ interface Cue {
   /** A question of his own that he answers with a no. */
   answered?: boolean
 }
-interface Found extends Omit<Pass, 'keys' | 'after' | 'afterAt' | 'cue' | 'spans' | 'heading' | 'market' | 'minute' | 'tool'> {
+interface Found extends Omit<Pass, 'keys' | 'after' | 'afterAt' | 'cue' | 'spans' | 'heading' | 'market' | 'minute' | 'tool' | 'names' | 'told'> {
   on: Set<number>
   t0: number
   cueToks: [number, number]
+  /** The words that first told it, where later ones say why. */
+  saidToks?: [number, number]
   segs: Set<number>
   /** The tokens of `segs` that are no part of it, where only a stretch of one belongs to it. */
   only: Set<number> | null
@@ -438,6 +463,11 @@ interface Found extends Omit<Pass, 'keys' | 'after' | 'afterAt' | 'cue' | 'spans
 }
 
 const EMPTY: PassReading = { passes: [], held: [], alone: false, first: [] }
+
+/** Other words of his say why he let it go; those that told it first are kept. */
+function saysWhy(one: Found, why: Found['why'], cueToks: [number, number]): void {
+  Object.assign(one, { why, cueToks, known: false, saidToks: one.saidToks ?? one.cueToks })
+}
 
 /** "And i just... didnt": three dots end one sentence, not three. */
 function oneBreak(toks: Tok[]): Tok[] {
@@ -457,13 +487,57 @@ function oneBreak(toks: Tok[]): Tok[] {
   return changed || !words ? out : toks
 }
 
-/** Every setup let go in his words, in the order told, each once. */
+/** Words without which nothing in reading/story.ts can find or change a setup let go. */
+const MAY_NAME_ONE = /miss|skip|pass|let|sat|ignor|didn|did not|never|should|hesita|froze|chicken|bail|got away|same|wasn|was not/i
+
+/** Every setup let go in his words, in the order told, each once however often he comes back to it. */
 export function readPasses(text: string, context: PassContext = {}): PassReading {
   if (!/[a-z]/i.test(text)) return EMPTY
   const toks = oneBreak(context.toks ?? tokenize(text, context.speller ?? null))
+  const norm = normOf(toks, context.speller)
+  let read: WhoseSpan[] | undefined
+  const whoseIn = (): WhoseSpan[] => (read ??= readWhose(text, { speller: context.speller ?? null, toks }))
+  let seen: ReturnType<typeof readMarket> | undefined
+  const marketIn = (): ReturnType<typeof readMarket> => (seen === undefined ? (seen = readMarket(text)) : seen)
+  const took = tookByResult(toks, whoseIn)
+  const core = readEach(text, context, toks, norm, took, whoseIn, marketIn)
+  const story = core.passes.length === 0 && !MAY_NAME_ONE.test(text) ? core : putTogether(text, toks, core, {
+    norm, took, otherDay, practice: saysPractice(text), written: context.written,
+    notHis: whoseIn().filter((span) => span.who !== 'count' && span.who !== 'tally' && span.who !== 'crowd'),
+    market: () => (marketIn()?.features ?? []).filter((feature) => feature.mode === 'seen')
+  })
+  if (context.day) return withAccount(story, readAccount(text, toks, norm, context.written), toks)
+  // The quick box: "mes long 6915.5 too scared" is all he says, and he was not in it.
+  if (context.othersOnly && story.passes.length === 0 && MAY_BE_SCARED.test(text)) {
+    const account = readAccount(text, toks, norm, context.written)
+    const [one, ...more] = account.told
+    if (one?.scared && one.side !== null && more.length === 0) return { ...withAccount(story, account, toks), alone: true }
+  }
+  return story
+}
+
+/** Words without which he says of no setup that he was too scared, froze or only watched it. */
+const MAY_BE_SCARED = /scare|afraid|nervous|hesita|froze|spook|chicken|puss|bitch|balls|guts|watched|too (?:slow|late)|didn|never/i
+
+/** The sides of trades he tells by how they went ("lost one forcing a long that never set up"): he was in each of them. */
+function tookByResult(toks: Tok[], whoseIn: () => WhoseSpan[]): ReadonlySet<number> {
+  const results = byResult(toks)
+  if (results.length === 0) return new Set()
+  const theirs = whoseIn().filter((span) => span.who !== 'count')
+  return new Set(results.map((one) => one.side).filter((side) => {
+    let [t0, t1] = [side, side + 1]
+    while (t0 > 0 && toks[t0 - 1]!.sentence === toks[side]!.sentence) t0--
+    while (t1 < toks.length && toks[t1]!.sentence === toks[side]!.sentence) t1++
+    const own = toks.slice(t0, t1)
+    return !theirs.some((span) => toks[side]!.from >= span.from && toks[side]!.to <= span.to) && !own.some((tok) => tok.raw === '?') && !otherDay(own.map((tok) => tok.w || tok.raw).join(' '))
+  }))
+}
+
+/** His words as the cues read them: lower case, no apostrophes, "#p" a price, "#t" a time, "#n" any other number. */
+export function normOf(toks: readonly Tok[], speller: PassContext['speller']): string[] {
   const cache = new Map<string, string>()
   const norm = toks.map((tok, i) => {
-    if (tok.kind === 'word') return plain(tok, context.speller, cache)
+    if (tok.kind === 'word') return plain(tok, speller, cache)
     if (tok.kind === 'time') return '#t'
     if (tok.kind === 'punct') return tok.raw
     if (tok.kind === 'num' && tok.value === 0 && !tok.mark && (!tok.suffix || tok.suffix === 'r')) return 'zero'
@@ -471,6 +545,26 @@ export function readPasses(text: string, context: PassContext = {}): PassReading
     const unit = next?.kind === 'word' && next.sentence === tok.sentence && UNITS.has(next.w)
     return tok.kind === 'num' && !tok.suffix && !tok.mark && !unit && inScale(tok.value) ? '#p' : tok.suffix && UNITS.has(tok.suffix) ? `#n ${tok.suffix}` : '#n'
   })
+  // "Jake took the long at 9:40": somebody else's, as "he took it" is.
+  for (let from = 0, k = 0; k < norm.length; k++) {
+    if (toks[k]!.sentence !== toks[from]!.sentence) from = k
+    if (toks[k]!.kind !== 'word' || !mayBeNamed(norm[k]!)) continue
+    let to = k + 1
+    while (to < toks.length && toks[to]!.sentence === toks[k]!.sentence) to++
+    norm[k] = personAt(norm, k, from, to) ?? norm[k]!
+  }
+  // "Passed!" on a line of its own, and under it trades with how they went: the eval, and nothing he let go.
+  for (const [k, word] of norm.entries()) {
+    const { line } = toks[k]!
+    if (word !== 'passed' || toks.some((tok, n) => tok.line === line && n !== k && (tok.kind !== 'punct' || tok.raw === ':'))) continue
+    if (toks.some((tok, n) => tok.line > line && tok.line <= line + 12 && (ENDED_AS.has(norm[n]!) || (tok.kind === 'num' && /^[+-]/.test(tok.raw))))) norm[k] = 'cleared'
+  }
+  return norm
+}
+const ENDED_AS = set('out|won|lost|stopped|closed|covered|winner|loser')
+
+/** Each setup let go, as its own sentences tell it. */
+function readEach(text: string, context: PassContext, toks: Tok[], norm: string[], ended: ReadonlySet<number>, whoseIn: () => WhoseSpan[], marketIn: () => ReturnType<typeof readMarket>): PassReading {
   const same = (a: number, b: number): boolean => !!toks[a] && !!toks[b] && toks[a]!.sentence === toks[b]!.sentence
   const at = (k: number, from: number): string => (same(k, from) ? norm[k]! : '')
 
@@ -508,15 +602,20 @@ export function readPasses(text: string, context: PassContext = {}): PassReading
   const whole = lines.map((sentence) => sentence.line).join('\n')
   const starts: number[] = []
   lines.reduce((at, sentence) => (starts.push(at), at + sentence.line.length + 1), 0)
+  const unbroken = whole.replaceAll('\n', ' ')
   for (const cue of CUES) {
     for (const found of whole.matchAll(cue.find)) {
-      let n = lines.length - 1
-      while (n > 0 && starts[n]! > found.index) n--
+      let [n, past] = [0, lines.length]
+      while (past - n > 1) {
+        const mid = (n + past) >> 1
+        if (starts[mid]! > found.index) past = mid
+        else n = mid
+      }
       const from = found.index - starts[n]!
       if (cue.deed && theMarkets(lines[n]!.tokAt(from), lines[n]!.t0)) continue
-      if (/passed$/.test(found[0]) && PASSED_IT.test(whole.replaceAll('\n', ' '))) continue
+      if (/passed$/.test(found[0]) && PASSED_IT.test(unbroken)) continue
       // ("and just... no": the marks between are sentences of their own.)
-      const after = lines.slice(n + 1).find((sentence) => /[a-z#]/.test(sentence.line))
+      const after = lines.find((sentence, m) => m > n && /[a-z#]/.test(sentence.line))
       const next = after?.line ?? ''
       if (cue.beside && !cue.beside.test(lines[n]!.line) && !cue.beside.test(next) && !(cue.quiet && cue.beside.test(lines[n - 1]?.line ?? ''))) continue
       // The word it needs, said right after: a part of it.
@@ -539,7 +638,8 @@ export function readPasses(text: string, context: PassContext = {}): PassReading
     // "Skipped over the fvg": what price did.
     if (/^skip/.test(norm[gone.at]!) && norm[gone.at + gone.length] === 'over') continue
     const line = norm.slice(gone.at, gone.at + gone.length).join(' ')
-    const rest = norm.slice(gone.at + gone.length, gone.at + gone.length + 12).join(' ')
+    // ("Missed the long. swept the low by 2 points": by how much price took the low.)
+    const rest = norm.slice(gone.at + gone.length, gone.at + gone.length + 12).filter((_, n) => toks[gone.at + gone.length + n]!.sentence === toks[gone.at]!.sentence).join(' ').replace(/(?<![^ ])(?:swept|sweeping|raided|took out|ran|broke|cleared|poked|pierced|dipped) .*/, '')
     const why: PassWhy = /fill|limit|order|bid|offer/.test(line) || (/^missed/.test(line) && /(?:^| )by (?:(?:a|one|two|three|like|just) )?(?:#n )?(?:ticks?|pts?|points?|hair)/.test(rest)) ? 'noFill' : /^(?:skipped|passed|i passed|sat|stayed|cancell?ed)/.test(line) ? 'choice' : 'said'
     const had = cues.find((cue) => cue.told && cue.t0 === gone.at)
     // The words both readers always knew stand for themselves: no second cue for the same deed.
@@ -631,6 +731,7 @@ export function readPasses(text: string, context: PassContext = {}): PassReading
   const notIn = new Set(cues.filter((cue) => NOT_IN.test(lineOf(cue.t0, cue.t1))).map((cue) => toks[cue.t0]!.sentence))
   const did = (k: number): 0 | 1 | 2 => (verdicts[k] ??= taken(k))
   const taken = (k: number): 0 | 1 | 2 => {
+    if (ended.has(k)) return 1
     if (cueTok.has(k)) return 0
     const tok = toks[k]!
     const word = norm[k]!
@@ -842,7 +943,8 @@ export function readPasses(text: string, context: PassContext = {}): PassReading
       // "My bias was long": how he leaned, no setup and no trade.
       if (/(?:^| )(?:bias|lean|leaning|leaned)(?: (?:was|is|still|all|day|strong|strongly))*$/.test(line.trimEnd())) return
       let form: Form = 'plain'
-      if (/ed$/.test(word)) form = cueTok.has(k) || denied(k) || !hisTaking(toks, k) ? 'wish' : 'did'
+      if (ended.has(k)) form = 'did'
+      else if (/ed$/.test(word)) form = cueTok.has(k) || denied(k) || !hisTaking(toks, k) ? 'wish' : 'did'
       else if (near === 'to' || (['go', 'going'].includes(near) && at(k - 2, k) === 'to')) form = 'wish'
       else if (WISHES.test(`${line} `) && !determined) form = 'wish'
       else if (near === 'my' && /(?:^| )had #p (?:as|for|marked as|marked for) my$/.test(lineOf(last, k))) form = 'setup'
@@ -1069,7 +1171,7 @@ export function readPasses(text: string, context: PassContext = {}): PassReading
     return own(segs[next]!.t0, segs[next]!.t1, next) !== 'taken' && !TOOK_AFTER_ALL.test(lineOf(segs[next]!.t0, segs[next]!.t1))
   }
   // A replay or a sim, from its heading on: nothing there is his day.
-  const practised = saysPractice(text) ? readWhose(text, { speller: context.speller ?? null, toks }).filter((span) => span.who === 'practice') : []
+  const practised = saysPractice(text) ? whoseIn().filter((span) => span.who === 'practice') : []
   const isPractice = (k: number): boolean => practised.some((span) => toks[k]!.from >= span.from && toks[k]!.to <= span.to) || PRACTICE.test(sentences.get(toks[k]!.sentence)!.line)
   // "Live: nothing. sim: short 7333, 2r": he took none, whatever the practice beside it tells.
   const onlyPractice = saysPractice(text) && NO_LIVE_TRADES.test(whole)
@@ -1141,6 +1243,11 @@ export function readPasses(text: string, context: PassContext = {}): PassReading
     if (cue.told) return 'no'
     const said = lineOf(cue.t0, cue.t1)
     const { t0, line } = sentences.get(toks[cue.t0]!.sentence)!
+    // "Short 6915.5, chickened out at 6912": that is where he got out.
+    if (/(?:chickened|bitched|pussied|wimped|punked) out$/.test(said) && mention.t0 < cue.t0) {
+      const at = [1, 2].map((n) => cue.t1 + n).find(priceAt)
+      if (at !== undefined && mention.price !== null && /^(?:at|around|by|near) (?:about |like )?#p/.test(lineOf(cue.t1, at + 1)) && price(at) !== mention.price) return 'yes'
+    }
     if (/(?:chickened|bitched|pussied|wimped|punked) out/.test(said) && mention.t0 >= cue.t0) {
       const left = LEFT_IT.exec(lineOf(mention.t1, segs[segOf[mention.t1 - 1]!]!.t1))
       if (left && (left[1] === undefined || price([mention.t1, mention.t1 + 1].find(priceAt)!) !== mention.price)) return 'yes'
@@ -1218,7 +1325,7 @@ export function readPasses(text: string, context: PassContext = {}): PassReading
     if (twin) {
       twin.soft &&= soft(cue)
       // Told by a second cue: the one that says why wins over "didnt take it".
-      if (twin.known && !cue.told && twin.why !== 'noFill' && cue.why !== 'said') Object.assign(twin, { why: cue.why, cueToks: [cue.t0, cue.t1], known: false })
+      if ((twin.known || twin.why === 'said') && !cue.told && twin.why !== 'noFill' && cue.why !== 'said') saysWhy(twin, cue.why, [cue.t0, cue.t1])
       if (how === 'asked' && !twin.keep) twin.asked = true
       own.forEach((index) => twin.segs.add(index))
       if (!only) twin.only = null
@@ -1355,7 +1462,7 @@ export function readPasses(text: string, context: PassContext = {}): PassReading
     if (nothingElse) {
       // Another word on the setup told just before: it says why, where that only said he did not take it.
       const of = found.find((one) => one.segs.has(seg))
-      if (of && of.known && !cue.back && of.why !== 'noFill' && cue.why !== 'said') Object.assign(of, { why: cue.why, cueToks: [cue.t0, cue.t1], known: false })
+      if (of && (of.known || of.why === 'said') && !cue.back && of.why !== 'noFill' && cue.why !== 'said') saysWhy(of, cue.why, [cue.t0, cue.t1])
       continue
     }
     // "the next two i was way too scared", "both of them: ...", "every single level of mine": what follows is what he let go.
@@ -1468,7 +1575,9 @@ export function readPasses(text: string, context: PassContext = {}): PassReading
         const back = quiet ? 4 : 1
         let prior = sentence - 1
         while (prior > 0 && prior > sentence - back && !sentenceSegs(prior).some((index) => inSeg(index).some(isNamed)) && OF_PRICE.test(sentences.get(prior)!.line)) prior--
-        if (chosen.length === 0 && sentence > 0 && (cue.why !== 'away' || mentions.some((mention) => segs[mention.seg]!.sentence === prior && mention.form === 'wish') || (back > 1 && !HAD_TO.test(lineOf(cue.t0, cue.t1))))) {
+        // ("Missed the short", and a paragraph on "went for lunch": what he did after it, and not why.)
+        const after = cue.why === 'away' && WENT_OFF.test(lineOf(cue.t0, cue.t1)) && parted(sentences.get(sentence)!.t0 - 1)
+        if (chosen.length === 0 && sentence > 0 && !after && (cue.why !== 'away' || mentions.some((mention) => segs[mention.seg]!.sentence === prior && mention.form === 'wish') || (back > 1 && !HAD_TO.test(lineOf(cue.t0, cue.t1))))) {
           const told = sentenceSegs(prior)
           for (let n = told.length - 1; n >= 0 && chosen.length === 0; n--) {
             if (segTrades[told[n]!]! > 0) break
@@ -1597,7 +1706,7 @@ export function readPasses(text: string, context: PassContext = {}): PassReading
   const itsOwn = [...sentences.values()].filter((sentence) => toks.slice(sentence.t0, sentence.t1).some((tok) => tok.raw === '?') && saysItself(sentence))
   const hadHe = [...sentences.values()].filter((sentence) => hadHeBut(sentence.line))
   // (A setup he names as a thing, with nothing else said, is read as closely: "got the alert for the 7329 short, it was at 7318".)
-    const whose = signed ? readWhose(text, { speller: context.speller ?? null, toks }).filter((span) => span.who !== 'other day' && span.who !== 'count' && !(span.who === 'supposed' && hadHe.some(({ t0, t1 }) => toks[t0]!.from <= span.from && span.from < toks[t1 - 1]!.to)) && !(span.who === 'asked' && itsOwn.some(({ t0, t1 }) => toks[t0]!.from <= span.from && span.from < toks[t1 - 1]!.to))) : []
+    const whose = signed ? whoseIn().filter((span) => span.who !== 'other day' && span.who !== 'count' && !(span.who === 'supposed' && hadHe.some(({ t0, t1 }) => toks[t0]!.from <= span.from && span.from < toks[t1 - 1]!.to)) && !(span.who === 'asked' && itsOwn.some(({ t0, t1 }) => toks[t0]!.from <= span.from && span.from < toks[t1 - 1]!.to))) : []
   const notMine = toks.map((tok) => whose.some((span) => tok.from >= span.from && tok.to <= span.to))
   /** The words of a stretch without those of other people: "a guy in the room chickened out" says nothing of him. */
   const hisLine = (from: number, to: number): string => norm.slice(from, to).map((word, n) => (notMine[from + n] ? '_' : word)).join(' ')
@@ -1699,8 +1808,10 @@ export function readPasses(text: string, context: PassContext = {}): PassReading
   const quietDays = new Map<number, boolean>()
   /** Up to `end` nothing but a target that was reached tells of a trade, and he says that he was away from it, or never got to it. */
   const nobodyKnows = (from: number, end: number): boolean => {
-    const told = Array.from({ length: end + 1 }, (_, k) => k).filter((k) => inTold[k])
-    return told.length > 0 && told.every((k) => arrived.has(k) || (norm[k] === 'hit' && GOAL.has(at(k + 1, k))) || (GOAL.has(norm[k]!) && at(k + 1, k) === 'hit')) && signsIn(hisLine(told[0]!, end + 1)).ids.includes('idle') && !IN_HAND.test(hisLine(from, end + 1))
+    const first = inTold.findIndex(Boolean)
+    if (first < 0 || first > end) return false
+    for (let k = first; k <= end; k++) if (inTold[k] && !(arrived.has(k) || (norm[k] === 'hit' && GOAL.has(at(k + 1, k))) || (GOAL.has(norm[k]!) && at(k + 1, k) === 'hit'))) return false
+    return signsIn(hisLine(first, end + 1)).ids.includes('idle') && !IN_HAND.test(hisLine(from, end + 1))
   }
   const partFrom = (k: number): number => {
     let from = k
@@ -1713,7 +1824,7 @@ export function readPasses(text: string, context: PassContext = {}): PassReading
     if (had !== undefined) return had
     const from = partFrom(k)
     // (With trades on the day the words are as likely about those.)
-    const none = !noTrades && signed && known.length === 0 && (nobodyKnows(from, end) || (!inTold.slice(0, end + 1).some(Boolean) && !logs.some((mention) => mention.t0 <= end))) && (signsIn(hisLine(from, end + 1)).his >= 1 || firmly.some((cue) => cue.deed && !cue.told && cue.t0 >= from && cue.t0 <= end))
+    const none = !noTrades && signed && known.length === 0 && (nobodyKnows(from, end) || (!inTold.some((is, k) => is && k <= end) && !logs.some((mention) => mention.t0 <= end))) && (signsIn(hisLine(from, end + 1)).his >= 1 || firmly.some((cue) => cue.deed && !cue.told && cue.t0 >= from && cue.t0 <= end))
     quietDays.set(end, none)
     return none
   }
@@ -2019,7 +2130,7 @@ export function readPasses(text: string, context: PassContext = {}): PassReading
     twin.one.soft &&= item.one.soft
     twin.minute ??= item.minute
     twin.market ??= item.market
-    if (twin.one.known && !item.one.known) Object.assign(twin.one, { why: item.one.why, known: false, cueToks: item.one.cueToks })
+    if (twin.one.known && !item.one.known && item.one.why !== 'said') saysWhy(twin.one, item.one.why, item.one.cueToks)
   }
 
   // ---- as he wrote it
@@ -2034,7 +2145,7 @@ export function readPasses(text: string, context: PassContext = {}): PassReading
     return out
   }
   const seen = new Set<number>()
-  const market = kept.some(({ one }) => one.keep) ? readMarket(text) : null
+  const market = kept.some(({ one }) => one.keep) ? marketIn() : null
   const passes: Pass[] = []
   const held: PassReading['held'] = []
   const mine = new Set<number>()
@@ -2058,18 +2169,23 @@ export function readPasses(text: string, context: PassContext = {}): PassReading
         const value = toks[at]!.value
         // "Already up 300, let it go": his day, not how far it went.
         if (/^(?:up|down)$/.test(move[1]!) && /(?:^| )(?:i|im|ive|id|already|me|was still)(?: |$)/.test(lineOf(Math.max(from - 3, sentences.get(sentence)!.t0), from))) continue
-        if (after !== null || !own.includes(at) || at < one.mention.t0 || value <= 0 || value > 500 || /m|h|k|x/.test(toks[at]!.suffix) || (!move[3] && !/^(?:ran|went|dropped|dumped|ripped|climbed|moved|flew|popped|fell|rallied|puked|bounced|up|down|run|go)$/.test(norm[at - 1]!))) continue
-        after = /tick/.test(move[3] ?? '') ? value / 4 : value
+        if ((after !== null && after > 0) || !own.includes(at) || at < one.mention.t0 || value <= 0 || value > 500 || /m|h|k|x/.test(toks[at]!.suffix) || (!move[3] && !/^(?:ran|went|dropped|dumped|ripped|climbed|moved|flew|popped|fell|rallied|puked|bounced|up|down|run|go)$/.test(norm[at - 1]!))) continue
+        const [before, behind] = [clauseBefore(line, move.index + move[0].indexOf('#n')), ` ${line.slice(move.index + move[0].indexOf('#n') + 2).trim()} `]
+        if (noMove(before, behind)) continue
+        const went = signedFor(one.side, /tick/.test(move[3] ?? '') ? value / 4 : value, before, behind)
+        if (after !== null && farthest([after, went]) === after) continue
+        after = went
         afterAt = { from: toks[from]!.from, to: toks[Math.min(at + (move[3] && toks[at]!.suffix === '' ? 1 : 0), toks.length - 1)]!.to }
       }
     }
     const heading = one.head && one.head.length > 0 && !one.head.some((index) => one.segs.has(index)) ? { from: toks[segs[Math.min(...one.head)]!.t0]!.from, to: toks[segs[Math.max(...one.head)]!.t1 - 1]!.to } : null
     const from = segs[Math.min(...one.segs)]!.t0
     passes.push({
-      why: one.why, sure: one.sure, side: one.side, market: name, price: one.price, minute, after, afterAt, heading, spans, known: one.known, soft: one.soft, another: one.another,
+      why: one.why, sure: one.sure, side: one.side, market: name, price: one.price, minute, after, afterAt, heading, spans, known: one.known, soft: one.soft, another: one.another, names: [], told: 'plain',
       keys: (market?.features ?? []).filter((feature) => feature.mode === 'seen' && !feature.key.startsWith('tf:') && spans.some((span) => feature.from >= span.from && feature.to <= span.to)).map((feature) => feature.key),
       tool: norm.slice(from, one.mention.t1).some((word, offset) => TOOL.has(word) && own.includes(from + offset)),
-      cue: { from: toks[one.cueToks[0]]!.from, to: toks[one.cueToks[1] - 1]!.to }
+      cue: { from: toks[one.cueToks[0]]!.from, to: toks[one.cueToks[1] - 1]!.to },
+      ...(one.saidToks && { firstCue: { from: toks[one.saidToks[0]]!.from, to: toks[one.saidToks[1] - 1]!.to } })
     })
   }
   for (const cue of notHis) held.push({ from: toks[cue.t0]!.from, to: toks[cue.t1 - 1]!.to, known: true, asked: true })
@@ -2132,7 +2248,7 @@ export function passFacts(text: string, source: { shelf: Fact['from']['shelf']; 
     const value: PassValue = { why: pass.why, price: pass.price, minute: pass.minute, ...(pass.tool ? { tool: true as const } : {}) }
     const span = { from: Math.min(pass.spans[0]!.from, pass.cue.from), to: Math.max(pass.spans[pass.spans.length - 1]!.to, pass.cue.to) }
     const facts: Fact[] = [{ ...base, type: 'pass', value, stance: 'saw', sure: pass.sure, span, why: `pass:${pass.why}` }]
-    if (pass.after !== null && pass.afterAt) facts.push({ ...base, type: 'after', value: { points: pass.after }, stance: 'saw', sure: 'said', span: pass.afterAt, why: 'pass:after' })
+    if (pass.after !== null && pass.after > 0 && pass.afterAt) facts.push({ ...base, type: 'after', value: { points: pass.after }, stance: 'saw', sure: 'said', span: pass.afterAt, why: 'pass:after' })
     return facts
   })
 }

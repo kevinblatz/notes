@@ -47,6 +47,7 @@ import { dayLabel } from '@shared/trades/query'
 import type { DayKey } from '@shared/trades/types'
 import { goLab, panelNames } from './research/routes'
 import { NoteAnswerCard } from './notes/NoteCards'
+import { openTold } from './notes/told'
 import { Said } from './Said'
 import './coach.css'
 const Lab = lazy(() => import('./research/Lab'))
@@ -203,7 +204,12 @@ function Bubble({ line, nav, latest, last }: { line: Line; nav: Navigation; late
       {!!line.images?.length && <Charts line={line} />}
       {!you && (
         <div className="q-row q-next">
-          {line.entry && (
+          {line.entry?.startsWith('note:') && (
+            <button className="qb-action" onClick={() => void openTold(line.entry!)}>
+              Open note <ArrowUpRight size={13} />
+            </button>
+          )}
+          {line.entry && !line.entry.startsWith('note:') && (
             <>
               <button
                 className="qb-action"
@@ -383,10 +389,15 @@ function Home({ status, nav }: { status: QStatus; nav: Navigation }) {
   const receipt = lines.findLast((line) => line.who === 'Q' && !!line.entry)
   const chat = lines.filter((l) => l.thread === thread)
   const scroller = useRef<HTMLDivElement>(null)
+  const answered = chat.length > 1 && chat.at(-1)!.who === 'Q' && chat.at(-2)!.who === 'You'
   useEffect(() => {
     const el = scroller.current
-    if (el) el.scrollTop = chat.length ? el.scrollHeight : 0
-  }, [chat.length, thread])
+    if (!el) return
+    // An answer longer than the page is read from its start: his question stays at the top.
+    const asked = answered ? [...el.querySelectorAll('.q-line.you')].at(-1) : undefined
+    const top = asked ? asked.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop : el.scrollHeight
+    el.scrollTop = chat.length ? Math.min(top, el.scrollHeight - el.clientHeight) : 0
+  }, [chat.length, thread, answered])
   const last = reminders[0]
   const [dismiss, clear] = useState('')
   const note =

@@ -66,6 +66,8 @@ export interface SyncPeer {
   lastTakenAt: number | null
   /** When it wrote the newest that has come: what it wrote since is not known here. */
   wroteAt?: number
+  /** The version of the app that wrote it: "1.1.1". */
+  app?: string
   /** It has not taken in yet what was sent last: the app is closed there. */
   behind?: true
   /** He pressed "Stop syncing" there. */
@@ -86,6 +88,8 @@ export type SyncTrouble =
 
 export interface SyncState {
   on: boolean
+  /** The version of the app on this computer. */
+  app?: string
   /** The place it goes through, and its folder. Null when off. */
   place: { name: string; path: string } | null
   /** Off: the cloud folders found here. */

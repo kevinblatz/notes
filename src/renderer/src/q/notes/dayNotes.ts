@@ -18,6 +18,7 @@ import type { NoteEntry } from '@shared/noteEntries'
 import { dayOfWriting, writingSpan } from '@shared/sessionLog'
 import { saysNoTrades } from '@shared/trades/noTrades'
 import type { DayKey } from '@shared/trades/types'
+import { whenIdle } from '../../lib/idle'
 import { receiptOf, type Moment } from '../research/decisions'
 import { rowKey, toldLater, writtenLater } from './around'
 import { entriesBetween, entriesIn, sharedSince, useShared, type SharedNote } from './collect'
@@ -64,15 +65,15 @@ export function useNoteDays(from: DayKey): NoteDays {
   const version = useShared()
   const [days, setDays] = useState<NoteDays>(() => daysWritten(from, performance.now() + PIECE_MS).days)
   useEffect(() => {
-    let idle = 0
+    let off: (() => void) | undefined
     const piece = (): void => {
       const found = daysWritten(from, performance.now() + PIECE_MS)
-      if (!found.all) idle = requestIdleCallback(piece, { timeout: 1000 })
+      if (!found.all) off = whenIdle(piece)
       // Told at once when all of it is known, never word by word.
       else setDays((was) => (same(was, found.days) ? was : found.days))
     }
     piece()
-    return () => cancelIdleCallback(idle)
+    return () => off?.()
   }, [from, version])
   return days
 }

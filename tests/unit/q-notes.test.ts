@@ -14,6 +14,9 @@ const store = vi.hoisted(() => ({ state: { notes: {} as Record<string, unknown>,
 vi.mock('../../src/renderer/src/state/store', () => ({ getState: () => store.state, useStore: () => undefined, appNow: () => Date.now() }))
 const app = vi.hoisted(() => ({ did: [] as unknown[] }))
 vi.mock('../../src/renderer/src/state/actions', () => ({ goToNote: async (noteId: string, caret: unknown) => app.did.push(['go', noteId, caret]) }))
+// The line under the note counts with his journal too: here it is empty.
+vi.mock('../../src/renderer/src/lib/api', () => ({ api: {} }))
+vi.mock('../../src/renderer/src/trades/actions', () => ({ ensureJournalLoaded: async () => true }))
 
 const { laterEntries, latestRead, readsAbout, readsOf, readWords, similarReads, askedLabels, READ_GAP_MS } = await import('../../src/renderer/src/q/notes/reads')
 const collect = await import('../../src/renderer/src/q/notes/collect')

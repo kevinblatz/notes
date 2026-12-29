@@ -29,13 +29,15 @@
 import { combineTransactionSteps, Extension, findChildrenInRange, getChangedRanges } from '@tiptap/core'
 import { isHistoryTransaction } from '@tiptap/pm/history'
 import { Fragment, Slice, type Node as PMNode } from '@tiptap/pm/model'
-import { Plugin, PluginKey, Selection, type Transaction } from '@tiptap/pm/state'
+import { Plugin, PluginKey, Selection, TextSelection, type Transaction } from '@tiptap/pm/state'
 import type { Mapping } from '@tiptap/pm/transform'
-import { Decoration, DecorationSet } from '@tiptap/pm/view'
+import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { EDIT_GRACE_MS, EDITED_AT, IMAGE_NODE, TIMED_NODES, WRITTEN_AT, writtenTime } from '@shared/content'
 import { entryStamps, type EntryStamp } from '@shared/noteStamps'
 import { LOG_LINE, startsWithOwnClock } from '@shared/sessionLog'
 import { appNow } from '../../state/store'
+import { clickAround } from './freeLine'
+import { syncSelectionFromPage } from './selection'
 
 /** Set on a transaction that rewrites the note without writing anything in it (Organize, a drawing drawn on again): every time stays as it was. */
 export const KEEP_TIMES = 'entryTimes.keep'
@@ -396,6 +398,23 @@ function movedLabels(labels: DecorationSet, tr: Transaction): DecorationSet | nu
   return lost ? null : moved
 }
 
+/** Up from the start of a line with words: to the start of the row above it. The page goes by where the time stands that is drawn there, and passes over empty lines. */
+function upFromStart(view: EditorView, event: KeyboardEvent): boolean {
+  if (event.key !== 'ArrowUp' || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return false
+  syncSelectionFromPage(view)
+  const { doc, selection, tr } = view.state
+  if (!(selection instanceof TextSelection) || selection.$head.parentOffset > 0 || selection.$head.parent.content.size === 0) return false
+  const { anchor, $head } = selection
+  // A picture above it is the editor's to choose.
+  const above = Selection.findFrom(doc.resolve($head.before()), -1)
+  if (!(above instanceof TextSelection)) return false
+  const row = view.coordsAtPos(above.head, -1)
+  const found = view.posAtCoords({ left: view.coordsAtPos($head.pos).left + 1, top: (row.top + row.bottom) / 2 })?.pos ?? above.head
+  const to = Math.max(above.$head.start(), Math.min(found, above.head))
+  view.dispatch(tr.setSelection(TextSelection.create(doc, event.shiftKey ? anchor : to, to)).scrollIntoView())
+  return true
+}
+
 function labelsPlugin(options: EntryTimesOptions): Plugin<DecorationSet> {
   return new Plugin<DecorationSet>({
     key: labelsKey,
@@ -405,16 +424,22 @@ function labelsPlugin(options: EntryTimesOptions): Plugin<DecorationSet> {
     },
     props: {
       decorations: (state) => labelsKey.getState(state),
+      handleKeyDown: upFromStart,
       handleDOMEvents: {
-        // A time at the end of its entry's first line (a narrow window) takes the pointer, so
-        // hovering it gives the moment; a click on it puts the caret at the end of that line, where
-        // a click beside the words would. A picture's own time is part of the picture.
+        // A time takes the pointer, so hovering it gives the moment; a click on it puts the caret
+        // where a click beside the words would: at the end of its entry's first line where it stands
+        // there (a narrow window), at its start where it is in the margin before it. A picture's
+        // own time is part of the picture.
         mousedown: (view, event) => {
           const label = event.target instanceof Element ? event.target.closest('.entry-written') : null
           const line = label?.parentElement
           if (!label || !line || label.closest('.image-node') || event.button !== 0) return false
           const time = label.getBoundingClientRect()
-          if (time.left < line.getBoundingClientRect().left) return false
+          if (time.left < line.getBoundingClientRect().left) {
+            event.preventDefault()
+            clickAround(view, event)
+            return true
+          }
           const at = view.posAtCoords({ left: time.left - 1, top: time.top + time.height / 2 })
           if (!at) return false
           event.preventDefault()

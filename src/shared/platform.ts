@@ -32,6 +32,7 @@ export function macKeys(text: string): string {
     .replace(/Ctrl ?\+ ?Y\b/g, '⇧⌘Z')
     .replace(/Ctrl ?\+ ?(Shift ?\+ ?)?(Minus|Plus|Enter|[A-Z0-9]\b|,)/g, (_all, shift: string | undefined, key: string) => `${shift ? '⇧' : ''}⌘${KEY_SIGNS[key] ?? key}`)
     .replace(/Ctrl (?=↵)/g, '⌘')
+    .replace(/Alt ?\+ ?(?=[←→↑↓])/g, '⌥')
 }
 
 /** What the Mac's snapshot says while Screen Recording is not switched on for the app. */

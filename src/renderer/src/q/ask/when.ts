@@ -24,6 +24,8 @@ export interface Days {
   label: string
   /** "This morning": the part of the day it names, in minutes of the Chicago day. */
   part?: readonly [number, number]
+  /** Its own date, for what he wrote, where the session is another: "yesterday" on a Monday is Sunday, and Friday for his trades. */
+  written?: DayKey
   /** He said "Monday" and no more: the last one, or the next one when he asks what is ahead. */
   weekday?: true
 }
@@ -105,7 +107,9 @@ export function readDays(text: string, now: number): Array<Found<Days>> {
   }
   /** One day out of his words, as timeWindow.ts reads it. */
   const single = (words: string): DayKey | null => dayOfWords(words.trim(), today)?.day ?? null
-  const day = (key: DayKey): Days => ({ from: key, to: key, label: key === today ? 'today' : dayName(key) })
+  // On a Sunday evening the market is open again, and what he trades then is Monday's.
+  const opened = weekdayOf(today) === 0 && ctParts(now).minutes >= 17 * 60 ? addDays(today, 1) : null
+  const day = (key: DayKey): Days => (key === today && opened ? { from: opened, to: opened, label: 'today', written: key } : { from: key, to: key, label: key === today ? 'today' : dayName(key) })
   const holiday = (words: string): DayKey | null => {
     const named = HOLIDAYS.find(([how]) => new RegExp(`^(?:${how})$`).test(words))?.[1]
     if (!named) return null
@@ -153,8 +157,8 @@ export function readDays(text: string, now: number): Array<Found<Days>> {
     return key ? day(key) : null
   })
   const monday = startOfWeek(today)
-  // On a Sunday the week he looks back on has just ended: this week and last week are that one.
-  const sunday = weekdayOf(today) === 0
+  // On a Sunday the week he looks back on has just ended: this week and last week are that one, unless he sets one beside the other.
+  const sunday = weekdayOf(today) === 0 && !/\b(?:this|the) week\b|\bthan last week\b/.test(text)
   take(String.raw`(?:the\s+)?week\s+before\s+last|two\s+weeks\s+ago`, () => week(addDays(monday, sunday ? -7 : -14)))
   take(String.raw`(?:(?:the|this|these)\s+)?(?:last|past|previous)\s+(${MANY})(?:\s+(?:of|or\s+so))?\s+(day|week|month)s?`, (m) => {
     const n = countOf(m[1]!)
@@ -174,6 +178,13 @@ export function readDays(text: string, now: number): Array<Found<Days>> {
   take(String.raw`(?:this|the|my)(?:\s+(?:whole|entire))?\s+month(?:'?s)?|all\s+month|monthly|${A_KIND_OF}month(?=\s+(?:recap|review|summary|so\s+far|pnl|total)\b)`, () => ({ from: `${monthKey(today)}-01`, to: today, label: 'this month' }))
   take(String.raw`(?:last|previous)\s+year(?:'?s)?`, () => { const y = Number(today.slice(0, 4)) - 1; return { from: `${y}-01-01`, to: `${y}-12-31`, label: 'last year' } })
   take(String.raw`(?:this|the|my)(?:\s+(?:whole|entire))?\s+year(?:'?s)?|all\s+year|ytd|year\s+to\s+date|yearly`, () => ({ from: `${today.slice(0, 4)}-01-01`, to: today, label: 'this year' }))
+  // Saturday and Sunday, by the date: the one he is in, else the last one.
+  take(String.raw`(?:(?:over|on|during|in|for|from|of|at)\s+)?(?:(?:the|this|last|past|next|my)\s+)*(?:whole\s+)?weekend`, (m) => {
+    const saturday = addDays(startOfWeek(today), 5)
+    const now = today >= saturday
+    const from = /\bnext\b/.test(m[0]) ? addDays(saturday, now ? 7 : 0) : addDays(saturday, now && !/\blast\b/.test(m[0]) ? 0 : -7)
+    return { from, to: addDays(from, 1), label: /\b(?:next|last)\b/.exec(m[0])?.[0].concat(' weekend') ?? 'the weekend' }
+  })
   // "First week of december".
   take(String.raw`(?:the\s+)?(first|second|third|fourth|1st|2nd|3rd|4th|last)\s+week\s+(?:of|in)\s+(${MONTH})(?:\s+(\d{4}))?`, (m) => {
     const key = monthNamed(m[2]!, m[3])
@@ -182,7 +193,7 @@ export function readDays(text: string, now: number): Array<Found<Days>> {
     return { from, to: addDays(from, 6), label: `${dayName(from)} to ${dayName(addDays(from, 6))}` }
   })
   // Single days, with a date before a bare month: "dec 17" is no December.
-  take(String.raw`(?:(?:on|for|from|of|about)\s+)?(?:${DAY})\s+(?:morning|afternoon|evening|night)|(?:(?:on|for|from|of|in|about)\s+)?(?:${DAY})(?:'?s)?|(?:${MANY})\s+days?\s+ago|tomorrow|tonight|next\s+(?:${NAME_OF_DAY})|this\s+morning|this\s+afternoon|last\s+night`, (m) => {
+  take(String.raw`(?:(?:on|for|from|of|about)\s+)?(?:${DAY})\s+(?:morning|afternoon|evening|night)|(?:(?:on|for|from|of|in|about)\s+)?(?:${DAY})(?:'?s)?|(?:${MANY})\s+days?\s+ago|tomorrow|tonight|next\s+(?:${NAME_OF_DAY})|this\s+(?:morning|afternoon|evening)|last\s+night`, (m) => {
     if (/^(?:sat|sun)$/.test(m[0]) && /^\s*(?:out|there|on|in|down|back|through)\b/.test(text.slice(m.index + m[0].length))) return null
     // "Fridays" is every one of them (readWeekdays); "friday's" is one.
     if (new RegExp(`(?:${NAME_OF_DAY})s$`).test(m[0]) && !/^(?:tues|thurs|weds)$|'s$/.test(m[0].split(' ').at(-1)!)) return null
@@ -193,11 +204,11 @@ export function readDays(text: string, now: number): Array<Found<Days>> {
     if (/tomorrow/.test(m[0])) return { ...day(key), label: 'tomorrow' }
     if (named.span) {
       const part = /morning|afternoon|evening|night/.exec(words)?.[0] ?? ''
-      return { ...day(key), part: named.span, label: /^(?:this|last|yesterday|tonight)\b/.test(words) ? words : `${key === today ? 'this' : dayName(key)} ${part}`.trim() }
+      return { from: key, to: key, part: named.span, label: /^(?:this|last|yesterday|tonight)\b/.test(words) ? words : `${key === today ? 'this' : dayName(key)} ${part}`.trim() }
     }
     if (/yesterday/.test(m[0])) {
       const session = lastSession(key)
-      return { from: session, to: session, label: session === key && !/before/.test(m[0]) ? 'yesterday' : dayName(session) }
+      return { from: session, to: session, label: session === key && !/before/.test(m[0]) ? 'yesterday' : dayName(session), ...(session === key ? {} : { written: key }) }
     }
     return new RegExp(`^(?:${NAME_OF_DAY})$`).test(words) ? { ...day(key), weekday: true } : day(key)
   })

@@ -11,7 +11,8 @@
  *                      star when a trade of the day is starred. The wash behind follows the amount.
  *                      A day with no trade that he wrote on says so in one dim word: "No trades" when
  *                      he wrote that he took none, else "Notes". Today with no trade says "Log today".
- *   the week           that week's money and trades
+ *   the week           that week's money and trades; under the one he is in, a line when he let two
+ *                      setups or more go in it (q/findings/WeekLine.tsx)
  *   a click, Enter     opens the day's page (day/DayPage.tsx)
  *   a .csv dropped     starts the import
  *
@@ -24,10 +25,11 @@
  */
 import '../../styles/trades-day.css'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
-import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { Fragment, lazy, Suspense, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { QueryContext, Summary } from '@shared/trades/query'
-import { addDays, monthKey, weekdayOf } from '@shared/trades/time'
+import { addDays, mondayOf, monthKey, weekdayOf } from '@shared/trades/time'
 import type { DayKey, Entry } from '@shared/trades/types'
+import { ErrorBoundary } from '../../components/ErrorBoundary'
 import { IconButton, Segmented } from '../../components/ui'
 import { announce } from '../../state/actions'
 import { useNoteDays } from '../../q/notes/dayNotes'
@@ -39,6 +41,12 @@ import { Star } from '../ui/Star'
 import { mayBeExport, takeExportDrop } from './dropFile'
 import { SummaryFigure } from './Figure'
 import { addMonths, dayOf, dayToOpen, dayValue, entriesByCell, hasStar, hiddenBy, monthOf, monthSummary, moneyStep, moveDay, planStep, startDayOf, tintCap, winShare, wroteWord, type CalendarDay, type CalendarWeek } from './month'
+
+/** What Q counts under the week he is in: no part of the start, and the calendar is whole without it. */
+const WeekLine = lazy(async () => {
+  await new Promise((resolve) => requestIdleCallback(resolve, { timeout: 2000 }))
+  return { default: (await import('../../q/findings/WeekLine')).WeekLine }
+})
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] as const
 
@@ -365,22 +373,31 @@ export function CalendarView() {
           </span>
         </div>
         {page.weeks.map((week) => (
-          <div key={week.week} className="month-row" role="row">
-            {week.days.map((cell) => (
-              <DayCell
-                key={cell.day}
-                cell={cell}
-                wrote={traded.has(cell.day) ? null : wroteWord(records[cell.day] ?? null, noteDays.get(cell.day))}
-                unit={unit}
-                wash={washOf(cell, tintKind, cap)}
-                today={today}
-                focused={cell.day === focusDay}
-                onPick={pick}
-                onFocusDay={setFocusDay}
-              />
-            ))}
-            <WeekCell week={week} unit={unit} />
-          </div>
+          <Fragment key={week.week}>
+            <div className="month-row" role="row">
+              {week.days.map((cell) => (
+                <DayCell
+                  key={cell.day}
+                  cell={cell}
+                  wrote={traded.has(cell.day) ? null : wroteWord(records[cell.day] ?? null, noteDays.get(cell.day))}
+                  unit={unit}
+                  wash={washOf(cell, tintKind, cap)}
+                  today={today}
+                  focused={cell.day === focusDay}
+                  onPick={pick}
+                  onFocusDay={setFocusDay}
+                />
+              ))}
+              <WeekCell week={week} unit={unit} />
+            </div>
+            {week.days[0]!.day === mondayOf(today) ? (
+              <ErrorBoundary where="what he let go this week" instead={null}>
+                <Suspense fallback={null}>
+                  <WeekLine />
+                </Suspense>
+              </ErrorBoundary>
+            ) : null}
+          </Fragment>
         ))}
       </div>
     </div>

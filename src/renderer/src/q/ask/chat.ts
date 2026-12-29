@@ -6,6 +6,7 @@
 import { sessionsOf } from '@shared/timeWindow'
 import { appNow } from '../../state/store'
 import { getTrades } from '../../trades/store'
+import { toldDone, toldReady } from '../notes/told'
 import type { Line } from '../saved'
 import { answerTo } from './answer'
 import { tellsRule } from './kept'
@@ -13,6 +14,7 @@ import { ofNow } from './now'
 import type { Of } from './of'
 import { readAsk } from './read'
 import type { Answer, Ask, AskWorld, Filters } from './types'
+import { GREETING } from './words'
 
 /** A question still belongs to the one before it for this long. */
 const FOLLOWS_MS = 10 * 60_000
@@ -27,7 +29,7 @@ function questionBefore(lines: readonly Line[], now: number, world: Omit<AskWorl
   const said = lines.findLast((line) => line.who === 'Q')
   const it = said?.entry && now - (said.at ?? now) <= FOLLOWS_MS ? said.entry : null
   // One that quoted his notes was about the trade they are around: no question of his journal follows it.
-  const his = lines.filter((line) => line.who === 'You' && !tellsRule(line.text) && !TOLD.test(line.source ?? '') && !/^My notes around this trade · \d/m.test(line.text)).slice(-RUN)
+  const his = lines.filter((line) => line.who === 'You' && !GREETING.test(line.text) && !tellsRule(line.text) && !TOLD.test(line.source ?? '') && !/^My notes around this trade · \d/m.test(line.text)).slice(-RUN)
   let ask: Ask | null = null
   let last: Line | undefined
   for (const line of his) {
@@ -53,14 +55,28 @@ export async function askQ(asked: string, lines: readonly Line[]): Promise<Reply
   const world = { config, speller, sessions: sessionsOf(config.windows, config.profile.timeZone, now) }
   const before = questionBefore(lines, now, world)
   const ask = readAsk(asked, { ...world, now, previous: before.ask, it: before.it })
-  const all = (): Of => (whole ??= { ...ofNow(null, asked, before.text), it: before.it })
-  let whole: Of | undefined
-  // "What did I trade that day" after "what was my best day": the day that answer named.
-  const from = (named: Partial<Filters> | null) => ({ book }: Ask): Of => {
-    // One calendar by itself, when he names it; with nothing in it yet, what he has is in the other.
-    const own = book && { ...ofNow(book, asked, before.text), it: before.it }
-    return { ...(own && own.taken.length ? own : all()), named }
+  // What his notes tell of his trading is a part of what he asks about. Right after the app opened, with a year of them, they are
+  // still being read: only an answer that looked at it waits for that, and is worked out again. He is never without one for it.
+  const ready = toldDone()
+  let looked = false
+  const watched = (of: Of): Of => {
+    const { passed, wrote } = of
+    const look = <T>(what: T): PropertyDescriptor => ({ enumerable: true, get: () => ((looked = true), what) })
+    return Object.defineProperties(of, { passed: look(passed), wrote: look(wrote) })
   }
-  const named = before.ask && ask.back ? ((await answerTo(before.ask, from(null))).names ?? null) : null
-  return { ask, answer: await answerTo(ask, from(named)) }
+  const reply = async (): Promise<Answer> => {
+    let both: Of | undefined
+    // "What did I trade that day" after "what was my best day": the day that answer named.
+    const from = (named: Partial<Filters> | null) => ({ book }: Ask): Of => {
+      // One calendar by itself, when he names it; with nothing in it yet, what he has is in the other.
+      const own = book && ofNow(book, asked, before.text)
+      return watched({ ...(own && own.taken.length ? own : (both ??= ofNow(null, asked, before.text))), it: before.it, named })
+    }
+    const named = before.ask && ask.back ? ((await answerTo(before.ask, from(null))).names ?? null) : null
+    return answerTo(ask, from(named))
+  }
+  const answer = await reply()
+  if (ready || !looked) return { ask, answer }
+  await toldReady(true).catch((error: unknown) => void import('../../lib/problems').then(({ reportProblem }) => reportProblem('what his notes tell', error)))
+  return { ask, answer: await reply() }
 }

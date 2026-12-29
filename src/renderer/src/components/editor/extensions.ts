@@ -116,6 +116,29 @@ export function caretAfterPicture(state: EditorState): Transaction | null {
   return tr.setSelection(TextSelection.create(tr.doc, after + 1))
 }
 
+/** The words the caret stands right before, a line of the note itself; -1 when it stands anywhere else. */
+function beforeWords({ doc, selection }: EditorState): number {
+  const { $from, empty } = selection
+  if (!empty || $from.depth !== 1 || $from.parentOffset !== 0 || $from.parent.type.name !== 'paragraph') return -1
+  return kindIn(doc.child($from.index(0))) === 'words' ? $from.index(0) : -1
+}
+
+/** Enter at the start of the first line under a picture takes it off the sheet, as it does with any other line of it: one empty line there is only the one kept for the picture's words, so two go in. */
+function offItsSheet(state: EditorState): Transaction | null {
+  const { doc, schema, selection, tr } = state
+  const index = beforeWords(state)
+  if (index < 1 || !isPicture(doc.child(index - 1))) return null
+  return tr.insert(selection.$from.before(), [schema.nodes.paragraph!.create(), schema.nodes.paragraph!.create()])
+}
+
+/** Backspace is the way back: a line two empty lines under a bare picture goes right under it, and no gap stays on the sheet. */
+function ontoTheSheet(state: EditorState): Transaction | null {
+  const { doc, selection, tr } = state
+  const index = beforeWords(state)
+  if (index < 3 || !isPicture(doc.child(index - 3)) || !isEmptyLine(doc.child(index - 2)) || !isEmptyLine(doc.child(index - 1))) return null
+  return tr.delete(selection.$from.before() - 2 * EMPTY_LINE, selection.$from.before())
+}
+
 /**
  * Typing, pasting text, Enter (or Shift+Enter) and an input method never take the place of a selected
  * picture: the words go on the line under it. Only Backspace, Delete and Cut remove one. Pressed against a
@@ -147,7 +170,7 @@ const KeepPictures = Extension.create({
             // A key pressed right after a click acts where he clicked, not on the picture that was outlined till then.
             syncSelectionFromPage(editor)
             if (event.key === 'Enter' && !event.ctrlKey && !event.altKey && !event.metaKey) {
-              const tr = caretAfterPicture(view.state)
+              const tr = caretAfterPicture(view.state) ?? (event.shiftKey ? null : offItsSheet(view.state))
               if (tr) view.dispatch(tr.scrollIntoView())
               return tr !== null
             }
@@ -158,6 +181,11 @@ const KeepPictures = Extension.create({
             if (selection instanceof NodeSelection) return event.repeat && isPicture(selection.node)
             const { $from, empty } = selection
             if (!empty || !$from.parent.isTextblock || $from.parentOffset !== (back ? 0 : $from.parent.content.size)) return false
+            const onto = back && !event.repeat ? ontoTheSheet(view.state) : null
+            if (onto) {
+              view.dispatch(onto.scrollIntoView())
+              return true
+            }
             const edge = doc.resolve(back ? $from.before() : $from.after())
             const picture = back ? edge.nodeBefore : edge.nodeAfter
             if (!isPicture(picture)) return false
@@ -314,8 +342,10 @@ interface Placing {
   copy?: boolean
   /** Put there with the mouse. */
   dropped?: boolean
-  /** He types somewhere else by now: the keyboard stays there. */
+  /** He types in a box beside the note by now: the keyboard stays there. */
   quiet?: boolean
+  /** He writes somewhere else in the note by now: his caret stays there. */
+  away?: boolean
 }
 
 const EMPTY_LINE = 2
@@ -342,6 +372,11 @@ function placePicture(tr: Transaction, at: number, picture: PMNode, { typed = nu
     tr.replaceWith(line, line + EMPTY_LINE, picture)
     return line
   }
+  // Between two words: the blank at the cut goes, or the second half would stand a little to the right of every other line.
+  if (!between && $at.parentOffset > 0 && !$at.parent.type.spec.code) {
+    const [blank] = /^\s*/.exec($at.parent.textBetween($at.parentOffset, $at.parent.content.size, undefined, '\ufffc'))!
+    if (blank) tr.delete(at, at + blank.length)
+  }
   const steps = tr.steps.length
   tr.replaceRangeWith(at, at, picture)
   // Found where the step put it, not by its attachment: the same picture may stand further up as well.
@@ -359,12 +394,12 @@ function placePicture(tr: Transaction, at: number, picture: PMNode, { typed = nu
 function insertImageNode(editor: Editor, attrs: Record<string, unknown>, placing: Placing = {}): number | null {
   let after: number | null = null
   const chain = editor.chain()
-  ;(placing.quiet ? chain : chain.focus())
+  ;(placing.quiet || placing.away ? chain : chain.focus())
     .command(({ tr, state }) => {
       const type = state.schema.nodes[IMAGE_NODE]
       const paragraph = state.schema.nodes.paragraph
       if (!type || !paragraph) return false
-      const { position, ownUndoStep, typed, copy, dropped } = placing
+      const { position, ownUndoStep, typed, copy, dropped, away } = placing
       // Not merged into the typing just before it: one Ctrl+Z takes away exactly this image.
       if (ownUndoStep) closeHistory(tr)
       // Copied out of a note: it keeps its time, and one from before times were kept keeps having none.
@@ -384,13 +419,16 @@ function insertImageNode(editor: Editor, attrs: Record<string, unknown>, placing
         tr.setMeta(TYPED_FOR_IT, typed)
         // The end of an older line that is only what he typed for the picture: written now, not when that line was.
         if ($at.depth > 0 && $at.parentOffset > 0 && typed.to >= $at.end() && below?.type === paragraph && !isEmptyLine(below)) tr.setNodeMarkup(after, undefined, { ...below.attrs, [WRITTEN_AT]: appNow(), [EDITED_AT]: null })
+      } else if (away) {
+        // The line for its words, and no more.
+        if (!isEmptyLine(below)) tr.insert(after, paragraph.create())
       } else if ((copy || (dropped && onTop)) && below && !isEmptyLine(below)) {
         tr.setSelection(NodeSelection.create(tr.doc, inserted))
       } else {
         if (!isEmptyLine(below)) tr.insert(after, paragraph.create())
         tr.setSelection(TextSelection.create(tr.doc, after + 1))
       }
-      tr.scrollIntoView()
+      if (!away) tr.scrollIntoView()
       return true
     })
     .run()
@@ -522,22 +560,50 @@ interface Placed {
 /** The box beside the note he types in (its title, a caption, the quick note strip), null when it is none. */
 const boxHeIsIn = (): Element | null => (typeof document === 'undefined' || !document.activeElement?.matches('input, textarea') ? null : document.activeElement)
 
+/** Right on the empty line that begins at a place between two blocks, when there is one; else that place. */
+const ontoLine = (doc: PMNode, at: number): number => (doc.resolve(at).depth === 0 && isEmptyLine(doc.resolve(at).nodeAfter) ? at + 1 : at)
+
+/**
+ * The line his caret is on stays where it is on the screen while a picture goes in somewhere above it,
+ * as far as the note scrolls. The picture takes its room a moment after it is in the note: to be called
+ * again then.
+ */
+function holdCaret(editor: Editor): () => void {
+  const scroller = editor.view.dom.closest<HTMLElement>('.focus-scroll')
+  const top = (): number => editor.view.coordsAtPos(editor.state.selection.head).top
+  if (!scroller) return () => undefined
+  const was = top()
+  return () => {
+    if (!editor.isDestroyed) scroller.scrollTop += top() - was
+  }
+}
+
 /** Pictures go in one at a time, in the order they were given. */
 let importing: Promise<unknown> = Promise.resolve()
 
 /** Import image files and insert them as image blocks, one after another, where the caret was (or at `position`) when they were given. */
 export function insertImageFiles(editor: Editor, files: File[], position?: number, dropped = false): Promise<string[]> {
   /** Where the next one goes. Words he types there meanwhile come after it, and are for it: they end at `until`. */
-  let at = position ?? selectedPlace(editor.state)
+  let at = ontoLine(editor.state.doc, position ?? selectedPlace(editor.state))
   let until = at
   const box = boxHeIsIn()
-  const follow = ({ transaction }: { transaction: Transaction }): void => {
-    if (!transaction.docChanged) return
+  /** His caret as it was then, and whether he has put it somewhere else since: there it stays. */
+  let { selection: still } = editor.state
+  let away = false
+  const follow = ({ transaction, appendedTransactions }: { transaction: Transaction; appendedTransactions: Transaction[] }): void => {
     // Another picture pasted before this one stays before it.
     const placed = transaction.getMeta(PICTURE_PLACED) as Placed | undefined
-    until = transaction.mapping.map(until, 1)
-    at = placed?.at === at ? placed.after : transaction.mapping.map(at, placed ? 1 : -1)
-    until = Math.max(until, at)
+    for (const tr of [transaction, ...appendedTransactions]) {
+      if (!tr.docChanged) continue
+      still = still.map(tr.doc, tr.mapping)
+      until = tr.mapping.map(until, 1)
+      at = tr === transaction && placed?.at === at ? ontoLine(tr.doc, placed.after) : tr.mapping.map(at, placed ? 1 : -1)
+      until = Math.max(until, at)
+    }
+    const { selection } = editor.state
+    const writes = transaction.docChanged && !placed && transaction.getMeta('addToHistory') !== false
+    if (placed && !away) still = selection
+    else if (transaction.selectionSet || transaction.docChanged) away = (selection.from < at || selection.to > until) && (writes || !selection.eq(still))
   }
   editor.on('transaction', follow)
   const run = importing.then(async () => {
@@ -551,16 +617,18 @@ export function insertImageFiles(editor: Editor, files: File[], position?: numbe
             break
           }
           const typed = editor.state.doc.textBetween(at, until).trim() ? { from: at, to: until } : null
-          editor.off('transaction', follow)
           // Reading a big one takes a moment: a box he went to meanwhile keeps the keyboard, or half a word would end up in the note.
           const now = boxHeIsIn()
-          const after = insertImageNode(editor, attrs, { position: at, ownUndoStep: true, typed, dropped, quiet: now !== null && now !== box })
-          if (after !== null) {
-            // What he typed stands as far below it as it did.
-            until += after - at
-            at = after
+          const quiet = now !== null && now !== box
+          // The same when he went on in another line of the note: his caret stays there, and that line where he sees it.
+          if (!quiet && editor.isInitialized) syncSelectionFromPage(editor)
+          const goesOn = away && !quiet
+          const steady = goesOn ? holdCaret(editor) : null
+          insertImageNode(editor, attrs, { position: at, ownUndoStep: true, typed, dropped, quiet, away: goesOn })
+          if (steady) {
+            steady()
+            requestAnimationFrame(() => requestAnimationFrame(steady))
           }
-          editor.on('transaction', follow)
         } catch (error) {
           errors.push(error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/, '') : String(error))
         }
@@ -572,7 +640,7 @@ export function insertImageFiles(editor: Editor, files: File[], position?: numbe
       endUndoStep(editor)
       // The picture has no height until it is drawn: bring the caret back into view after that.
       requestAnimationFrame(() => requestAnimationFrame(() => {
-        if (!editor.isDestroyed) editor.view.dispatch(editor.state.tr.scrollIntoView().setMeta('addToHistory', false))
+        if (!editor.isDestroyed && !away) editor.view.dispatch(editor.state.tr.scrollIntoView().setMeta('addToHistory', false))
       }))
     }
     return errors

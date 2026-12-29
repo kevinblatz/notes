@@ -87,7 +87,7 @@ async function open(parts: Part[] = day, now = today(10, 8), others: Record<stri
 }
 /** The caret in a line of the note: at its start, its end or so many letters in. */
 async function caret(words: string, where: 'start' | 'end' | number): Promise<void> {
-  await line(words).click()
+  await line(words).click({ delay: 25 })
   await press(where === 'end' ? 'End' : 'Home')
   if (typeof where === 'number') for (let i = 0; i < where; i++) await press('ArrowRight')
 }
@@ -143,7 +143,7 @@ test.describe('as he writes', () => {
     await press('Control+z')
     await shows(morning)
 
-    await chart(1).click()
+    await chart(1).click({ delay: 25 })
     await press('Delete')
     await shows('plan / ([1] / swept the low) / _ / long off the gap / stop under the wick / ([3] / out at the high)', 'its words stay, and not under the chart above')
     await press('Control+z')
@@ -196,7 +196,7 @@ test.describe('as he writes', () => {
 
   test('a line typed long after, straight under a chart or its words, is its words too, with its own time', async () => {
     await open([...day, { chart: 3, at: today(10, 7) }, {}], today(11, 30))
-    await line('two short').click()
+    await line('two short').click({ delay: 25 })
     await press('End')
     await press('Enter')
     await type('done for the day')
@@ -265,7 +265,7 @@ test.describe('as he writes', () => {
     const { page } = ctx
     const NOTE = 'a loose line / ([1] / one long / one more) / ([2] / two short)'
     const cases: Array<[string, () => Promise<void>, string]> = [
-      ['a chart outlined: under its words', () => chart(0).click(), 'a loose line / ([1] / one long / one more) / ([3] / new words) / ([2] / two short)'],
+      ['a chart outlined: under its words', () => chart(0).click({ delay: 25 }), 'a loose line / ([1] / one long / one more) / ([3] / new words) / ([2] / two short)'],
       ['in its caption: there too', () => editorBody(page).locator('.image-caption').first().click(), 'a loose line / ([1] / one long / one more) / ([3] / new words) / ([2] / two short)'],
       ['at the end of its words', () => caret('one more', 'end'), 'a loose line / ([1] / one long / one more) / ([3] / new words) / ([2] / two short)'],
       ['at the end of a line before others of it: those stay apart', () => caret('one long', 'end'), 'a loose line / ([1] / one long) / ([3] / new words) / _ / one more / ([2] / two short)'],
@@ -328,6 +328,60 @@ test.describe('as he writes', () => {
       expect(await box.inputValue()).toContain(words)
       await expect(editorBody(page).locator('p').filter({ hasText: /short|high/ })).toHaveCount(0)
     }
+  })
+
+  test('a big chart still being read in goes where he pasted it, and his caret stays in the line he clicked since, where he sees it', async () => {
+    const NOTE = 'plan / news at ten / ([1] / one long) / _ / loose thought'
+    await open([{ text: 'plan', at: today(8, 0) }, { text: 'news at ten', at: today(8, 1) }, { chart: 1, at: today(8, 31) }, { text: 'one long', at: today(8, 33) }, {}, { text: 'loose thought', at: today(8, 40) }])
+    const { page } = ctx
+    await shows(NOTE)
+    const pictures = editorBody(page).locator('.image-node')
+    const top = async (words: string): Promise<number> => (await line(words).boundingBox())!.y
+    /** Paste on an empty line of its own under a line, go to another one, and write there till it has come. */
+    const goOn = async (under: string, to: string, want: string): Promise<void> => {
+      await caret(under, 'end')
+      await press('Enter')
+      await pause()
+      await copyBig(7)
+      const { x, y, height } = (await line(to).boundingBox())!
+      await page.mouse.move(x + 300, y + height / 2)
+      await press('Control+v')
+      await page.mouse.down()
+      await page.waitForTimeout(60)
+      await page.mouse.up()
+      const stood = await top(to)
+      await expect(pictures, 'still being read in').toHaveCount(1)
+      for (const letter of ' and out until then') {
+        await type(letter)
+        await page.waitForTimeout(25)
+      }
+      await expect(pictures).toHaveCount(2)
+      await page.waitForTimeout(300)
+      await type('!')
+      await holds(want)
+      expect(Math.abs((await top(to)) - stood), 'the line he is on stands where it was').toBeLessThan(3)
+    }
+    await goOn('loose thought', 'news at ten', 'plan / news at ten and out until then! / ([1] / one long) / _ / loose thought / ([7] / _)')
+    // He takes back what he wrote after it came, then the chart, then the rest.
+    for (let step = 0; step < 12 && (await shown()) !== NOTE; step++) await press('Control+z')
+    await shows(NOTE)
+    // The other way: it goes in above him, and nothing jumps under his eyes.
+    await goOn('plan', 'loose thought', 'plan / ([7] / _) / _ / news at ten / ([1] / one long) / _ / loose thought and out until then!')
+    for (let step = 0; step < 12 && (await shown()) !== NOTE; step++) await press('Control+z')
+    await shows(NOTE)
+
+    // One here, one there: each where he pasted it, the caret under the last.
+    await caret('loose thought', 'end')
+    await press('Enter')
+    await pause()
+    await press('Control+v')
+    await line('plan').click({ delay: 25 })
+    await press('End')
+    await press('Enter')
+    await press('Control+v')
+    await type('for the second')
+    await expect(pictures).toHaveCount(3)
+    await holds('plan / ([7] / for the second) / _ / news at ten / ([1] / one long) / _ / loose thought / ([7] / _)')
   })
 
   test('an input method, letter by letter: under a bare chart, after its words, off its sheet and inside a line', async () => {
@@ -415,7 +469,7 @@ test.describe('Backspace, Delete and Enter at a chart', () => {
         },
         { words, key, keyCode }
       )
-    await chart(0).click()
+    await chart(0).click({ delay: 25 })
     await shows('plan / ({1} / one long / one more) / ([2] / two short)')
     await clickAndPress('one more', 'Delete', 46)
     await shows('plan / ([1] / one long / one more) / ({2} / two short)')
@@ -426,15 +480,15 @@ test.describe('Backspace, Delete and Enter at a chart', () => {
 
   test('Enter on an outlined chart goes to the line under it, its own empty one when it has one', async () => {
     await open([...day, { chart: 3, at: today(10, 7) }, {}])
-    await chart(0).click()
+    await chart(0).click({ delay: 25 })
     await press('Enter')
     await type('x')
     await shows('plan / ([1] / x / one long / one more) / ([2] / two short) / ([3] / _)')
-    await chart(2).click()
+    await chart(2).click({ delay: 25 })
     await press('Enter')
     await type('y')
     await shows('plan / ([1] / x / one long / one more) / ([2] / two short) / ([3] / y)')
-    await chart(1).click()
+    await chart(1).click({ delay: 25 })
     await press('Shift+Enter')
     await type('z')
     await shows('plan / ([1] / x / one long / one more) / ([2] / z / two short) / ([3] / y)', 'Shift+Enter never puts a line in its place')
@@ -442,14 +496,19 @@ test.describe('Backspace, Delete and Enter at a chart', () => {
     await shows('plan / ([1] / x / one long / one more) / ({2} / two short) / ([3] / y)')
     await caret('two short', 'start')
     await press('Enter')
-    await shows('plan / ([1] / x / one long / one more) / ([2] / _ / two short) / ([3] / y)', 'at the start of its first line: the line stays on the sheet')
+    await shows('plan / ([1] / x / one long / one more) / ([2] / _) / _ / two short / ([3] / y)', 'at the start of its first line, as of any other: the line is off the sheet')
+    await pause()
+    await press('Backspace')
+    await shows('plan / ([1] / x / one long / one more) / ([2] / two short) / ([3] / y)', 'and Backspace takes it back in, with no gap')
+    await press('Control+z')
+    await shows('plan / ([1] / x / one long / one more) / ([2] / _) / _ / two short / ([3] / y)')
   })
 })
 
 test.describe('deleted, cut and taken back', () => {
   test('a chart cut leaves its words apart, its words deleted leave it bare, and both cut together are pasted together', async () => {
     await open()
-    await chart(1).click()
+    await chart(1).click({ delay: 25 })
     await press('Control+x')
     await shows('plan / ([1] / one long / one more) / _ / two short')
     await press('Control+z')
@@ -482,7 +541,7 @@ test.describe('deleted, cut and taken back', () => {
       await type(`more ${n}`)
     }
     await pause()
-    await chart(1).click()
+    await chart(1).click({ delay: 25 })
     await press('Delete')
     await shows('plan / ([1] / words 1 / more 1) / _ / words 2 / more 2 / ([3] / words 3 / more 3)')
     await press('Control+z')
@@ -527,9 +586,14 @@ test.describe('moved', () => {
     // A line where it goes, and what is carried paler.
     const landing = page.locator('.picset-drop')
     await expect(landing).toHaveCount(1)
-    const [at, above, below] = [(await landing.boundingBox())!, (await line('plan').boundingBox())!, (await chart(0).boundingBox())!]
-    expect(at.y).toBeGreaterThan(above.y + above.height - 1)
-    expect(at.y).toBeLessThan(below.y)
+    // All three at one moment: the note may still scroll under the mouse.
+    const [at, above, below] = await page.evaluate(() => {
+      const body = document.querySelector('.focus-editor .ProseMirror')!
+      const plan = Array.from(body.querySelectorAll('p')).find((line) => line.textContent!.includes('plan'))!
+      return [document.querySelector('.picset-drop')!.getBoundingClientRect().top, plan.getBoundingClientRect().bottom, body.querySelector('.image-node')!.getBoundingClientRect().top] as const
+    })
+    expect(at).toBeGreaterThan(above - 1)
+    expect(at).toBeLessThan(below)
     await expect(editorBody(page).locator('> .is-carried')).toHaveCount(2)
     await page.mouse.up()
     await shows('plan / ({2} / two short) / ([1] / one long / one more)')
@@ -573,6 +637,24 @@ test.describe('moved', () => {
     await shows('plan / ({2} / two short) / _ / long off the gap / _ / ([1] / _) / _ / water')
     await press('Control+z')
     await shows(NOTE)
+  })
+
+  test('a chart dragged into the room above a loose line stands there by itself, and the line stays with none', async () => {
+    await open([{ chart: 1, at: today(8, 31) }, { text: 'one long', at: today(8, 33) }, {}, { text: 'loose thought', at: today(8, 40) }, { chart: 2, at: today(9, 2) }, { chart: 3, at: today(9, 3) }, { text: 'two short', at: today(9, 4) }])
+    const NOTE = '([1] / one long) / _ / loose thought / ([2] / [3] / two short)'
+    await shows(NOTE)
+    for (const [nth, left] of [[1, '([3] / two short)'], [2, '([2] / two short)']] as const) {
+      // Right under the words of the first chart: an empty line is between it and the loose one.
+      await drag(chart(nth), line('one long'), 30)
+      await shows(`([1] / one long) / ({${nth + 1}} / _) / _ / loose thought / ${left}`)
+      await press('Control+z')
+      await holds(NOTE)
+    }
+    // Right on top of the line, it is that line's.
+    await drag(chart(1), line('loose thought'), 3)
+    await shows('([1] / one long) / _ / ({2} / loose thought) / ([3] / two short)')
+    await press('Control+z')
+    await holds(NOTE)
   })
 
   test('a picture file dragged in shows where it lands, and never cuts a line', async () => {
@@ -628,13 +710,13 @@ test.describe('what is a chart’s and what is nobody’s', () => {
     )
     const rest = '([3]) / ([4] / typed under the second) / 10:33:05 \u2014 in on the retest'
     await shows(`([1] / [2] / for both) / ${rest}`)
-    await chart(0).click()
+    await chart(0).click({ delay: 25 })
     await press('ArrowDown')
     await paste(6)
     await shows(`([1] / _) / ([6] / _) / ([2] / for both) / ${rest}`)
     await press('Control+z')
     await shows(`([1] / [2] / for both) / ${rest}`)
-    await chart(0).click()
+    await chart(0).click({ delay: 25 })
     await paste(6)
     await shows(`([1] / [2] / for both) / ([6] / _) / ${rest}`)
   })
@@ -772,3 +854,38 @@ for (const scale of ['1.25', '1.5'])
     }, picture)
     expect(seen).toEqual({ joints: 5, other: 0 })
   })
+
+test('a chart put between two words of a line takes the blank with it, and Ctrl+Z brings the line back as it was', async () => {
+  await open([{ text: 'left half of it right half of it', at: today(8, 0) }], today(8, 5))
+  const NOTE = 'left half of it right half of it'
+  for (const at of ['left half of it'.length, 'left half of it '.length]) {
+    await caret('left half', at)
+    await paste(5)
+    // As the note has it, blanks and all.
+    const halves = await editorBody(ctx.page).locator('> p').evaluateAll((lines) => lines.map((line) => line.textContent!).filter(Boolean))
+    expect(halves.map((half) => half.trimEnd())).toEqual(['left half of it', 'right half of it'])
+    await press('Control+z')
+    await expect.poll(() => editorBody(ctx.page).locator('> p').first().evaluate((el) => el.textContent)).toBe(NOTE)
+    await shows(NOTE)
+    await pause()
+  }
+})
+
+test('the words "Add a caption" stand in the middle of their field at every text size', async () => {
+  await open()
+  const { page } = ctx
+  for (const fontSize of [13, 17, 22, 28]) {
+    await page.evaluate((size) => window.tn.setPreferences({ fontSize: size }), fontSize)
+    await chart(0).click()
+    const field = editorBody(page).locator('.image-caption').first()
+    await expect(field).toBeVisible()
+    await page.waitForTimeout(200)
+    const { height, needs, row, above, below } = await field.evaluate((el) => {
+      const { height, lineHeight, paddingTop, paddingBottom } = getComputedStyle(el)
+      return { height: parseFloat(height), needs: el.scrollHeight, row: parseFloat(lineHeight), above: parseFloat(paddingTop), below: parseFloat(paddingBottom) }
+    })
+    expect(needs, `nothing is cut at ${fontSize}`).toBeLessThanOrEqual(Math.ceil(height))
+    expect(above).toBe(below)
+    expect(Math.abs(height - row - above - below), `as high as its row at ${fontSize}`).toBeLessThan(1)
+  }
+})

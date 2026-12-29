@@ -1,0 +1,211 @@
+/**
+ * The trades of a day with nothing in the file yet, settled between two readings: the one here, which knows the shorthand of a log and every
+ * number in it ("long 2 7304 out 7311"), and the day as he tells it (reading/account.ts), which knows a trade told with no number at all
+ * ("won on a long, gave it back on a short before lunch") and a plan, a friend's or a chart lesson that only sounds like one.
+ *
+ * Numbers go by the first: a trade it has with an In and an Out is taken away only where he wished for it, or where the idea never came to
+ * anything. What is told in words alone goes by the second.
+ */
+import { OUT_WORDS, sideWord, type Account, type Told } from '../../reading/account'
+import { aDay, pricedIn } from '../../reading/agree'
+import type { Tok } from './scan'
+import type { DayPiece, WordTrade } from './types'
+
+type Span = { start: number; end: number }
+
+export function settle(pieces: DayPiece[], made: WordTrade[], account: Account, toks: readonly Tok[], text: string, market: WordTrade['market'], lists: boolean): { pieces: DayPiece[]; made: WordTrade[] } {
+  const { beats, scopes, told } = account
+  const day = aDay(account)
+  const mine = told.filter((one) => one.took)
+  const spanOf = (i: number): Span => ({ start: toks[beats[i]!.t0]!.from, end: toks[beats[i]!.t1 - 1]!.to })
+  const meets = (a: Span, b: Span): boolean => a.start < b.end && b.start < a.end
+  /** The clauses that stand in a stretch. */
+  const within = (spans: readonly Span[]): number[] => beats.flatMap((_, i) => (spans.some((span) => meets(span, spanOf(i))) ? [i] : []))
+  const spansOf = (trade: WordTrade): Span[] => pieces.filter((piece) => piece.to.type === 'new' && piece.to.index === trade.index).flatMap((piece) => piece.spans)
+  const priceIn = (i: number): number | null => beats[i]!.words.find((word) => word.said?.kind === 'p')?.said?.value ?? null
+  const priced = (trade: WordTrade): boolean => trade.entry !== null && trade.exit !== null
+
+  // A tally ("14 trades, 9 winners") is one line for all of them, and stays that, unless they were practice or somebody else's.
+  const tallies = made.filter((trade) => trade.group !== null)
+  // Two or three that he names a side for are so many trades: "took two longs, both lost".
+  const parted = (trade: WordTrade): boolean => trade.group!.count <= 3 && trade.contracts === null && trade.group!.from === null && (mine.length === trade.group!.count || (mine.length > 0 && mine.every((one) => one.several))) && made.length === 1 && mine.every((one) => one.sided)
+  if (tallies.some((trade) => !parted(trade) && within(spansOf(trade)).some((i) => scopes[i] === 'his' || scopes[i] === 'talk'))) return { pieces, made }
+  // Lists that match ("+95 -45 -45. in at 838 851 1003") are read as lists, unless he tells of more than they hold.
+  const listed = lists && tallies.length === 0 && mine.length <= made.length && !mine.some((one) => one.several)
+
+  const free = made.map((trade) => ({ trade, spans: spansOf(trade) }))
+  type Had = (typeof free)[number]
+  const pairs = new Map<Told, WordTrade>()
+  const pair = (fits: (one: Told, had: Had) => boolean): void => {
+    for (const one of mine) if (!pairs.has(one) && tallies.length === 0) {
+      const at = free.findIndex((had) => fits(one, had))
+      if (at >= 0) pairs.set(one, free.splice(at, 1)[0]!.trade)
+    }
+  }
+  const alike = (one: Told, had: Had): boolean => one.side === null || had.trade.direction === null || one.side === had.trade.direction
+  const says = (one: Told, had: Had): boolean => had.spans.some((span) => meets(span, spanOf(one.cue)))
+  pair((one, had) => alike(one, had) && says(one, had))
+  pair((one, had) => alike(one, had) && within(had.spans).some((i) => one.beats.includes(i)))
+  pair(says)
+  pair((one, had) => one.side !== null && one.side === had.trade.direction)
+
+  // ---- What is none of his today: every clause that names it is a plan, a rule, a friend's, a day gone by.
+  const notHis = (spans: readonly Span[]): boolean => {
+    const names = within(spans).filter((i) => NAMES_A_SIDE.test(beats[i]!.s))
+    return names.length > 0 && names.every((i) => scopes[i] !== 'his')
+  }
+  const wished = (spans: readonly Span[]): boolean => {
+    const at = within(spans)
+    return at.length > 0 && ((at.every((i) => scopes[i] === 'plan') && WISHES.test(beats[at[0]!]!.s)) || NEVER_WAS.test(beats[at[0]!]!.s))
+  }
+  const logged = (spans: readonly Span[]): boolean => within(spans).some((i) => STILL_HIS.test(beats[i]!.s))
+  const letGo = (spans: readonly Span[]): boolean => day && told.some((one) => !one.took && spans.some((span) => meets(span, spanOf(one.cue))))
+  const isNone = ({ trade, spans }: Had): boolean => {
+    if (trade.group !== null || wished(spans)) return true
+    if (priced(trade)) return false
+    if (trade.entry !== null) return !listed && (letGo(spans) || (notHis(spans) && !logged(spans)))
+    // Told in words alone, it is one only if the day as he tells it has it.
+    return notHis(spans) || (day && !listed && !(!mine.some((one) => says(one, { trade, spans })) && trade.entryMin !== null && within(spans).some((i) => scopes[i] === 'his' && ONE_OF_HIS.test(beats[i]!.s))))
+  }
+  const dropped = new Set(free.filter(isNone).map(({ trade }) => trade.index))
+
+  // ---- What the day tells and the log reader has not.
+  const withPrice = pricedIn(account)
+  const full = made.filter(priced).flatMap(spansOf)
+  const adds = (one: Told): boolean => !pairs.has(one) && (one.side !== null || one.unsided === true) && one.plain
+    && (day || !one.beats.some((i) => withPrice.has(beats[i]!.sentence)))
+    && !full.some((span) => meets(span, spanOf(one.cue)))
+  const outOf = (one: Told): number | null => one.beats.filter((i) => i > one.cue).map(priceIn).find((price) => price !== null) ?? null
+  // "Bought 5031, puked it at 5027, bought 5029 at 9:03, sold 5048" is read there as one with the In of the first and the Out of the last.
+  const parts = new Map<Told, WordTrade>()
+  for (const trade of listed ? [] : made.filter(priced)) {
+    const at = within(spansOf(trade))
+    const inside = mine.filter((one) => at.includes(one.cue) && one.sided && one.price !== null && priceIn(one.cue) === one.price)
+    if (inside.length < 2 || inside[0]!.price !== trade.entry || !inside.slice(0, -1).every((one) => one.ended && outOf(one) !== null) || at.some((i) => IN_PARTS.test(beats[i]!.s)) || made.some((other) => other !== trade && inside.some((one) => within(spansOf(other)).includes(one.cue)))) continue
+    for (const one of inside) parts.set(one, trade)
+  }
+  const added = listed ? [] : mine.filter((one) => (parts.has(one) && parts.get(one)!.entry !== one.price) || (adds(one) && !parts.has(one)))
+  const turned = new Map<number, Told>()
+  if (!listed) for (const [one, trade] of pairs) if (one.side !== null && trade.direction !== one.side && !priced(trade) && (one.sided || (trade.direction === null && trade.entry === null))) turned.set(trade.index, one)
+  // "8:46 sold 5091. 8:59 tp 5078", with no long before it: that is where he got in, and not out of the level he named above.
+  const opened = new Map<number, Pick<WordTrade, 'direction' | 'entry' | 'exit'>>()
+  for (const [one, trade] of pairs) {
+    const at = priceIn(one.cue)
+    if (one.side === null || !one.sided || at === null || !priced(trade) || trade.direction === one.side || trade.exit !== at || !/ (?:sold|bought|shorted|longed) /.test(beats[one.cue]!.s)) continue
+    if (within(spansOf(trade)).some((i) => sideWord(beats[i]!.s) === trade.direction)) continue
+    opened.set(trade.index, { direction: one.side, entry: at, exit: outOf(one) })
+  }
+  for (const [one, trade] of parts) if (one.price === trade.entry) opened.set(trade.index, { direction: one.side, entry: one.price, exit: outOf(one) })
+  // "Stopped on the 8:50 short": when he got in, where the clause that says it is the one that names the time.
+  // ("Hesitated at 9:05, got in at 9:09" is read there as in at the one and out at the other.)
+  const timed = new Map<number, number>()
+  if (!listed) for (const [one, trade] of pairs) {
+    const cue = beats[one.cue]!
+    if (one.several && one.minute !== null && !priced(trade)) { timed.set(trade.index, one.minute); continue }
+    if (one.minute === null || !cue.words.some((word) => word.said?.kind === 't' && word.said.value === one.minute)) continue
+    // "One was a long at 9:05 and the other one a short at 9:40": the time of the other is not when he got out of the first.
+    const says = (i: number, minute: number | null): boolean => beats[i]!.words.some((word) => word.said?.kind === 't' && word.said.value === minute)
+    const others = mine.some((other) => other !== one && other.minute === trade.exitMin && other.minute !== one.minute && says(other.cue, other.minute) && (NAMES_A_SIDE.test(beats[other.cue]!.s) || NEXT_ONE.test(beats[other.cue]!.s)) && !OUT_WORDS.test(beats[other.cue]!.s))
+    if (trade.exitMin !== null && trade.exit === null && trade.entryMin === one.minute && others && !beats.some((beat, i) => says(i, trade.exitMin) && GOT_OUT.test(beat.s))) { timed.set(trade.index, one.minute); continue }
+    if (trade.entryMin === null && trade.exitMin === null ? NAMES_A_SIDE.test(cue.s) : trade.exitMin === one.minute && one.minute !== trade.entryMin && GETS_IN.test(cue.s) && !OUT_WORDS.test(cue.s)) timed.set(trade.index, one.minute)
+  }
+  // "2 longs and a short, all green": how it went is said of each.
+  const went = new Map([...pairs].flatMap(([one, trade]) => (one.several && one.outcome !== null && trade.outcome === null && !priced(trade) ? [[trade.index, one.outcome] as const] : [])))
+  if (went.size === 0 && opened.size === 0 && dropped.size === 0 && added.length === 0 && turned.size === 0 && timed.size === 0) return { pieces, made }
+
+  const trades: WordTrade[] = []
+  const now = new Map<number, number>()
+  for (const trade of made) if (!dropped.has(trade.index)) {
+    now.set(trade.index, trades.length)
+    trades.push({ ...trade, index: trades.length, direction: turned.get(trade.index)?.side ?? trade.direction, entryMin: timed.get(trade.index) ?? trade.entryMin, outcome: went.get(trade.index) ?? trade.outcome, exitMin: timed.has(trade.index) ? null : trade.exitMin, ...opened.get(trade.index) })
+  }
+  let out = pieces.map((piece): DayPiece => (piece.to.type !== 'new' ? piece : dropped.has(piece.to.index) ? { ...piece, to: { type: 'day' }, why: [], sure: true } : { ...piece, to: { type: 'new', index: now.get(piece.to.index)! } }))
+  const tradeOf = (one: Told, index: number): WordTrade => ({ index, direction: one.side, contracts: null, entry: one.price, exit: parts.has(one) ? outOf(one) : null, entryMin: one.minute, exitMin: null, outcome: one.outcome, r: null, market, group: null })
+  const taken = new Set<number>()
+  for (const one of added) {
+    const of = trades.length
+    // Its words: the clause that says it, and where another has that one ("two longs, both stopped"), the next about them.
+    const words = [one.cue, ...one.beats, ...mine.filter((other) => other.cue === one.cue).flatMap((other) => other.beats), ...beats.flatMap((beat, i) => (i > one.cue && beat.sentence === beats[one.cue]!.sentence && scopes[i] === 'his' ? [i] : []))]
+    // ("A long and a short": each has the words that name it, and the second of "2 longs" a half of them.)
+    const own = one.several && withMarks(text, { start: toks[one.several.from]!.from, end: toks[one.several.to - 1]!.to })
+    const apart = own && without(out, own, text)
+    const half = own && !apart ? inTwo(out, own, text, of, 1) : null
+    if (own && (apart || half)) {
+      out = half ?? [...apart!, { spans: [own], text: text.slice(own.start, own.end), to: { type: 'new', index: of }, why: [], sure: true }]
+      trades.push(tradeOf(one, of))
+      continue
+    }
+    for (const i of words) {
+      if (taken.has(i)) continue
+      const span = withMarks(text, spanOf(i))
+      const rest = without(out, span, text)
+      if (!rest) continue
+      taken.add(i)
+      out = [...rest, { spans: [span], text: text.slice(span.start, span.end), to: { type: 'new', index: trades.length }, why: [], sure: true }]
+      trades.push(tradeOf(one, of))
+      break
+    }
+    // "Got chopped twice on the long side": two in one clause, and each gets a half of it.
+    const halves = trades.length === of ? inTwo(out, spanOf(one.cue), text, of) : null
+    if (halves) {
+      out = halves
+      trades.push(tradeOf(one, of))
+    }
+  }
+  return { pieces: out.sort((a, b) => a.spans[0]!.start - b.spans[0]!.start), made: trades }
+}
+
+const GETS_IN = / (?:got in|took|entered|clicked|bought|shorted|longed|chased|chasing|jumped in|in at|(?:one|other|second|last|next) (?:one )?(?:was|is) (?:a|an|the) (?:\w+ )?(?:long|short)) /
+const GOT_OUT = / (?:out|covered|closed|exited|sold|stopped|flat|tp|cut) /
+/** A side by name, in what he says of a trade. */
+/** "The 9:40 one", "another at 9:40": a trade more, on the side of the one before it. */
+const NEXT_ONE = / (?:the|another|other|second|next) (?:#t (?:one|trade)|(?:one |trade )?(?:at |around )?#t) /
+const NAMES_A_SIDE = / (?:longs?|shorts?|bought|sold|longed|shorted) /
+/** One trade by parts of it, and not one after another. */
+const IN_PARTS = / (?:add|added|adding|avg|average|averaged|scaled|half|more|partials?) /
+const WISHES = / (?:want|wanna|need|would like|hoping|hope) /
+/** An idea that came to nothing. */
+const NEVER_WAS = / (?:long|short) (?:idea|setup|plan) (?:.* )?(?:invalidated|(?:never|didnt|before it) (?:trigger|triggered|set up)) /
+/** "The copier skipped the short on one account", "short 7327 stop 7332": his, whatever stands before it. */
+const STILL_HIS = / (?:copier|pa|accounts?|accts?|evals?) (?:[^ ]+ ){0,2}?(?:skipped|missed|didnt|never) | (?:long|short) (?:.* )?stop #p /
+const ONE_OF_HIS = / (?:first|second|third|fourth|last|only) (?:one|trade) /
+
+/** A stretch with the marks right behind it, which would else be left over. */
+function withMarks(text: string, { start, end }: Span): Span {
+  while (end < text.length && /[^\p{L}\p{N}\s]/u.test(text[end]!)) end++
+  return { start, end }
+}
+
+/** The pieces with these words taken out of them; null where a trade or a setup would be left with none. */
+function without(pieces: readonly DayPiece[], span: Span, text: string): DayPiece[] | null {
+  const out: DayPiece[] = []
+  for (const piece of pieces) {
+    if (!piece.spans.some((own) => own.start < span.end && span.start < own.end)) { out.push(piece); continue }
+    if (piece.to.type === 'passed') return null
+    const spans = piece.spans.flatMap((own) => (own.start < span.end && span.start < own.end
+      ? [{ start: own.start, end: Math.min(own.end, span.start) }, { start: Math.max(own.start, span.end), end: own.end }].map((part) => trimmed(text, part)).filter((part) => part.end > part.start)
+      : [own]))
+    if (spans.length > 0) out.push({ ...piece, spans, text: spans.map((own) => text.slice(own.start, own.end)).join(' ') })
+    else if (piece.to.type !== 'day') return null
+  }
+  return out
+}
+
+/** The trade whose words these are gives the later half of them to another; null where they are too few. */
+function inTwo(pieces: readonly DayPiece[], span: Span, text: string, index: number, least = 2): DayPiece[] | null {
+  const whose = pieces.find((piece) => piece.to.type === 'new' && piece.spans.some((own) => own.start < span.end && span.start < own.end))
+  const own = whose?.spans.find((one) => one.start < span.end && span.start < one.end)
+  if (!whose || !own) return null
+  const gaps = [...text.slice(own.start, own.end).matchAll(/\s+/g)].map((gap) => ({ at: own.start + gap.index, to: own.start + gap.index + gap[0].length }))
+  const gap = gaps[gaps.length >> 1]
+  if (!gap || gaps.length < least) return null
+  const halved = whose.spans.flatMap((one) => (one === own ? [{ start: own.start, end: gap.at }] : [one]))
+  const kept = { ...whose, spans: halved, text: halved.map((one) => text.slice(one.start, one.end)).join(' ') }
+  return [...pieces.map((piece) => (piece === whose ? kept : piece)), { spans: [{ start: gap.to, end: own.end }], text: text.slice(gap.to, own.end), to: { type: 'new', index }, why: [], sure: true }]
+}
+
+function trimmed(text: string, { start, end }: Span): Span {
+  while (start < end && /\s/.test(text[start]!)) start++
+  while (end > start && /\s/.test(text[end - 1]!)) end--
+  return { start, end }
+}

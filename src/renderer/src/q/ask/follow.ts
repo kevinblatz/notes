@@ -30,6 +30,14 @@ const ALL_MINE = /^(?:(?:ok|and|so|now|q) )*(?:show me|give me|pull up|list) (?:
 /** Nothing in it but what a slot took and small words: "just the ifvgs", "on the 5m", "tuesday". */
 const bareSlots = (line: Line): boolean => (!OWN.test(line.words) || (POINTS.test(line.text) && !IDLE_IT.test(line.words))) && short(line.text).split(' ').every((word) => /^[A-Z]$/.test(word) || word === BREAK || SMALL.has(word) || /^(?:only|just|same|ones?)$/.test(word))
 
+/** "The last time I was scared", "last time I took a short": the one there was, whatever he asked before it. */
+const LAST_TIME = /^(?:(?:ok|and|so|but|hey|q) )*(?:the )?(?:last|first) time\b/
+/** "Any London low sweeps" after a question about his rules or his notes: those answers have no trades for it to be some of. */
+const ANY = /^(?:(?:ok|and|so|but|hey|q) )*any\b/
+const OF_NO_TRADES: ReadonlySet<Want> = new Set(['rules', 'seen', 'level', 'memory', 'define', 'should', 'whatIf', 'account', 'act', 'feeling', 'future', 'chat', 'good', 'me'])
+/** A question that needs nothing of the one before it, however small its words. */
+export const byItself = (line: Line, before: Ask): boolean => !POINTS.test(line.text) && (LAST_TIME.test(line.words) || (ANY.test(line.words) && (OF_NO_TRADES.has(before.want) || (before.want === 'quote' && /\bT/.test(line.text)))))
+
 // ---------------------------------------------------------------- what it points at
 
 const LEAD = String.raw`^(?:(?:and|so|ok|but|q|hey|yeah|cool|nice|hmm|well|damn|wait) )*`
@@ -77,7 +85,7 @@ const BARE_WHY = whole(String.raw`(?:why|how come)(?: (?:is that|not|did it|was 
 export const NEXT_TO = new RegExp(String.raw`${LEAD}(?:(?:what about|how about|how (?:was|is|about|did)|show me|what was|give me) )*(?:the )?(?:(?:one|trade) (?:right |just )*(before|after)(?: (?:that|it|this)(?: one)?)?|(next|previous|prior) (?:one|trade))(?: (?:go|do|end))?$`)
 /** The wants "it" can be asked with; the rest of them are how that trade went. */
 const KEEPS: ReadonlySet<Want> = new Set(['hold', 'size', 'why', 'quote', 'rules', 'passes'])
-const NOT_OF_ONE: ReadonlySet<Want> = new Set(['level', 'define', 'seen', 'future', 'feeling', 'act', 'memory', 'account', 'whatIf', 'me'])
+const NOT_OF_ONE: ReadonlySet<Want> = new Set(['level', 'define', 'seen', 'future', 'feeling', 'act', 'memory', 'account', 'whatIf', 'good', 'me'])
 /** His question before it was about one trade. */
 const namesOne = (ask: Ask): boolean => ask.trade !== null || (ask.order === 'first' && ask.unit === 'trade' && ask.days !== null && ask.days.from === ask.days.to) || (ask.last !== null && Math.abs(ask.last) === 1) || (ask.want === 'biggest' && ask.unit === 'trade' && !ask.measure)
 

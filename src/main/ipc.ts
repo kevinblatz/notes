@@ -17,6 +17,7 @@ import { IPC, type QChartResult } from '@shared/ipc'
 import type { QResult } from '@shared/qAi'
 import keyLevelsPine from '@shared/map/key-levels.pine?raw'
 import sessionMapPine from '@shared/map/session-map.pine?raw'
+import { NOT_MISSED_EDGES, NOT_MISSED_KEY } from '@shared/notMissed'
 import { isDayKey, isPageKey, MAX_PAGE_VALUE } from '@shared/pageStore'
 import { DAY_KINDS } from '@shared/qDays'
 import { MAX_USER_WORD_LENGTH, MAX_USER_WORDS } from '@shared/preferences'
@@ -68,6 +69,7 @@ const zPlacement = z.union([
 ])
 // The q switch as he set it (shared/qSwitch.ts): on or off, and when, on the app's clock.
 const zQMark = z.object({ on: z.boolean(), at: z.number().int().nonnegative().max(8.64e15) }).strict()
+const zNotMissed = z.object({ key: z.string().regex(NOT_MISSED_KEY), not: z.boolean(), at: z.number().int().nonnegative().max(8.64e15), edges: z.string().regex(NOT_MISSED_EDGES), mine: z.literal(true).optional() }).strict()
 const zCreate = z.object({ id: zId, title: zTitle, content: zDoc, tags: zTags, placement: zPlacement, q: zQMark.optional() })
 const zSave = z.object({
   id: zId,
@@ -76,7 +78,8 @@ const zSave = z.object({
   content: zDoc.optional(),
   tags: zTags.optional(),
   collapsed: z.boolean().optional(),
-  q: zQMark.optional()
+  q: zQMark.optional(),
+  notMissed: zNotMissed.optional()
 })
 const zBinary = z.custom<ArrayBuffer | ArrayBufferView>((value) => value instanceof ArrayBuffer || ArrayBuffer.isView(value))
 const zImage = z.object({

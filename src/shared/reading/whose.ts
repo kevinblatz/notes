@@ -6,7 +6,7 @@
  *   other     someone else's: "my buddy shorted 7324 and covered 7315", "he was short"
  *   tool      an indicator's, a bot's or a signal's call: "the oracle calls a short, 7333"
  *   we        "we shorted 7326": his, or a room's. Only offered, never filled ("we swept the lows" is the market's, and stays)
- *   practice  a replay, a backtest, a sim: it counts in nothing
+ *   practice  a replay, a backtest, a sim: it counts in nothing. Opened with another day ("replay of last tuesday."), all that follows
  *   asked     asked of himself: "did i short 7320 today", "long from 7304?"
  *   supposed  "if i shorted 7330 out 7318 id be done"
  *   tally     a week or a month counted up: "shorts went 3 for 4 this week", "every long lately paid"
@@ -25,6 +25,7 @@
 import type { Speller } from '../spelling'
 import { tokenize, type Tok } from '../trades/dayreader/scan'
 import * as LX from '../trades/reader/lexicon'
+import { mayBeNamed, NAMES, personAt } from './names'
 import { unslip } from './slip'
 
 export type Who = 'other' | 'tool' | 'we' | 'practice' | 'asked' | 'supposed' | 'tally' | 'count' | 'crowd' | 'other day'
@@ -121,19 +122,28 @@ const ANY = new RegExp(
 
 const DATED = /\d\/\d|(?<!\p{L})(?:mon|tue|tues|wed|weds|thu|thur|thurs|fri|sun|sat|jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)(?:\p{L}*day|\p{L}*ary|ch|il|e|y|ust|\p{L}*ber)?(?!\p{L})/iu
 
-/** Every stretch that is not his trade as he tells it, in text order. */
-const NAMES = set(LX.WHOSE.names)
-const NAMED = new RegExp(`(?<![\\p{L}])(?:${LX.WHOSE.names})(?![\\p{L}])`, 'iu')
+/** A first name stands somewhere in it, and may be who did it. */
+const namesSomeone = (text: string): boolean => (text.toLowerCase().match(/[a-z]+/g) ?? []).some(mayBeNamed)
 
+/** Every stretch that is not his trade as he tells it, in text order. */
 export function readWhose(text: string, context: WhoseContext = {}): WhoseSpan[] {
-  const any = ANY.test(text) || NAMED.test(text) || (context.day !== undefined && DATED.test(text))
+  const any = ANY.test(text) || namesSomeone(text) || (context.day !== undefined && DATED.test(text))
   if (!any && !context.speller) return []
   const toks = context.toks ?? tokenize(text, context.speller ?? null)
   const n = toks.map((tok) => (tok.kind === 'word' ? slipped(tok.w.replace(/['’]/g, ''), context.speller ?? null) : tok.kind === 'punct' ? tok.raw : '#'))
   if (!any && !ANY.test(n.join(' '))) return []
   // "Mike got long 7311": a first name that opens its clause, before what someone does or is, is a person as "my buddy" is.
+  const said = [...n]
   n.forEach((word, k) => {
-    if (!NAMES.has(word) || toks[k]!.kind !== 'word' || (k > 0 && toks[k - 1]!.sentence === toks[k]!.sentence && !isBreak(toks[k - 1]!, n[k - 1]!))) return
+    if (toks[k]!.kind !== 'word' || !mayBeNamed(word)) return
+    let [from, to] = [k, k + 1]
+    while (from > 0 && toks[from - 1]!.sentence === toks[k]!.sentence) from--
+    while (to < toks.length && toks[to]!.sentence === toks[k]!.sentence) to++
+    if (personAt(said, k, from, to) === 'he') {
+      n[k] = 'buddy'
+      return
+    }
+    if (!NAMES.has(word) || (k > from && !isBreak(toks[k - 1]!, n[k - 1]!)) || (n[k - 1] === 'and' && k - 1 > from && (n[k - 2] === 'me' || ME.has(n[k - 2]!)))) return
     let j = k + 1
     while (ADVERBS.has(n[j] ?? '')) j++
     // ... or before a side with its price: "mike short 7331 to 7318, everybody eating".
@@ -477,7 +487,8 @@ function asked(toks: Tok[], n: string[], sentences: ReadonlyArray<[number, numbe
     // "Did i move my stop too early, long 7304 out 7311", "was that a breaker, long 7304": he asks, then tells the trade.
     const asksTo = (): number => {
       const trade = (k: number): boolean => SIDE.has(n[k]!) || (toks[k]!.kind === 'num' && toks[k]!.value >= 1000)
-      const told = Array.from({ length: t1 }, (_, k) => k).find((k) => k > first && starts(k) && (SIDE.has(n[k]!) || HIS.has(n[k]!) || (n[k] === 'i' && HIS.has(n[k + 1] ?? ''))))
+      let told: number | undefined
+      for (let k = Math.max(0, first + 1); k < t1 && told === undefined; k++) if ((SIDE.has(n[k]!) || HIS.has(n[k]!) || (n[k] === 'i' && HIS.has(n[k + 1] ?? ''))) && starts(k)) told = k
       return told !== undefined && !toks.slice(first, told).some((_, step) => trade(first + step)) ? told : t1
     }
     // "Was i dumb for the 7319 short? stopped 7323": he took it, and asks what to think of it.
@@ -753,13 +764,47 @@ function practiceAt(n: readonly string[], t0: number, t1: number): number {
 const realAt = (n: readonly string[], k: number, t1: number): boolean =>
   PRACTICE_ENDS.has(n[k]!) && !['quick', 'fast', 'good', 'bad', 'nice', 'quickly', 'estate', 'life', 'time', 'chart', 'charts', 'data', 'stream', 'chat', 'news'].includes(k + 1 < t1 ? n[k + 1]! : '') && n[k - 1] !== 'for'
 
+/**
+ * "Replay of last tuesday.", "going back over last week on replay": a sentence that says he is at another day, with no trade in it. All
+ * that follows is of that day, empty lines and all, until he says that he is back. "Replayed last week", "did replay last night" is what
+ * he did before, and heads nothing.
+ */
+const OF_A_DAY = /(?:^| )(?:(?:of|over|through|on|from) |(?:replaying|backtesting|simming) )(?:(?:all|some|the|of|a|one|day|days|open|week|session|trades|setups) )*(?:last|yesterdays?|yday|(?:mon|tues|wednes|thurs|fri|satur|sun)days?|(?:january|february|march|april|june|july|august|september|october|november|december)s?|#)(?: |$)/
+function ofADay(toks: readonly Tok[], n: readonly string[], t0: number, t1: number): boolean {
+  if (practiceAt(n, t0, t1) < 0) return false
+  const line = Array.from({ length: t1 - t0 }, (_, step) => (toks[t0 + step]!.kind === 'num' ? '#' : n[t0 + step]!)).join(' ')
+  return OF_A_DAY.test(line) && !/(?:^| )(?:\w+ed|did|went|was|had|like|than|as|today|before|earlier|first|then|after|later|tonight|will|gonna|want|should|need|tomorrow|says|said|long|longs|short|shorts)(?: |$)/.test(line) && !toks.slice(t0, t1).some((tok) => tok.kind === 'num' && tok.value >= 1000)
+}
+/** Where he is back: "ok back to today", "live now", "this morning i ...". */
+function backAt(toks: readonly Tok[], n: readonly string[], t0: number, t1: number): number {
+  for (let k = t0; k < t1; k++) {
+    if (!(n[k] === 'today' || n[k] === 'todays' || (n[k] === 'this' && n[k + 1] === 'morning') || realAt(n, k, t1))) continue
+    let from = k
+    while (from > t0 && !isBreak(toks[from - 1]!, n[from - 1]!)) from--
+    return from
+  }
+  return -1
+}
+
 function practice(toks: Tok[], n: string[], sentences: ReadonlyArray<[number, number]>, who: Array<Who | null>): void {
   /** Only words that join stand between two tokens. */
   const past = (from: number, k: number): boolean => n.slice(from, k).every((word) => ADVERBS.has(word) || LINKS.has(word))
   /** A heading ("Sim:", "replay session.") covers what stands under it, to an empty line or to where he says it is real. */
   let heading = false
+  let another = false
   sentences.forEach(([t0, t1], index) => {
     const before = sentences[index - 1]
+    if (another) {
+      const back = backAt(toks, n, t0, t1)
+      for (let k = t0; k < (back < 0 ? t1 : back); k++) who[k] = 'practice'
+      if (back < 0) return
+      another = false
+    }
+    else if (toks[t0]!.lineFirst && ofADay(toks, n, t0, t1)) {
+      another = true
+      for (let k = t0; k < t1; k++) who[k] = 'practice'
+      return
+    }
     if (before && toks[t0]!.line > toks[before[1] - 1]!.line + 1) heading = false
     // "Short 7331 sim didnt take it", "saw it in sim and passed on it": an account of his, and a setup let go (reading/pass.ts).
     const letGo = (k: number): boolean => k >= 0 && n[k] === 'sim' && Array.from({ length: t1 - t0 }, (_, step) => t0 + step).some((j) => ['didnt', 'passed', 'skipped', 'missed', 'pass'].includes(n[j]!) || (n[j] === 'sat' && n[j + 1] === 'out'))
@@ -817,14 +862,28 @@ const NOT_NOW = set(LX.PRACTICE.notNow)
 export function withoutPractice(lines: ReadonlyArray<{ text: string; at: number | null }>, speller: Speller | null = null): Array<string | null> {
   const HOUR = 60 * 60_000
   let on = false
+  /** ... and it is of another day, by the line that starts it. */
+  let another = false
   let last: number | null = null
   return lines.map(({ text, at }) => {
     if (on && at !== null && last !== null && Math.abs(at - last) >= HOUR) on = false
+    if (!on) another = false
     if (at !== null) last = at
     if (!on && !PRACTICE_ANY.test(text)) return text
     const toks = tokenize(text, speller)
     const n = toks.map((tok) => (tok.kind === 'word' ? tok.w.replace(/['’]/g, '') : tok.raw))
     const said = practiceAt(n, 0, n.length)
+    if (on && another) {
+      const back = backAt(toks, n, 0, n.length)
+      if (back < 0) return null
+      on = false
+      return text.slice(toks[back]!.from)
+    }
+    const end = toks.findIndex((tok) => tok.sentence !== toks[0]!.sentence)
+    if (!on && toks.length > 0 && ofADay(toks, n, 0, end < 0 ? n.length : end) && (end < 0 || backAt(toks, n, end, n.length) < 0)) {
+      on = another = true
+      return null
+    }
     const real = n.findIndex((_, k) => k > said && realAt(n, k, n.length))
     if (said < 0) {
       if (!on) return text

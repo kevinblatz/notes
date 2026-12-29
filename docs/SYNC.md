@@ -51,6 +51,7 @@ Undo of an import (Ctrl+Z) finds such a trade by its orders when it now has the 
 - This computer's clock put right: times ahead of it are brought back to now.
 - He puts an older backup or daily copy back: that is a change like any other. It goes over, and what it lacks lands in Trash on the other computer.
 - A state in a newer format → "Update Trading Notes on this computer."
+- The app was updated: its next state goes out at once, also when nothing else is new, because the head of a state names the version that wrote it (`app`) and the panel of the other computer shows it.
 
 ## In the window
 

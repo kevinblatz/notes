@@ -9,8 +9,9 @@ import { NodeSelection, TextSelection } from '@tiptap/pm/state'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { ArrowLeft, Pencil, Plus, Tag, X } from 'lucide-react'
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent } from 'react'
-import { emptyDoc, extractCaptions, extractPlainText, IMAGE_NODE, MAX_TAGS, SUGGESTED_TAGS, sanitizeTags } from '@shared/content'
+import { emptyDoc, extractCaptions, extractPlainText, IMAGE_NODE, MAX_TAGS, storedTime, SUGGESTED_TAGS, sanitizeTags } from '@shared/content'
 import { drawingScaleAttr } from '@shared/drawing'
+import { sentencesOf } from '@shared/notMissed'
 import { qDefault, qMarkOf, type QMark } from '@shared/qSwitch'
 import { collectTags } from '@shared/search'
 import type { Note, NoteVersion, RichDoc, RichNode } from '@shared/types'
@@ -38,7 +39,7 @@ import { openDrawing, useDrawingSession } from './drawingSession'
 import { bringBack, versionEntries } from './earlierVersions'
 import { appendLogEntries, buildExtensions, caretAfterPicture, hintAt, openable, positionFromHint, removeImageNode } from './extensions'
 import { FormatBar, SelectionBubble } from './FormatBar'
-import { clickAround, noteIn } from './freeLine'
+import { clickAround, noteIn, writeFromTitle } from './freeLine'
 import { keys } from '../../lib/platform'
 import { putInPlace } from './inPlace'
 import { useKeyboardHome } from './keyboardHome'
@@ -58,6 +59,13 @@ const SeenBefore = lazy(async () => {
   await new Promise((resolve) => requestIdleCallback(resolve, { timeout: 2000 }))
   return { default: (await import('../../q/notes/SeenBefore')).SeenBefore }
 })
+
+/** A sentence of the note: its line, where it starts in it, and when that line was written, where that was kept. */
+interface Sentence {
+  at: number | null
+  line: string
+  start: number
+}
 
 type NoteView = Extract<View, { mode: 'note' }>
 
@@ -208,6 +216,9 @@ function headOf(doc: RichDoc, plainText = extractPlainText(doc)): string {
   return plainText.trim() ? plainText : extractCaptions(doc)
 }
 
+/** Where nothing of the note stands: around its text, and what is empty of the rows above and under it. */
+const OPEN_SPACE = '.focus-column, .note-q, .tag-row, .note-stamps'
+
 const NO_EXTRA: Record<string, unknown> = {}
 
 /** The open note's stamps. They are read from the stored note, so they follow every save. */
@@ -225,7 +236,7 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
   const [tags, setTags] = useState<string[]>(initial?.tags ?? [])
   const [saveState, setSaveState] = useState<SaveState>({ kind: 'idle' })
   const [dropActive, setDropActive] = useState(false)
-  const [menu, setMenu] = useState<{ x: number; y: number; keyboard: boolean; spelling: SpellingTarget | null; picture?: { pos: number; attrs: NotePicture } } | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; keyboard: boolean; spelling: SpellingTarget | null; picture?: { pos: number; attrs: NotePicture }; sentence?: Sentence | null } | null>(null)
   /** The list of earlier versions, where the menu that led to it was; `list` null while it is read. */
   const [versions, setVersions] = useState<{ x: number; y: number; list: NoteVersion[] | null } | null>(null)
   // The q switch: his own setting (as stored, or as he just flipped it), and the start of the
@@ -635,6 +646,34 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
     return found
   }
 
+  /** The sentence at a place in the text, or the one his marked words start in. */
+  const sentenceAt = (pos: number | null): Sentence | null => {
+    if (pos === null) return null
+    const { doc, selection } = editor.state
+    const $at = selection.empty || pos < selection.from || pos > selection.to ? doc.resolve(pos) : selection.$from
+    const line = $at.parent
+    if (!line.isTextblock) return null
+    const words = line.textBetween(0, line.content.size, undefined, '\n')
+    const sentences = sentencesOf(words)
+    const own = sentences.findLast(({ start }) => start <= $at.parentOffset) ?? sentences[0]
+    return own ? { at: storedTime(line.attrs.writtenAt), line: words, start: own.start } : null
+  }
+  /** "Count as a missed trade": on his word, where q sees none in what he wrote. */
+  const countMissed = async ({ at, line, start }: Sentence): Promise<void> => {
+    await saverRef.current?.flush()
+    const [{ countLine, countTold }, { ensureJournalLoaded }] = await Promise.all([import('../../q/notes/told'), import('../../trades/actions')])
+    await ensureJournalLoaded()
+    const counted = await countLine(view.noteId, at, line, start)
+    if (counted === 'dateless') return void toast('q doesn’t know what day that line is from, so it can’t count it.')
+    if (!counted) return void toast('q can’t count that line.', { kind: 'error' })
+    const { told, had } = counted
+    const { whatWords } = await import('../../q/notes/SeenBefore')
+    const what = whatWords(told).replace(/^./, (first) => first.toLowerCase())
+    if (told.known !== null) return void toast(`That one is in your journal already: ${what}.`)
+    if (!had) return void toast('Counted as a missed trade.', { action: { label: 'Undo', run: () => void countTold(told, false) } })
+    toast(`q has that one already: ${what}.`, { action: { label: 'Not a missed trade', run: () => void countTold(told, false) } })
+  }
+
   const onContextMenu = (event: ReactMouseEvent): void => {
     const target = event.target as HTMLElement
     // The title, captions and the tag field have menus of their own (SpellInput).
@@ -655,7 +694,7 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
         }
       }
       const at = editor.view.coordsAtPos(head)
-      setMenu({ x: at.left, y: at.bottom, keyboard: true, spelling: spellingTargetAt(head) })
+      setMenu({ x: at.left, y: at.bottom, keyboard: true, spelling: spellingTargetAt(head), sentence: sentenceAt(head) })
       return
     }
     const picture = pictureAt(target)
@@ -664,7 +703,7 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
       return
     }
     const at = editor.view.posAtCoords({ left: event.clientX, top: event.clientY })
-    setMenu({ x: event.clientX, y: event.clientY, keyboard: false, spelling: spellingTargetAt(at?.pos ?? null) })
+    setMenu({ x: event.clientX, y: event.clientY, keyboard: false, spelling: spellingTargetAt(at?.pos ?? null), sentence: sentenceAt(at?.pos ?? null) })
   }
 
   /** Replace a misspelled word with a suggestion: one undo step in the text. */
@@ -724,12 +763,18 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
         onDrop={onContainerDrop}
         onContextMenu={onContextMenu}
         onMouseDown={(event) => {
-          // A click in the open space of the note writes right there (freeLine.ts); on the scroll bar it scrolls.
+          // A click in the open space of the note writes right there (freeLine.ts), beside the title in the title; on the scroll bar it scrolls.
           const { target, currentTarget, nativeEvent } = event
-          if (event.button !== 0 || (target !== currentTarget && !(target as HTMLElement).classList.contains('focus-column'))) return
+          if (event.button !== 0 || (target !== currentTarget && !(target as HTMLElement).matches(OPEN_SPACE))) return
           if (target === currentTarget && nativeEvent.offsetX >= currentTarget.clientWidth) return
           event.preventDefault()
-          clickAround(editor, nativeEvent)
+          const titleBox = currentTarget.querySelector<HTMLTextAreaElement>('.focus-title')
+          const at = titleBox?.getBoundingClientRect()
+          if (titleBox && at && nativeEvent.clientY <= at.bottom) {
+            const caret = nativeEvent.clientX < at.left ? 0 : titleBox.value.length
+            titleBox.focus({ preventScroll: true })
+            titleBox.setSelectionRange(caret, caret)
+          } else clickAround(editor.view, nativeEvent)
         }}
       >
         <div className="focus-column">
@@ -766,7 +811,7 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
               const intoText = (event.key === 'Enter' && !event.ctrlKey && !event.metaKey) || (event.key === 'ArrowDown' && !event.shiftKey && caretOnLastLine(event.currentTarget))
               if (intoText) {
                 event.preventDefault()
-                editor.commands.focus('start')
+                if (event.key !== 'Enter' || !writeFromTitle(editor.view)) editor.commands.focus('start')
                 // Now, not a frame later: a quick first letter belongs in the text.
                 editor.view.focus()
               } else if (event.key === 'Enter') {
@@ -844,6 +889,7 @@ export function NoteEditor({ view, hidden }: { view: NoteView; hidden: boolean }
             { kind: 'separator' },
             // The journal's code is fetched only when this is first used; the note is written and closed first. On a picture: that one, with the words under it.
             { label: 'Log as a trade', onSelect: () => void import('../../trades/links/noteToTrade').then((module) => module.logNoteAsTrade(view.noteId, picture ? picturesBefore(editor.state.doc, picture.pos) : undefined)) },
+            ...(qOn && menu?.sentence ? [{ label: 'Count as a missed trade', onSelect: () => menu.sentence && void countMissed(menu.sentence) }] : []),
             { label: 'Earlier versions', onSelect: () => menu && showVersions(menu.x, menu.y) }
           ]}
         />

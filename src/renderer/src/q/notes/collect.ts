@@ -11,6 +11,7 @@
  *
  *   sharedCount()                   how many notes Q may read
  *   noteShared(id)                  'on', 'off' (q switch off) or 'gone' (deleted or in the Trash)
+ *   noteExtra(id)                   what is kept with a shared note beside its words; empty for any other
  *   allReads()                      every read of every shared note (reads.ts)
  *   readsIn(id), entriesIn(id)      one shared note's reads and entries; null when not shared
  *   entryAt(id, ref)                one entry, found again by its kind and time
@@ -40,6 +41,7 @@ import { notesAroundOf } from '@shared/trades/notesAround'
 import { isDayKey, momentOf, tradingDayAt } from '@shared/trades/time'
 import type { DayKey, EntryData, JournalConfig } from '@shared/trades/types'
 import type { Note, RichDoc } from '@shared/types'
+import { idleMoment } from '../../lib/idle'
 import { getState, useStore } from '../../state/store'
 import { aroundWindow, placed, tradeSpan, type AroundItem } from './around'
 import { hisWords, readsOf, readWords, type MarketReadItem } from './reads'
@@ -56,6 +58,16 @@ function entriesFrom(note: Note): NoteEntry[] {
     void import('../../lib/problems').then(({ reportProblem }) => reportProblem('a note, read by its lines', error))
     const text = note.plainText.trim()
     return text ? [{ index: 0, kind: 'text', at: null, atSource: null, end: 0, text }] : []
+  }
+}
+
+/** Whether Q may read a note. One of which that cannot be told (a bug, one odd name) it may not, and it stops nothing that waits for the others: the whole window hears of a change through here. */
+function switchedOn(note: Note): boolean {
+  try {
+    return qNotes([note]).length > 0
+  } catch (error) {
+    void import('../../lib/problems').then(({ reportProblem }) => reportProblem('the q switch of a note', error))
+    return false
   }
 }
 
@@ -131,7 +143,7 @@ function sharedNotes(): Map<string, Shared> {
     if (note.deletedAt !== null) continue
     const known = seen.get(note.id)
     let item = known && known.revision === note.revision ? known.shared : undefined
-    if (item === undefined) item = qNotes([note]).length > 0 ? new Shared(note) : null
+    if (item === undefined) item = switchedOn(note) ? new Shared(note) : null
     else if (item) item.note = note
     nextSeen.set(note.id, { revision: note.revision, shared: item })
     if (item) next.set(note.id, item)
@@ -159,7 +171,7 @@ export async function readsReady(): Promise<void> {
   for (;;) {
     const left = [...sharedNotes().values()].filter((item) => item.reads === null)
     if (left.length === 0) return
-    await new Promise<unknown>((resolve) => requestIdleCallback(resolve, { timeout: 2000 }))
+    await idleMoment()
     const until = performance.now() + PIECE_MS
     for (const item of left) {
       readsOfShared(item)
@@ -447,6 +459,9 @@ export function besideQ(): string | null {
   const { tab, view, noteBesideQ } = getState()
   return tab === 'notes' && view.mode === 'note' ? view.noteId : noteBesideQ
 }
+
+/** What is kept with a shared note beside its words (its q switch, "Not a missed trade"). */
+export const noteExtra = (noteId: string): Note['extra'] => (noteShared(noteId) === 'on' ? (getState().notes[noteId]?.extra ?? {}) : {})
 
 /** A number that changes with the notes: what was worked out from them is as good as this is the same. */
 export function notesVersion(): number {

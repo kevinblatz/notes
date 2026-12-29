@@ -222,7 +222,7 @@ export function putInPlace(editor: Editor, content: unknown): void {
   const tr = changeTo(state, own ? new Transform(came).insert(at, state.doc.slice(own.from, own.to).content).doc : came)
   if (!tr) return
   const { selection } = state
-  if (own) standAt(tr, { from: at, to: at + own.to - own.from })
+  if (own) standAt(tr, { from: at, to: at + own.to - own.from }, clicked?.written)
   if (own && selection.from >= own.from && selection.to <= own.to) tr.setSelection(TextSelection.create(tr.doc, at + selection.from - own.from))
   else if (selection instanceof TextSelection) {
     const now = (pos: number): number => placeAfter(state, tr, pos)

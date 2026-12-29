@@ -9,14 +9,17 @@
  */
 import { averaged, compared, counted, dayByDay, heldFor, ranked, record, sized, top } from './figures'
 import { dayName } from '@shared/timeWindow'
+import type { DayKey } from '@shared/trades/types'
 import { between, clocked, endings, gaveBack, habits, lastDay, listedOf, oneTrade, recapped } from './days'
 import { readsAsked } from '../notes/ask'
 import { levelOf, memoryOf, quoteOf, readsOf, RULE_TOLD, ruleFor, tellsRule, rulesOf, seenOf } from './kept'
+import { byNotes } from './byNotes'
 import { daysAround } from './follow'
 import type { Of } from './of'
 import { onePass, passesOf } from './passes'
-import { capital, clockWords, listed, say } from './say'
+import { capital, clockWords, count, dayWords, letGo, listed, say } from './say'
 import { slotName } from './scope'
+import { goodOf } from './good'
 import { accountOf, actOf, chatOf, defineOf, feelingOf, futureOf, shouldOf } from './talk'
 import { filled, FILTER_SLOTS, isSet, type Answer, type Ask, type Slot, type Want } from './types'
 import { whatIfOf } from './whatIf'
@@ -51,6 +54,7 @@ export const WAYS: Readonly<Record<Want, Way>> = {
   giveback: way(gaveBack, ...FILTER_SLOTS),
   habits: way(habits, ...DAYS),
   why: way(whyOf, ...TRADES, 'axis'),
+  good: way(goodOf, 'days', 'book'),
   me: way(aboutHim, 'book'),
   passes: way(passesOf, ...IDEAS, 'measure', 'versus', 'axis', 'about'),
   rules: way(rulesOf, ...TRADES, 'trade', 'about'),
@@ -153,17 +157,25 @@ function eachSide(ask: Ask): Ask[] | null {
 }
 async function toEach(ask: Ask, from: (ask: Ask) => Of): Promise<Answer | null> {
   const each = eachSide(ask)
-  if (!each) return wayOf(ask).to(ask, from(ask))
+  if (!each) return byNotes(ask, from(ask)) ?? wayOf(ask).to(ask, from(ask))
   const lines: string[] = []
+  // What only his notes tell is on neither calendar: said once, never on both sides.
+  const byBook = ask.versus![0].book != null
   for (const own of each) {
-    const answer = await wayOf(own).to(own, from(own))
+    const of = from(own)
+    const answer = await wayOf(own).to(own, byBook ? { ...of, passed: of.passed.filter(({ note }) => !note), wrote: [] } : of)
     if (answer) lines.push(answer.text)
   }
+  const apart = byBook && ask.want === 'passes' ? letGo({ ...ask, versus: null }, from({ ...ask, versus: null })).filter(({ note }) => note).length : 0
+  if (apart) lines.push(`${count(apart, 'more setup')} you let go ${apart === 1 ? 'is' : 'are'} in your notes, on neither calendar.`)
   return lines.length ? { text: [...new Set(lines)].join('\n') } : null
 }
 
 /** "It" with no trade before it, or one that is no longer there. */
 const WHICH = 'I don’t know which one you mean. Say its time and I’ll look.'
+
+/** One day as an answer names it. */
+const labelOf = (day: DayKey, of: Of): string => (dayWords(day, of) === 'today' ? 'today' : dayName(day))
 
 /** The question about that one trade, or what Q says when there is none. */
 function pointedAt(asked: Ask, id: string | null, of: Of): Ask | string {
@@ -171,7 +183,7 @@ function pointedAt(asked: Ask, id: string | null, of: Of): Ask | string {
   const rows: ReadonlyArray<{ id: string }> = passed ? of.passed : of.taken
   const at = rows.findIndex((row) => row.id === id)
   const { step = 0, ...trade } = asked.trade ?? {}
-  if (id === null || (at < 0 && (step || !of.told.some((entry) => entry.id === id)))) return WHICH
+  if (id === null || (at < 0 && (step || ![...of.told, ...of.wrote].some((one) => one.id === id)))) return WHICH
   const row = step ? rows[at + step] : { id }
   if (!row) return `That’s the ${step < 0 ? 'first' : 'last'} one I have.`
   // A setup he let go has why he did, and no result: only what he wrote around it is asked the same way.
@@ -187,10 +199,10 @@ function placed(ask: Ask, first: Answer | undefined, of: Of): Ask | null {
     // "What did I do after that": from that trade on, the same day.
     const it = of.taken.find((row) => row.id === id) ?? of.passed.find((pass) => pass.id === id)
     if (!it || it.minute === null) return null
-    return { ...ask, back: null, days: { from: it.day, to: it.day, label: it.day === of.today ? 'today' : dayName(it.day) }, clock: { from: it.minute + 1, to: 1440, label: `after the ${clockWords(it.minute)}` } }
+    return { ...ask, back: null, days: { from: it.day, to: it.day, label: labelOf(it.day, of) }, clock: { from: it.minute + 1, to: 1440, label: `after the ${clockWords(it.minute)}` } }
   }
   const day = named?.days ? null : (of.taken.find((row) => row.id === id) ?? of.passed.find((pass) => pass.id === id))?.day
-  const days = named?.days ?? (day ? { from: day, to: day, label: day === of.today ? 'today' : dayName(day) } : null)
+  const days = named?.days ?? (day ? { from: day, to: day, label: labelOf(day, of) } : null)
   const around = days && daysAround(days, ask.back!)
   return around ? { ...ask, days: around, back: null } : null
 }

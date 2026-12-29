@@ -53,7 +53,8 @@ export const CUES: CueLines[] = [
     trades: ['typed 5 instead of 2, deleted it, long 2 mes at 7308 out 7313', 'short 7331 out 7324, never opened the ticket for the runner']
   },
   {
-    cue: 'without me', why: 'froze',
+    // That it went without him is no reason: he gives none here.
+    cue: 'without me', why: 'said',
     passed: [p('that 7324 short went 18 without me', 'short', 7324), p('had the long at 7299.5 marked, watched it go from the couch', 'long', 7299.5), p('the short at 7342 worked and i watched it from the sidelines', 'short', 7342)],
     trades: ['short 7324 out 7318, it went 12 more without me', 'long 7300 out 7306, back on the sidelines and watched it go to 7320']
   },

@@ -8,15 +8,19 @@
  * Every slot of a question has one check here and nowhere else, so an answer cannot read "after 10" its own way,
  * and a slot without a check does not compile.
  */
+import { CT } from '@shared/bias/clock'
 import { readFibs } from '@shared/reading/fib'
-import { passesIn, type PassWhy } from '@shared/reading/pass'
+import type { PassWhy } from '@shared/reading/pass'
+import { reasonIn } from '@shared/reading/reason'
 import { bookOf, calendarsOf } from '@shared/trades/book'
 import { isSaidOnly } from '@shared/trades/math'
 import { isLive } from '@shared/trades/query'
-import { weekdayOf } from '@shared/trades/time'
+import { journalClock, momentOf, weekdayOf } from '@shared/trades/time'
 import { joinTwins } from '@shared/trades/twins'
 import type { Book, DayKey, Direction, Entry, EntryData, Hundredths, JournalConfig } from '@shared/trades/types'
+import { typedOn } from '../clock'
 import type { Row, Table } from '../findings/table'
+import type { Told } from '../notes/told'
 import { EMPTY as NOTHING, isSet, type Filters } from './types'
 import { SESSION_LEVEL } from './words'
 
@@ -53,6 +57,17 @@ export interface Passed extends Idea {
   why: Exclude<PassWhy, 'said'> | null
   /** How far he wrote it went after, in hundredths of a point. */
   ran: Hundredths | null
+  /** How far he wrote it went the other way ("glad i didnt take the long, it dumped 30"): nothing he missed, and in no count of it. */
+  against: Hundredths | null
+  /** Where a note tells of it, when his journal does not have it: `id` and `entry.id` are the note's then, opened with notes/told.ts `openTold`. */
+  note: Told | null
+}
+/** A trade he took by a note of his that his journal does not have: in no figure. */
+export interface Wrote extends Pick<Idea, 'id' | 'day' | 'minute' | 'side' | 'symbol'> {
+  /** Several told as one ("took 3 and lost"). */
+  count: number
+  outcome: 'win' | 'loss' | 'breakeven' | null
+  note: Told
 }
 
 const TICK = 25
@@ -164,44 +179,71 @@ export function takenOf(table: Table, entries: readonly Entry[], config: Journal
   })
 }
 
-/** "14 pts", "10 points no me", "went 22 without me": the last thing he says of one he let go, and never his stop, a target or what he was up. */
-const FAR = /(?:^|[.,;!\n]\s*|\b(?:went|ran|run|moved|dropped|ripped|flew|popped|dumped|missed(?: out on)?|left|another|for)\s+(?:(?:like|about|another|almost|a|the|over)\s+)*)(\d{1,3}(?:\.\d+)?)\s*(?:pts?|points?|handles?)\b(?!\s*(?:stop|target|risk|sl|tp|away|from|off|of (?:risk|room|heat)|below|above|up|down|room|to\b))/gi
-/** What he wrote on a setup he let go: why, and how far it went. */
-const said = new WeakMap<EntryData, Pick<Passed, 'why' | 'ran'>>()
-function reasonOf(data: EntryData): Pick<Passed, 'why' | 'ran'> {
-  const known = said.get(data)
-  if (known) return known
-  const reads = passesIn(data.rawText, { instrument: data.instrument })
-  const felt = new Set(data.states.map((state) => state.id))
-  const why = felt.has('fearful') ? 'fear' : felt.has('hesitant') ? 'froze' : (reads.find((pass) => pass.why !== 'said')?.why ?? null)
-  const after = reads.find((pass) => pass.after !== null)?.after ?? [...data.rawText.matchAll(FAR)].map((m) => Number(m[1])).at(-1) ?? null
-  const found = { why: why === 'said' ? null : why, ran: after === null ? null : Math.round(after * 100) }
-  said.set(data, found)
-  return found
+/** What his words say of one he let go, or of a trade only his notes tell of. */
+export function passOf(entry: Entry, zone: string, note: Told | null = null): Passed {
+  const { data } = entry
+  const books = calendarsOf(data)
+  const setup = data.setup !== null && data.origins.setup?.from !== 'default' ? [data.setup] : []
+  const { why, ran: went } = note ?? reasonIn(data)
+  return {
+    id: entry.id,
+    day: data.day,
+    minute: minuteOf(data, zone),
+    side: data.direction,
+    symbol: data.origins.instrument?.from === 'default' ? null : data.instrument,
+    // His notes belong to neither calendar: one told there is in the answer whichever he names.
+    books: note || books.length > 1 ? 'both' : books[0]!,
+    entry,
+    note,
+    ...ideaOf(entry, [...setup, ...data.confluences.filter((item) => item.origin?.from !== 'default').map((item) => item.id)]),
+    why,
+    ran: went !== null && went > 0 ? went : null,
+    against: went !== null && went < 0 ? -went : null
+  }
 }
-
-/** The setups he saw and did not take, oldest first; the same one in both calendars once. */
-export function passedOf(entries: readonly Entry[], config: JournalConfig, until: DayKey): Passed[] {
-  return joinTwins(entries, bookOf(config.ui))
-    .filter((entry) => isLive(entry) && entry.data.missed && entry.data.kind === 'trade' && entry.data.day <= until)
-    .map((entry): Passed => {
-      const { data } = entry
-      const books = calendarsOf(data)
-      const setup = data.setup !== null && data.origins.setup?.from !== 'default' ? [data.setup] : []
+/** The minute he wrote it as he traded, when he named no time: said as "written 9:34", and in no count by the hour. */
+export const writtenAt = ({ note }: { note: Told | null }): number | null => (note?.timeFrom === 'written' ? journalClock(note.at[0]!.ref.at, CT).minutes : null)
+/** The minute he named, on Chicago's clock as every time in Q's words, whatever clock (`zone`) his journal is kept on. */
+export function minuteOf({ day, entryMin, origins, imported }: Pick<EntryData, 'day' | 'entryMin' | 'origins' | 'imported'>, zone: string): number | null {
+  if (entryMin === null || origins.entryMin?.from === 'default') return null
+  if (zone === CT) return entryMin
+  // A platform's file brings the moment itself, kept in minutes on the journal's clock.
+  if (imported && entryMin === journalClock(imported.tIn, zone).minutes) return journalClock(imported.tIn, CT).minutes
+  return typedOn(zone) === CT ? entryMin : journalClock(momentOf(day, entryMin, zone), CT).minutes
+}
+const whenOf = (pass: Passed): number => pass.minute ?? writtenAt(pass) ?? 1440
+/** He said that of it himself: scared, or that he froze. One he was scared on and hesitated has both words. */
+export const saysWhy = ({ why, entry }: Pick<Passed, 'why' | 'entry'>, fear: 'fear' | 'froze'): boolean => why === fear || !!entry?.data.states.some(({ id }) => id === (fear === 'fear' ? 'fearful' : 'hesitant'))
+/** The setups he saw and did not take, oldest first, each once: his journal's, and what his notes (`told`) tell of that the journal does not have. */
+export function passedOf(entries: readonly Entry[], config: JournalConfig, until: DayKey, told: readonly Told[] = []): Passed[] {
+  const zone = config.profile.timeZone
+  return [
+    ...joinTwins(entries, bookOf(config.ui))
+      .filter((entry) => isLive(entry) && entry.data.missed && entry.data.kind === 'trade')
+      .map((entry) => passOf(entry, zone)),
+    ...told.filter(({ kind, known }) => kind === 'missed' && known === null).map((one) => passOf(one.entry, zone, one))
+  ]
+    .filter(({ day }) => day <= until)
+    .sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : whenOf(a) - whenOf(b)))
+}
+/** The trades his notes tell of that his journal does not have, oldest first. */
+export const wroteOf = (told: readonly Told[], until: DayKey, zone: string): Wrote[] =>
+  told
+    .filter(({ kind, known, entry: { data } }) => kind === 'taken' && known === null && data.day <= until)
+    .map((note) => {
+      const { data } = note.entry
+      const outcome = data.outcome === 'win' || data.outcome === 'loss' || data.outcome === 'breakeven' ? data.outcome : null
       return {
-        id: entry.id,
+        id: note.id,
         day: data.day,
-        minute: data.origins.entryMin?.from === 'default' ? null : data.entryMin,
+        minute: note.timeFrom === 'said' ? minuteOf(data, zone) : null,
         side: data.direction,
         symbol: data.origins.instrument?.from === 'default' ? null : data.instrument,
-        books: books.length > 1 ? 'both' : books[0]!,
-        entry,
-        ...ideaOf(entry, [...setup, ...data.confluences.filter((item) => item.origin?.from !== 'default').map((item) => item.id)]),
-        ...reasonOf(data)
+        count: data.kind === 'run' ? (data.tradeCountMin ?? 1) : 1,
+        outcome,
+        note
       }
     })
-    .sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : (a.minute ?? 1440) - (b.minute ?? 1440)))
-}
 
 /** The trades he told Q that no file has: they are in no count. */
 export const toldOf = (entries: readonly Entry[], until: DayKey): Entry[] => entries.filter((entry) => isLive(entry) && entry.data.day <= until && !entry.data.missed && isSaidOnly(entry.data))

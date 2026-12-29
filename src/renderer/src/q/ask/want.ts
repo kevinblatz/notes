@@ -143,7 +143,7 @@ const meaning: Group = ({ is, mine, found, words }) => {
   return undefined
 }
 
-const COMING = /^(?:tomorrow|next week|next month)$/
+const COMING = /^(?:tomorrow|next week|next month|next weekend)$/
 const PRICE = 'M|price|the market|market|it|we|they|this'
 const WILL_DO = '(?:going to|headed|heading|about to|going (?:up|down|higher|lower)|bullish|bearish|go\\b|hold|bounce|break|reverse|hit|reach|tap|run|be\\b|continue|drop|rip|dump|pump|close|fill|S|Y)'
 
@@ -191,6 +191,29 @@ const RULES = any(
 const HIS_LIMITS = any('cutoff|cut off|max trades|trades? limit|loss limit|daily (?:max|limit)|max loss')
 
 const isPassed = (q: Look): boolean => q.is(PASSED)
+
+/** "What am I doing good", and never one trade, one setup or one day of his: how that went is another question. */
+const DOING_GOOD = any(
+  '(?:what|anything|something|which things) (?:am|are|have|do) (?:i|we) (?:\\w+ )?(?:been )?(?:doing|do) (?:\\w+ )?(?:good|well|right|great)',
+  'am i doing (?:anything|something) (?:good|well|right)',
+  'what (?:is|has been) (?:going (?:good|well|right|great)|working)(?: for me)?(?: (?:lately|right now|now|these days|so far|D))*$',
+  '(?:what|which) (?:are|is) my strengths?',
+  'tell me (?:something|what i do) (?:good|well|right)'
+)
+/** Setups let go in ways the words for one do not have: "left on the table", unless he asks how much money, and "keep my eye open for". */
+const ON_THE_TABLE = any('(?:what|which|how many)(?: \\w+)* (?:leave|left|leaving)(?: \\w+)* on the table')
+const LEFT_MONEY = any('how (?:much|many) (?:money|dollars|cash)(?: \\w+)* (?:leave|left|leaving)(?: \\w+)* on the table')
+const EYE_OPEN = any('(?:keep|have) (?:my|an) eyes? (?:open|out|on|peeled)')
+const early: Group = ({ is, found }) => {
+  // "How much money did I leave on the table": on the ones he let go, unless he names a trade he was in.
+  if (is(LEFT_MONEY) && !found.trade && !found.outcome && !is(any('trades?|back'))) return 'passes'
+  if (is(ON_THE_TABLE) && !is(any('how much|money|dollars|points?|profit'))) return 'passes'
+  // "How far did they go": only what he was not in has gone anywhere without him.
+  if (is(any('how far (?:did|have|would) (?:they|those|these|the ones?)(?: \\w+){0,4} (?:go|gone|went|run|ran|move|moved)'))) return 'passes'
+  if (is(EYE_OPEN) && !is(any('price|level|market'))) return 'passes'
+  const narrowed = found.tags.length + found.sides.length + found.markets.length + found.clocks.length + found.weekdays.length + found.states.length + found.mistakes.length > 0 || found.trade !== null || found.last !== null
+  return is(DOING_GOOD) && !narrowed ? 'good' : undefined
+}
 
 const rules: Group = (q) => {
   const { is, says, found } = q
@@ -244,8 +267,8 @@ const MORE_OF = /\b(?:do|did|am|have|was) i (?:(?:even|ever|usually|really|alway
 const moreOf: Group = (q) => {
   const { is, found } = q
   const parted = twoSides(q) || found.order !== null || found.states.length + found.mistakes.length + found.weekdays.length + found.clocks.length + found.sides.length + found.markets.length + found.tags.length + found.books.length > 0
-  if (is(MORE_OF)) return parted || is(/\b(?:which|what)\b/) ? 'count' : undefined
-  return twoSides(q) && is(/^how many\b/) && !is(any('G|won|win|lose|lost|worked|paid|percent|days?|weeks?|points?|r')) ? 'count' : undefined
+  if (is(MORE_OF) && !isPassed(q)) return parted || is(/\b(?:which|what)\b/) ? 'count' : undefined
+  return twoSides(q) && !isPassed(q) && is(/^how many\b/) && !is(any('G|won|win|lose|lost|worked|paid|percent|days?|weeks?|points?|r')) ? 'count' : undefined
 }
 
 const hisCall: Group = ({ is, found }) => {
@@ -316,7 +339,7 @@ const WROTE = [
 const NOTES = [
   any(`what (?:did|have|was|were|do|am|had) i (?:\\w+ )?(?:${WROTE})`),
   any('(?:what|when|where) (?:else )?i (?:said|say|wrote|write|noted|told (?:you|myself))'),
-  any('notes?|wrote|written|write|lessons?|my head|headspace|do you remember|i told you|i was (?:thinking|feeling)|where i (?:said|wrote|noted)'),
+  any('notes?|wrote|written|write|lessons?|my (?:head|mind)|headspace|do you remember|i told you|i was (?:thinking|feeling)|where i (?:said|wrote|noted)'),
   any('(?:did|have|was) i (?:ever |even |also )*(?:say|said|mention|mentioned|note|noted|call|called|bullish|bearish|feeling|thinking|promise|promised)'),
   any('(?:my|the|any|a) (?:plan|bias|ideas?|thoughts?|lessons?|mindset|mood|journal|gameplan|game plan|levels|read|take|view|outlook|call|write ?ups?)'),
   any('how (?:was|did) i (?:feel|feeling|sleep|slept)', 'how (?:much|long|many hours) did i sleep'),
@@ -514,7 +537,7 @@ const record: Group = ({ is, found }) => {
   return is(any('record|stats?|statistics|win rate|hit rate|scalps?|pnl|profit(?:able|s)?|results?|performance|numbers|net|gross|fees?|commissions?|made|make|making|lost|losing|winning|doing|do i do|did i do|how am i|trades?|setups?|green|red|win|wins|up|down|percent|percentage|total|overall')) ? 'record' : null
 }
 
-const GROUPS: readonly Group[] = [said, meaning, ahead, rules, moreOf, hisCall, account, passes, notes, biggest, weighed, sizeAndAverage, why, ranked, recap, record]
+const GROUPS: readonly Group[] = [said, meaning, ahead, early, rules, moreOf, hisCall, account, passes, notes, biggest, weighed, sizeAndAverage, why, ranked, recap, record]
 
 // ---------------------------------------------------------------- what he wants to hear of them
 
@@ -534,7 +557,7 @@ export function measureOf(line: Line, want: Want): Measure | null {
   const marked = short(line.text)
   // "Up at any point" asks for no points.
   const text = line.text.replace(/\bat (?:any|some|one|what|this|that) point\b/g, '')
-  if (want === 'passes') return any('cost|costs|costing|on the table').test(text) ? 'cost' : any('work|works|worked|working|hit|run|ran|won|win|winners?|wins|paid|pay|gone|went|do after|did after|happened after|Y|G').test(short(text)) ? 'ended' : null
+  if (want === 'passes') return any('cost|costs|costing|on the table').test(text) ? 'cost' : any('how far|work|works|worked|working|hit|run|ran|won|win|winners?|wins|paid|pay|gone|went|do after|did after|happened after|Y|G').test(short(text)) ? 'ended' : null
   if (want === 'quote') return any('learn|learned|learnt|lessons?|figured? out|(?:keep|always) (?:telling|saying|writing|repeating)|(?:tell|remind) myself').test(text) ? 'lessons' : any('ideas?').test(text) ? 'ideas' : null
   if (want === 'biggest') {
     if (any('streaks?|in a row|consecutive|straight').test(text)) return 'streak'

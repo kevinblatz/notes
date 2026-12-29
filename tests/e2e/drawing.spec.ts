@@ -684,7 +684,7 @@ test('after a button in the selection bar was used, moving the keyboard to the t
   await expect(bubble).toBeHidden()
 
   // It still comes back for the next selection.
-  await editorBody(page).click()
+  await editorBody(page).locator('p').first().click()
   await page.keyboard.press('End')
   await page.keyboard.press('Control+Shift+ArrowLeft')
   await expect(bubble).toBeVisible()

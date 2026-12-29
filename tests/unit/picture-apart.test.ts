@@ -94,6 +94,7 @@ describe('no line passes to another picture by itself', () => {
     ['one of two charts dragged away goes alone', ['P1', 'P2', 'a', '_', 'c'], (e) => drag(e, 'P1', null), 'P2 / a / _ / c / P1 / _'],
     ['a bare chart takes its empty line along', ['P1', '_', 'P2', 'a'], (e) => drag(e, 'P1', null), 'P2 / a / P1 / _'],
     ['a bare one put right on top of a loose line: that line is its words', ['a', '_', 'b', '# H', 'P1', 'P2', 'x'], (e) => drag(e, 'P1', 'b'), 'a / _ / P1 / b / # H / P2 / x'],
+    ['put above the empty line over a loose one it stands by itself', ['P1', 'a', '_', 'b', 'P2', 'P3', 'x'], (e) => drag(e, 'P2', '_'), 'P1 / a / P2 / _ / _ / b / P3 / x'],
     ['but never a line of another chart', ['P1', 'a', 'b', '# H', 'P2', 'P3', 'x'], (e) => drag(e, 'P2', 'b'), 'P1 / a / P2 / _ / _ / b / # H / P3 / x']
   ])('%s', (_name, note, act, want) => {
     const editor = open(...note)
@@ -159,7 +160,7 @@ describe('where a new picture goes', () => {
   test('in the middle of a line: both halves stay, the second apart', () => {
     const editor = open('P1', 'swept low')
     caret(editor, 'swept low', 5)
-    expect(put(editor, 7)).toBe('P1 / swept / P7 / _ / _ /  low')
+    expect(put(editor, 7)).toBe('P1 / swept / P7 / _ / _ / low')
   })
   test('under a bare one, on its empty line: one set, unless that one is long ago', () => {
     const late = open('P1', '_')

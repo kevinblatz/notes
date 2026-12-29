@@ -60,7 +60,12 @@ const TAKEN = [
   '10:22 mes short 6174 covered 6170 bored',
   'long 6133 2 cons, out 6131 bc i panicked',
   'took one more long at 6129 even tho i was done, stopped at 6125',
-  'today i longed 6136.5 at 8:41 and closed it at 6144'
+  'today i longed 6136.5 at 8:41 and closed it at 6144',
+  // How it went, and no number.
+  'lost one forcing a long that never set up',
+  'lost on a long, forced it',
+  'got stopped on a short at 9:41, pure fomo',
+  'won a short off the pdh sweep'
 ]
 const LET_GO = [
   'didnt take the 9:12 long, got scared',
@@ -80,10 +85,28 @@ const LET_GO = [
   'couldnt pull the trigger on the 9:05 long',
   'let the 10:12 long go, already had 2 losses',
   'yo i skipped the 8:55 short',
-  'got scared and let the long at 6124 go'
+  'got scared and let the long at 6124 go',
+  // Said without "log", without a time or a price, and by any name.
+  'missed setup was a raid on ny high then a drop to the open, 35 points',
+  'missed trade was sweep of pdl then back up',
+  'that long i missed ran 60 points',
+  'the short i let go was off the 15m breaker',
+  'the one i didnt take went 44, short off onh',
+  'missed another long, swept onl',
+  'also missed a short at 10:20',
+  'setup i skipped today was the 5m gap long',
+  'long at 9:36 worked perfect but i wasnt in it',
+  'missed the long at 9:05, if it comes back ill take it'
 ]
 const TWO = ['long 6142 out 6149, then short 6151 stopped 6155', 'short mes 6181 out 6174 and a long 6172 out 6179.5']
 const ASKED = [
+  'did i miss a long today?',
+  'which longs did i miss',
+  'what did i miss',
+  'how many trades did i miss this week',
+  'show me the longs i missed',
+  'is a missed trade worse than a loss',
+  'the long i missed',
   'how did the 9:12 long do',
   'how come i was short by 10:05',
   'did i get stopped on the 6175 short',
@@ -205,6 +228,17 @@ describe('what he tells Q, and what he asks it', () => {
     const none = (line: string): boolean => noTradeIn(line, speller, config, at(DAY, '15:30'))
     expect(['no trades today', 'no trade today, just watched', 'tomorrow', 'i had no trades', 'didnt trade today', 'took no trades'].map(none)).toEqual(Array(6).fill(true))
     expect(['long mes after the sweep, felt rushed', 'felt uncertain', 'no trade on the 9:12 long, got scared', 'short 6181 out 6174, no trades after that'].map(none)).toEqual(Array(4).fill(false))
+  })
+  it('a setup let go that the day has gets the words, and another one is kept beside it', () => {
+    let data = { ...newEntryData(at(DAY, '9:50'), config), draft: false, day: DAY, missed: true, rawText: 'missed a long at 8:41, sweep of london low' }
+    data = setByHand(setByHand(data, 'direction', 'long', config), 'entryMin', 8 * 60 + 41, config)
+    const entry: Entry = { id: 'the 8:41', data, revision: 1, createdAt: 0, updatedAt: 0, deletedAt: null }
+    const told = (line: string): Telling | null => tellsTrade(line, dayTradesFor([entry], DAY, config), dayContextFor(DAY, [entry], config, { speller }))
+    for (const line of ['that long i missed ran 60 points', 'the long i missed at 8:41 was clean', 'the trade i missed was that london low sweep']) expect(told(line), line).toEqual({ kind: 'more', id: 'the 8:41', asked: '' })
+    for (const line of ['missed another long at 9:12, swept asia low', 'missed a long at 9:12, swept asia low', 'missed a long, asia low sweep', 'missed a short at 8:44', 'also missed a long off the 1h breaker']) {
+      expect(told(line), line).toMatchObject({ kind: 'new', pieces: [{ missed: true }] })
+    }
+    for (const line of ['did i miss a long today?', 'which longs did i miss', 'that long i missed', 'why did i miss the 8:41 long']) expect(told(line), line).toBeNull()
   })
   it('more of a trade the day has is no other one', () => {
     let data = { ...newEntryData(at(DAY, '9:50'), config), draft: false, day: DAY, rawText: 'short mes 6188 at 9:42' }

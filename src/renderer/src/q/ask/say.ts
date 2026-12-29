@@ -10,16 +10,17 @@
  *   dayWords, clockWords  "today", "Tuesday" this last week, "Nov 5" · "8:47"
  *   tradeWords            "Tuesday’s 9:24 long", "the 8:44 MNQ short on Nov 5"
  */
+import { ctParts } from '@shared/bias/clock'
 import { dayName } from '@shared/timeWindow'
 import { BOOK_NAME } from '@shared/trades/book'
 import { addDays, weekdayOf } from '@shared/trades/time'
-import type { Book, DayKey } from '@shared/trades/types'
+import type { Book, DayKey, Entry } from '@shared/trades/types'
 import { capital, onlySoFar } from '../findings/level'
 import { chooseBasis, evenWords, moneyOf, totals, valueText, type Basis, type Totals } from '../insights/model'
 import { enough, rate } from '../sample'
 import type { Of } from './of'
 import { scopeOf, tagName } from './scope'
-import { pick, type Idea, type Passed, type Picked, type Taken } from './trades'
+import { minuteOf, pick, type Idea, type Passed, type Picked, type Taken } from './trades'
 import { FILTER_SLOTS, isSet, type Ask, type Filters } from './types'
 import type { Days } from './when'
 
@@ -57,13 +58,56 @@ export function askedOf(ask: Ask, filters: Partial<Filters> = ask): Partial<Filt
 }
 
 /** Before his first file there is nothing to count, and what he told Q waits for it. */
-export const notYet = (of: Of): string => (of.told.length ? `Nothing from your file yet. You told me about ${count(of.told.length, 'trade')}, and I count ${of.told.length === 1 ? 'it' : 'them'} once that file is in.` : 'There’s no trade in your journal yet.')
+export const notYet = (of: Of, told = ''): string => (told && !of.told.length ? 'No trades in your journal yet.' : of.told.length ? `Nothing from your file yet. You told me about ${count(of.told.length, 'trade')}, and I count ${of.told.length === 1 ? 'it' : 'them'} once that file is in.` : 'There’s no trade in your journal yet.')
+const DID: Readonly<Record<'win' | 'loss' | 'breakeven', string>> = { win: 'won', loss: 'lost', breakeven: 'got out of even' }
+const FEW = 3
+/** "Your notes tell of a short you lost.": trades he took by his notes that his journal does not have, and `passes`, the setups he let go. Never a figure. */
+export function notesTell(days: Days | null, of: Of, passes = false): string {
+  const on = ({ day }: { day: DayKey }): boolean => !days || (day >= days.from && day <= days.to)
+  const rows = of.wrote.filter(on)
+  const gone = passes ? of.passed.filter((pass) => pass.note && on(pass)).length : 0
+  // A few are told by what they were; of many it is how many.
+  const took = rows.reduce((sum, { count: n }) => sum + n, 0)
+  if (took > FEW) return `Your notes tell of ${took} you took${gone ? ` and ${gone} you let go` : ''}.`
+  const kinds = new Map<string, { one: string; many: string; n: number }>()
+  for (const { side, outcome, count: n } of rows) {
+    const did = outcome ? DID[outcome] : 'took'
+    const kind = kinds.get(`${side} ${did}`) ?? { one: `a ${side ?? 'trade'} you ${did}`, many: `${side ?? 'trade'}s you ${did}`, n: 0 }
+    kinds.set(`${side} ${did}`, { ...kind, n: kind.n + n })
+  }
+  const said = [...kinds.values()].map(({ one, many, n }) => (n === 1 ? one : `${n} ${many}`))
+  if (gone) said.push(gone === 1 ? 'a setup you let go' : `${gone} setups you let go`)
+  return said.length ? `Your notes tell of ${listed(said)}.` : ''
+}
+/** "No trade in your journal today yet." */
+export const noneOn = (day: DayKey, of: Of): string => `No trade in your journal ${onDay(day, of) === 'today' ? 'today yet' : onDay(day, of)}.`
+/** The date in Chicago, or the trading day where that is ahead of it: on a Saturday the last session is Friday's, and Saturday is here all the same. */
+export const lastDate = ({ now, today }: Pick<Of, 'now' | 'today'>): DayKey => {
+  const { day } = ctParts(now)
+  return today > day ? today : day
+}
+/** "No market over the weekend.": of a Saturday and a Sunday that are here, with nothing of his on them all the same. */
+export function closed({ from, to, label, part }: Days, of: Of): string {
+  if (weekdayOf(from) % 6 !== 0 || weekdayOf(to) % 6 !== 0 || to > addDays(from, 1) || from > ctParts(of.now).day) return ''
+  const on = (one: { day: DayKey }): boolean => one.day >= from && one.day <= to
+  if (of.taken.some(on) || of.passed.some(on) || of.wrote.some(on) || of.told.some(({ data }) => on(data))) return ''
+  const evening = !part && weekdayOf(to) === 0 && of.taken.some(({ day, minute }) => day === addDays(to, 1) && (minute ?? 0) >= 17 * 60)
+  return say(`No market ${scopeOf({ days: { from, to, label } }, of.config)}.`, evening && 'What you took that Sunday evening counts as Monday’s.')
+}
 /** Days his journal does not have: still to come, or before its first. */
 export function outside(days: Days | null, of: Of): string {
-  if (of.starts === null) return notYet(of)
+  const off = days && closed(days, of)
+  if (off) return off
+  if (days && days.from > lastDate(of) && of.starts !== null) return `${capital(days.label)} isn’t here yet.`
+  // His notes are looked at only where they are said: an answer without them need not wait for them (chat.ts).
+  if (of.starts !== null && (!days || days.to >= of.starts)) return ''
+  const told = notesTell(days, of, true)
+  // The notes of a whole day say nothing of its evening.
+  if (of.starts === null && days?.part) return `No trade in your journal ${scopeOf({ days }, of.config)}.`
+  if (of.starts === null) return say(told && days && days.from === days.to ? noneOn(days.from, of) : notYet(of, told), told)
   if (!days) return ''
-  if (days.from > of.today) return `${capital(days.label)} isn’t here yet.`
-  return days.to < of.starts ? `I don’t have ${days.label}. Your journal starts ${dateOf(of.starts, of.today)}.` : ''
+  const first = dateOf(of.starts, of.today)
+  return told ? say(`Your journal starts ${first}, after ${days.label}.`, told) : `I don’t have ${days.label}. Your journal starts ${first}.`
 }
 const TH = ['th', 'st', 'nd', 'rd']
 /** "I only have it from the 9th.": a stretch that began before his journal did. */
@@ -164,21 +208,31 @@ export const under = (scope: string, words: string): string => (scope ? `${capit
 export const listed = (items: readonly string[]): string => (items.length < 2 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`)
 export const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`
 export const times = (n: number): string => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`)
+/** Why he let one go, in his words. */
+export const WHY_WORDS: Readonly<Record<NonNullable<Passed['why']>, string>> = { fear: 'scared', froze: 'hesitated', doubt: 'not sure of it', choice: 'on purpose', noFill: 'never filled', neverCame: 'price never came', away: 'too late or away' }
 const SPELLED = ['None', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve']
 /** A count that starts a sentence: "Four", "13". */
 export const spelled = (n: number): string => SPELLED[n] ?? String(n)
 
+/** Some of his words, cut out of a sentence, as they can stand by themselves: "passed on the long at 9:31 and" loses its "and". */
+export const byItself = (words: string): string => words.replace(/\s+/g, ' ').trim().replace(/^(?:(?:and|then|but|also|so)\b[\s,]*)+/i, '').replace(/[\s,;:]+(?:and|then|but|also|or)?$/i, '')
+
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const
 /** "Nov 5"; with the year when it is not today's. */
 export const dateOf = (day: DayKey, today: DayKey): string => dayName(day).replace(/^\S+ /, '') + (day.slice(0, 4) === today.slice(0, 4) ? '' : `, ${day.slice(0, 4)}`)
-/** By its name in the last week, else by its date. */
-export function dayWords(day: DayKey, today: DayKey): string {
-  if (day === today) return 'today'
-  if (day === addDays(today, -1)) return 'yesterday'
-  return day < today && day > addDays(today, -7) ? WEEKDAYS[weekdayOf(day)]! : dateOf(day, today)
+/**
+ * By its name in the last week, else by its date. By the date in Chicago, not the trading day: at 7 in the evening this
+ * morning's long is still today's, and on a Saturday Friday's is yesterday's. An evening trade is of the next trading day,
+ * and is today's too.
+ */
+export function dayWords(day: DayKey, { now, today }: Pick<Of, 'now' | 'today'>): string {
+  const date = ctParts(now).day
+  if (day === date || (day === today && today > date)) return 'today'
+  if (day === addDays(date, -1)) return 'yesterday'
+  return day < date && day > addDays(date, -7) ? WEEKDAYS[weekdayOf(day)]! : dateOf(day, date)
 }
 /** "today", "on Tuesday", "on Nov 5". */
-export const onDay = (day: DayKey, today: DayKey): string => dayWords(day, today).replace(/^(?=[A-Z])/, 'on ')
+export const onDay = (day: DayKey, of: Pick<Of, 'now' | 'today'>): string => dayWords(day, of).replace(/^(?=[A-Z])/, 'on ')
 export const clockWords = (minute: number | null): string => (minute === null ? '' : `${Math.floor(minute / 60) % 12 || 12}:${String(minute % 60).padStart(2, '0')}`)
 export { capital }
 
@@ -187,9 +241,28 @@ export function tradeWords(trade: Pick<Idea, 'day' | 'minute' | 'side' | 'symbol
   const noun = 'why' in trade ? 'setup' : 'trade'
   const several = new Set(of.taken.map((row) => row.symbol).filter(Boolean)).size > 1
   const what = [clockWords(trade.minute), several ? trade.symbol : null, trade.side ?? noun].filter(Boolean).join(' ')
-  const day = dayWords(trade.day, of.today)
+  const day = dayWords(trade.day, of)
   // Neither its time nor its side: "a setup", as nothing tells which.
   if (trade.minute === null && trade.side === null) return withDay ? `a ${what} ${/^(?:today|yesterday)$/.test(day) ? day : `on ${day}`}` : `a ${what}`
   if (!withDay) return `the ${what}`
   return /\d/.test(day) ? `the ${what} on ${day}` : `${day}’s ${what}`
 }
+/** Setups named one by one: those of which nothing tells one from the other as one, and never "the short and the short". "the 9:05 long, another long and two shorts". */
+export function inOne(words: readonly string[]): string[] {
+  const often = new Map<string, number>()
+  for (const one of words) often.set(one, (often.get(one) ?? 0) + 1)
+  const all = [...often]
+  const some = all.some(([, n]) => n > 1)
+  return all.flatMap(([one, n], at) => {
+    if (n === 1) {
+      return one.replace(/^the ((?:[A-Z0-9]+ )?(long|short))\b/, (whole, what: string, side: string) => {
+        const like = all.findIndex(([other], i) => i !== at && other.includes(` ${side}`))
+        return like >= 0 && like < at ? `another ${what}` : like >= 0 || some ? `a ${what}` : whole
+      })
+    }
+    const several = one.replace(/^(?:(?:the|a)|(\S+’s)) ((?:[A-Z0-9]+ )?)(long|short|setup)\b/, (_whole, day: string | undefined, market: string, what: string) => `${day ? `${day} ` : ''}${spelled(n).toLowerCase()} ${market}${what}s`)
+    return several === one ? new Array<string>(n).fill(one) : [several]
+  })
+}
+/** One he only told Q, by its time and side. */
+export const toldWords = ({ data }: Entry, of: Of): string => tradeWords({ day: data.day, minute: minuteOf(data, of.config.profile.timeZone), side: data.direction, symbol: data.instrument }, of)

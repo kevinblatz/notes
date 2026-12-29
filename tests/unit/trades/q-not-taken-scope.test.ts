@@ -113,8 +113,19 @@ describe('"I didn’t take it" in the next sentence points back at the setup tol
   })
 
   it('only one sentence back: a sentence between keeps the trade told before it', () => {
-    expect(box('MES short 6915.5. Was scared. Didnt take it.').data).toMatchObject({ missed: false, instrument: 'MES', direction: 'short', entryPrice: 691550 })
-    expect(day('MES short 6915.5. Was scared. Didnt take it.')).toEqual([['short', 691550, null]])
+    expect(box('MES short 6915.5. Lunch was good. Didnt take it.').data).toMatchObject({ missed: false, instrument: 'MES', direction: 'short', entryPrice: 691550 })
+    expect(day('MES short 6915.5. Lunch was good. Didnt take it.')).toEqual([['short', 691550, null]])
+  })
+
+  it('but where that sentence says he was scared, it is one breath, and he was not in it', () => {
+    for (const text of ['MES short 6915.5. Was scared. Didnt take it.', 'mes short 6915.5 too scared', 'mes short 6915.5, froze']) {
+      expect(box(text).data, text).toMatchObject({ missed: true, ...NO_TRADE })
+      expect(day(text), text).toEqual([])
+    }
+    for (const text of ['MES short 6915.5, scared, out 6912', 'mes short 6915.5, chickened out at 6912']) {
+      expect(box(text).data, text).toMatchObject({ missed: false, direction: 'short', entryPrice: 691550, exitPrice: 691200 })
+      expect(day(text), text).toEqual([['short', 691550, 691200]])
+    }
   })
 })
 

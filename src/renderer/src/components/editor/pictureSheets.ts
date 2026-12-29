@@ -6,15 +6,17 @@
  * thousands of blocks. So only the exceptions have one, and only what a change touched is drawn anew.
  */
 import type { Node as PMNode } from '@tiptap/pm/model'
-import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
+import { NodeSelection, Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { pictureSets, type BlockKind } from '@shared/pictureWords'
-import { blockStart, kindIn, kindsIn } from './pictureWords'
+import { blockStart, kindIn, kindsIn, sheetAt } from './pictureWords'
 
 export interface Sheets {
   kinds: readonly BlockKind[]
-  /** The empty line the caret stands on right under words, or -1: on a sheet, it is part of the sheet for as long as the caret is there. */
+  /** The empty line the caret stands on right under a sheet, or -1: what he writes there is on it, so the line is part of the sheet for as long as the caret is there. */
   caret: number
+  /** The first picture of the sheet he writes on, or -1: that one alone shows it. */
+  here: number
   /** Most blocks lie on sheets: the note says so itself, and the marked ones are those that do not. */
   most: boolean
   classes: readonly string[]
@@ -38,28 +40,38 @@ function kindsAfter(kinds: readonly BlockKind[], before: PMNode, doc: PMNode): r
   return [...kinds.slice(0, head), ...now, ...kinds.slice(kinds.length - tail)]
 }
 
-function caretLine({ selection }: EditorState, kinds: readonly BlockKind[]): number {
-  if (!(selection instanceof TextSelection) || !selection.empty || selection.$from.depth !== 1) return -1
-  const index = selection.$from.index(0)
-  return kinds[index] === 'empty' && kinds[index - 1] === 'words' ? index : -1
+/** The empty line right under a sheet the caret is on, and the sheet he writes on, by its first picture; -1 for none. */
+function whereHeWrites({ selection }: EditorState, kinds: readonly BlockKind[]): Pick<Sheets, 'caret' | 'here'> {
+  const { $from, $to, empty } = selection
+  if (selection instanceof NodeSelection) return { caret: -1, here: sheetAt(kinds, $from.index(0)) }
+  if (!(selection instanceof TextSelection)) return { caret: -1, here: -1 }
+  const index = $from.index(0)
+  const here = sheetAt(kinds, index)
+  if (!empty) return { caret: -1, here: here === sheetAt(kinds, $to.index(0)) ? here : -1 }
+  const under = here >= 0 && $from.depth === 1 && kinds[index] === 'empty' && kinds[index - 1] !== 'picture' && kinds[index - 1] !== 'snapshot'
+  return { caret: under ? index : -1, here }
 }
 
 /**
  * The class of each block: `picset` on a sheet, with `picset-top` and `picset-foot` for its first
- * and last, and `picset-next` for the empty line under its words. Once most of the note lies on
+ * and last, and `picset-next` for the empty line under it. The sheet he writes on has `picset-here`
+ * on those two: a line down its side is drawn from the one to the other. Once most of the note lies on
  * sheets the note itself has `picsets`: then a block in the middle of a sheet needs none, and one
  * on no sheet has `picset-off`.
  */
-function classesFor(kinds: readonly BlockKind[], caret: number, wasMost: boolean): Pick<Sheets, 'most' | 'classes'> {
+function classesFor(kinds: readonly BlockKind[], { caret, here }: Pick<Sheets, 'caret' | 'here'>, wasMost: boolean): Pick<Sheets, 'most' | 'classes'> {
   const classes: string[] = kinds.map(() => '')
   let on = 0
-  for (const { pictures, words, end } of pictureSets(kinds)) {
+  for (const { pictures, end } of pictureSets(kinds)) {
     const top = pictures[0]!
-    const foot = words.length > 0 && caret === end ? end : end - 1
-    for (let index = top; index <= foot; index++) classes[index] = `picset${index === top ? ' picset-top' : ''}${index === foot ? ' picset-foot' : ''}`
+    const foot = caret === end ? end : end - 1
+    for (let index = top; index <= foot; index++) {
+      const ends = `${index === top ? ' picset-top' : ''}${index === foot ? ' picset-foot' : ''}`
+      classes[index] = `picset${ends}${ends && top === here ? ' picset-here' : ''}`
+    }
     on += foot - top + 1
     // It has the room of a line on the sheet already: the caret coming to it moves nothing.
-    if (words.length > 0 && foot < end && kinds[end] === 'empty') classes[end] = 'picset-next'
+    if (foot < end && kinds[end] === 'empty') classes[end] = 'picset-next'
   }
   // Not back and forth at every Enter when it is about half.
   const most = on > kinds.length * (wasMost ? 0.4 : 0.6)
@@ -135,18 +147,18 @@ export const pictureSheets = (): Plugin<Sheets> =>
     state: {
       init: (_config, state) => {
         const kinds = kindsIn(state.doc)
-        const caret = caretLine(state, kinds)
-        const { most, classes } = classesFor(kinds, caret, false)
-        return { kinds, caret, most, classes, drawn: draw(state.doc, classes) }
+        const writes = whereHeWrites(state, kinds)
+        const { most, classes } = classesFor(kinds, writes, false)
+        return { kinds, ...writes, most, classes, drawn: draw(state.doc, classes) }
       },
       apply: (tr, value, old, state) => {
         if (!tr.docChanged && !tr.selectionSet) return value
         const kinds = tr.docChanged ? kindsAfter(value.kinds, old.doc, state.doc) : value.kinds
-        const caret = caretLine(state, kinds)
-        const same = kinds === value.kinds && caret === value.caret
+        const writes = whereHeWrites(state, kinds)
+        const same = kinds === value.kinds && writes.caret === value.caret && writes.here === value.here
         if (same && !tr.docChanged) return value
-        const { most, classes } = same ? value : classesFor(kinds, caret, value.most)
-        return { kinds, caret, most, classes, drawn: redraw(value, tr, state.doc, classes) }
+        const { most, classes } = same ? value : classesFor(kinds, writes, value.most)
+        return { kinds, ...writes, most, classes, drawn: redraw(value, tr, state.doc, classes) }
       }
     },
     props: {

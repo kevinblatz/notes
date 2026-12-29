@@ -1,11 +1,12 @@
 /** What the panel says is what is so (components/syncWords.ts, engine.ts `state`). */
-import { mkdirSync, realpathSync } from 'node:fs'
+import { mkdirSync, readdirSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SyncState } from '@shared/sync/types'
 import { openSync } from '../../../src/main/sync/engine'
 import { foundPlaces } from '../../../src/main/sync/places'
-import { syncWords, troubleWords } from '../../../src/renderer/src/components/syncWords'
+import { Versions } from '../../../src/main/sync/versions'
+import { syncWords, troubleWords, versionWords } from '../../../src/renderer/src/components/syncWords'
 import { cleanupTempDirs, tempDir } from '../helpers'
 import { Computer } from './computer'
 import { two } from './loss-made'
@@ -49,6 +50,35 @@ describe('how it stands, from the engine', () => {
       await pc.tick()
       expect(says()).toContain('Syncing is stopped on your Mac.')
       expect(says()).not.toContain('Same as')
+    }))
+
+  it('which version is where: one that was updated tells the other by itself, and nothing is sent again after that', () =>
+    two(() => undefined, async ({ pc, mac, rounds }) => {
+      const says = (c: typeof pc): string => versionWords(c.sync!.state())
+      await rounds()
+      expect([says(pc), says(mac)]).toEqual(['Version 1.1.1 on both.', 'Version 1.1.1 on both.'])
+      await pc.close()
+      pc.app = '1.2.0'
+      await pc.open()
+      await rounds()
+      expect(says(pc)).toBe('Version 1.2.0 here, 1.1.1 on your Mac. Put the newer one on your Mac too.')
+      expect(says(mac)).toBe('Version 1.1.1 here, 1.2.0 on your PC. Put the newer one on this computer too.')
+      await mac.close()
+      mac.app = '1.2.0'
+      await mac.open()
+      await rounds()
+      expect([says(pc), says(mac)]).toEqual(['Version 1.2.0 on both.', 'Version 1.2.0 on both.'])
+      // Linked by 1.1.0, which did not keep the version of the other: the state that is there already says it.
+      await mac.close()
+      const record = new Versions(join(mac.dir, 'sync.db'))
+      record.set('peers', Object.fromEntries(Object.entries(record.get<Record<string, { app?: string }>>('peers')!).map(([id, { app: _app, ...peer }]) => [id, peer])))
+      record.close()
+      await mac.open()
+      await mac.tick()
+      expect(says(mac)).toBe('Version 1.2.0 on both.')
+      const sent = readdirSync(join(pc.cloudDir, 'Trading Notes Sync', 'computers'), { recursive: true }).sort()
+      await rounds()
+      expect(readdirSync(join(pc.cloudDir, 'Trading Notes Sync', 'computers'), { recursive: true }).sort()).toEqual(sent)
     }))
 
   it('OneDrive is off on the PC: after a day both say since when, and where to look', () =>
@@ -146,6 +176,15 @@ describe('the words', () => {
     expect(syncWords(state({ checking: true }), 0)).toEqual(['Looking in OneDrive…'])
     expect(syncWords(state({ checking: true, peers: [{ id: 'm', name: 'Mac', lastTakenAt: null }] }), 0)).toEqual(['Looking in OneDrive for what is new…'])
     expect(syncWords(state({ unsent: true, peers: [{ id: 'm', name: 'Mac', lastTakenAt: null }] }), 0)).toEqual(['What you just wrote goes to OneDrive in a moment.'])
+  })
+
+  it('versions go by their numbers, and one that is not known is not guessed at', () => {
+    const at = (app: string | undefined, ...others: Array<string | undefined>): string => versionWords(state({ app, peers: others.map((one, i) => ({ id: `${i}`, name: i === 0 ? 'Mac' : 'other PC', lastTakenAt: null, ...(one ? { app: one } : {}) })) }))
+    expect(at('1.1.1')).toBe('Version 1.1.1.')
+    expect(at('1.1.1', undefined)).toBe('Version 1.1.1.')
+    expect(at('1.10.0', '1.9.0')).toBe('Version 1.10.0 here, 1.9.0 on your Mac. Put the newer one on your Mac too.')
+    expect(at('1.1.1', '1.1.1', '1.1.1')).toBe('Version 1.1.1 on all.')
+    expect(at(undefined, '1.1.1')).toBe('')
   })
 
   const DAY = 24 * 60 * 60 * 1000

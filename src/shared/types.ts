@@ -5,6 +5,7 @@
 import { DEFAULT_CANDLE_MINUTES, type CandleMinutes } from './candles'
 import { DEFAULT_HOTKEYS, type HotkeyBindings, type HotkeyId } from './hotkeys'
 import type { InstrumentKey, StopUnit } from './risk'
+import type { NotMissed } from './notMissed'
 import type { QMark } from './qSwitch'
 import type { SyncApplied, SyncPage, SyncState } from './sync/types'
 import type { Entry, EntryData } from './trades/types'
@@ -303,6 +304,8 @@ export interface SaveNoteInput {
    * collapsing, it is not an edit of his words.
    */
   q?: QMark
+  /** What he said of a setup Q read out of the note (shared/notMissed.ts): kept in extra too, and no edit of his words either. */
+  notMissed?: NotMissed
 }
 
 export type SaveNoteResult =

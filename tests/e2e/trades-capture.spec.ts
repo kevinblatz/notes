@@ -216,12 +216,14 @@ test('one trade with prices: hundredths, the market, the direction, R and the ac
   await hotkey(app, page)
   await log(page, SINGLE, SAID)
 
-  await expect.poll(async () => (await storedLog(app))[0]?.data.reader.applied.length).toBe(19)
+  await expect.poll(async () => (await storedLog(app))[0]?.data.reader.applied.length).toBe(20)
   const [entry] = await storedLog(app)
   expect(entry!.data).toMatchObject({ kind: 'trade', instrument: 'MES', direction: 'long', entryPrice: 610400, stopPrice: 609600, targetPrice: 612000, exitPrice: 612000, entryMin: 582, r: 200, outcome: 'win', contracts: 2, setup: 'silver-bullet', day: FRIDAY })
   expect(entry!.data.legs.map((leg) => leg.accountId)).toEqual(['acct-apex-e1', 'acct-apex-e2', 'acct-ts-50k'])
   expect(entry!.data.origins.entryPrice).toEqual({ from: 'words', key: 'entryPrice:610400' })
   expect(entry!.data.rules.filter((rule) => rule.answer === 'followed').map((rule) => rule.ruleId)).toEqual(['sweep-first', 'no-move-stop'])
+  // "after ssl got swept" is the sweep, and the level it was of.
+  expect(entry!.data.confluences.map((one) => one.id).sort()).toEqual(['fvg', 'mss', 'ssl', 'sweep'])
   expect(entry!.data.states.map((state) => state.id)).toContain('calm')
   // The words behind each value are kept with it (what lit the chips): the reader's spans are stored.
   expect(Object.keys(entry!.data.reader.spans).length).toBeGreaterThan(10)
@@ -590,7 +592,7 @@ test('once the line has settled nothing runs: no timer, no frame request, no ani
   const { app, page } = await openJournal({ accounts: true })
   await hotkey(app, page)
   await log(page, SINGLE, SAID)
-  await expect.poll(async () => (await storedLog(app))[0]?.data.reader.applied.length).toBe(19)
+  await expect.poll(async () => (await storedLog(app))[0]?.data.reader.applied.length).toBe(20)
   await page.waitForTimeout(2500) // the panel has come in and the writes are done
   await page.evaluate(() => {
     const w = window as unknown as Record<string, unknown> & { __idle?: { counts: Record<string, number>; restore: () => void } }

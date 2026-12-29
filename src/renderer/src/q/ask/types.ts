@@ -11,7 +11,7 @@ import type { Clock, Days } from './when'
 
 export type Want =
   | 'record' | 'best' | 'worst' | 'compare' | 'biggest' | 'average' | 'count' | 'hold' | 'size' | 'giveback'
-  | 'recap' | 'passes' | 'habits' | 'why' | 'rules' | 'quote' | 'seen' | 'level' | 'whatIf' | 'define'
+  | 'recap' | 'passes' | 'habits' | 'why' | 'good' | 'rules' | 'quote' | 'seen' | 'level' | 'whatIf' | 'define'
   | 'should' | 'future' | 'feeling' | 'account' | 'act' | 'chat' | 'memory' | 'me'
 
 /** What a question leaves in: a trade that fits every slot he filled. */

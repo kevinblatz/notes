@@ -3,7 +3,36 @@
  * reading as it is now and the reason it is better. A change with no reason is a side effect: find it
  * and undo it.
  */
+const SWEPT_LEVEL = '“swept the asia low” names the level too, as “the asia low got swept” always did: the sweep and its level are both kept, so Q can count sweeps of the same level together.'
 export const CHANGED: Record<string, { now: string[]; why: string }> = {
+  'quick box: T1 clean single trade': {
+    now: ['took ES long x2 in 6104.25 stop 6096 target 6130 won +2R | tags fvg@5m, mss, session-hl, sweep | felt calm | rules no-move-stop followed, sweep-first followed'],
+    why: SWEPT_LEVEL
+  },
+  'quick box: N5 a silver bullet with every price': {
+    now: ['took ES short x3 in 6118.5 out 6108 target 6102 from 10:12 won +1575 dollars | tags bsl, ifvg@1m, sweep | asks stopPrice:612400'],
+    why: SWEPT_LEVEL
+  },
+  'quick box: M1 shorthand prices and an unsure setup': {
+    now: ['took MES long x2 in 6104 stop 6096 target 6120 from 9:42 won +2R | tags fvg@5m, mss, ssl, sweep | felt calm | rules no-move-stop followed, sweep-first followed | asks setup:silver-bullet'],
+    why: SWEPT_LEVEL
+  },
+  'quick box: M5 the day in k, the week in k': {
+    now: ['took NQ short 2 trades +1200 dollars | tags fvg@5m, session-hl, sweep | rules sweep-first followed | asks r:350, winners:2'],
+    why: SWEPT_LEVEL
+  },
+  'quick box: MV20 the level the target was at': {
+    now: ['took ES long in 6100 | tags session-hl, sweep | rules sweep-first followed'],
+    why: SWEPT_LEVEL
+  },
+  'quick box: Q1 a setup he only thinks it was': {
+    now: ['took MES long x2 won +1.5R | tags fvg@1m, ssl, sweep | asks setup:silver-bullet'],
+    why: SWEPT_LEVEL
+  },
+  'quick box: Q14 nervous before, tp1 then the rest at be': {
+    now: ['took NQ short x1 target 21610 | tags bsl, fvg@5m, macro, sweep | felt anxious | rules sweep-first followed | asks outcome:win'],
+    why: SWEPT_LEVEL
+  },
   'day reader: a trade he only thought of taking is no trade': {
     now: [
       'clock null, silent none',
@@ -43,7 +72,11 @@ export const CHANGED: Record<string, { now: string[]; why: string }> = {
     why: 'No market is named and no price tells one: the last one traded only stands in, so the file can put its own there (Q3). It was kept as if he had said it.'
   },
   'day box: all capitals, no price at all: the times and a side place the words': {
-    now: ['took MES? from 9:31', 'took MES? short from 9:40 to 9:42 | felt angry | mistakes revenge'],
-    why: 'No market is named and no price tells one: the last one traded only stands in, so the file can put its own there (Q3). It was kept as if he had said it.'
+    now: ['took MES? from 9:31', 'took MES? short from 9:40 | felt angry | mistakes revenge', 'took MES? short from 9:42'],
+    why: 'No market is named and no price tells one: the last one traded only stands in, so the file can put its own there (Q3). It was kept as if he had said it. And the short of 9:40 stopped at once, so the short again at 9:42 is one of its own, not the way out of the first (1.1.1).'
+  },
+  'quick box: P8 ym, not his market': {
+    now: ['took short in 44210 lost −30 pts'],
+    why: '“Stopped for 30 points” is what the stop cost him: it was kept as 30 points won (1.1.1).'
   }
 }

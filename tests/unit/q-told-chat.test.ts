@@ -111,6 +111,24 @@ describe('a trade typed into Q’s own box', () => {
     expect(kept()).toMatchObject([{ missed: true, direction: 'long', instrument: 'MES', entryMin: 9 * 60 + 12, legs: [] }])
     expect(answer).toContain('Didn’t take it')
   })
+  it('one he missed is kept by any name, and one he lost is taken, without "log" and without a price', async () => {
+    const answer = await say('missed setup was a raid on ny high then a drop to the open, 35 points')
+    expect(kept()).toMatchObject([{ missed: true, direction: 'short', legs: [] }])
+    expect(answer).toContain('Didn’t take it')
+    await say('lost one forcing a long that never set up')
+    expect(kept()).toMatchObject([{ missed: true }, { missed: false, direction: 'long', outcome: 'loss' }])
+  })
+  it('a second one much like the first is kept too, and the first told again gets the words', async () => {
+    await say('missed a long at 8:41, sweep of london low')
+    await say('missed another long at 9:12, swept asia low')
+    expect(kept().map(({ missed, direction, entryMin }) => [missed, direction, entryMin])).toEqual([[true, 'long', 521], [true, 'long', 552]])
+    await say('the 8:41 long i missed ran 60')
+    expect(kept()).toHaveLength(2)
+    expect(kept().find(({ entryMin }) => entryMin === 521)!.rawText).toBe('missed a long at 8:41, sweep of london low\n\nthe 8:41 long i missed ran 60')
+    await say('did i miss a long today?')
+    await say('which longs did i miss')
+    expect(kept()).toHaveLength(2)
+  })
   it('two trades in a line are two, and one Undo takes both back', async () => {
     const answer = await say('long mes 6142 out 6149, then short mes 6151 stopped 6155')
     expect(kept().map(({ direction, missed }) => [direction, missed])).toEqual([['long', false], ['short', false]])
@@ -136,7 +154,7 @@ describe('a trade typed into Q’s own box', () => {
     }
   })
   it('a question stays a question, a plan a plan', async () => {
-    for (const words of ['mes short ifvg', 'how did the 9:12 long do', 'how come i was short by 10:05', 'last time i shorted mnq', 'looking for a short at 6190 if we sweep the high', 'my buddy shorted 6190 and covered 6171']) {
+    for (const words of ['mes short ifvg', 'how did the 9:12 long do', 'how come i was short by 10:05', 'last time i shorted mnq', 'looking for a short at 6190 if we sweep the high', 'once the asia high goes id be fine with a short from up there', 'my buddy shorted 6190 and covered 6171']) {
       await say(words)
       expect(kept(), words).toEqual([])
     }

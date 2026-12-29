@@ -30,6 +30,21 @@ describe('the day reader: what always holds', () => {
     }
   })
 
+  it('what came of a trade stays with it, also behind a “then”, where the next one is told on a line or in a sentence of its own', () => {
+    for (const [one, two] of [
+      ['took the short at 9:05, then stopped', '\ntook the long at 9:40'],
+      ['shorted at 9:05 then got stopped', '\nlonged at 9:40'],
+      ['short 6915 at 9:05, up 10 then be', '\n\nlong 6900 at 9:40, tp'],
+      ['took the short at 9:05, then took profit.', ' took the long at 9:40']
+    ] as const) {
+      const reading = readDay(one + two, [], context)
+      expectWhole(one + two, reading)
+      expect(reading.pieces.map((piece) => piece.text.trim()), one).toEqual([one, two.trim()])
+    }
+    // On one line without an end between, "then" opens the next: his long, and how it ended.
+    expect(readDay('took the short at 9:05 then took the long at 9:40 and got stopped', [], context).pieces.map((piece) => piece.text.trim())).toEqual(['took the short at 9:05', 'then took the long at 9:40 and got stopped'])
+  })
+
   it('loses nothing and doubles nothing, whatever is cut out of or glued onto a write-up', () => {
     const random = seededRandom(20261201)
     for (const day of CORPUS) {

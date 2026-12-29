@@ -23,6 +23,7 @@ import {
   sanitizeTitle
 } from '@shared/content'
 import { insertNote, normalizeLayout, removeNote, restoreAt, trashOriginOf } from '@shared/layout'
+import { setNotMissed } from '@shared/notMissed'
 import { setQ, type QMark } from '@shared/qSwitch'
 import { withPartBooks } from '@shared/trades/book'
 import { defaultJournalConfig, withNewWords, WORD_LISTS_VERSION } from '@shared/trades/defaults'
@@ -558,8 +559,11 @@ export class NotesDb {
            updated_at = ?, revision = revision + 1 WHERE id = ?`
       ).run(title, contentJson, extractPlainText(content), extractCaptions(content), tagsJson, collapsed ? 1 : 0, updatedAt, input.id)
       this.keepTimes(input.id, content, current.revision + 1)
-      // The q switch goes in extra.q; whatever else extra holds (a session log's date) stays.
-      if (input.q !== undefined) this.stmt('UPDATE notes SET extra_json = ? WHERE id = ?').run(JSON.stringify(setQ(current, input.q.on, input.q.at)), input.id)
+      // The q switch goes in extra.q, and a setup that was none under a key of its own; whatever else extra holds (a session log's date) stays.
+      let extra = current.extra
+      if (input.q !== undefined) extra = setQ({ extra }, input.q.on, input.q.at)
+      if (input.notMissed !== undefined) extra = setNotMissed(extra, input.notMissed)
+      if (extra !== current.extra) this.stmt('UPDATE notes SET extra_json = ? WHERE id = ?').run(JSON.stringify(extra), input.id)
       if (input.content !== undefined) this.linkAttachments(input.id, content)
       return { ok: true, note: stripInternal(this.getNote(input.id)!) }
     })

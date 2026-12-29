@@ -547,6 +547,10 @@ describe('practice in a note', () => {
     expect(note([0, 'replay first'], [5, 'pdl swept'], [70, 'onh swept'])).toEqual(['sweep:level:onh'])
     expect(note([0, 'replay first'], [5, 'pdl swept'], [20, 'live i took the onh sweep'])).toContain('sweep:level:onh')
   })
+  it('a replay of another day runs on, till he says that he is back', () => {
+    expect(note([0, 'going back over last week on replay.'], [5, 'pdl swept'], [9, 'onh swept'])).toEqual([])
+    expect(note([0, 'replay of last tuesday.'], [5, 'pdl swept'], [9, 'ok back to today, onh swept'])).toEqual(['sweep:level:onh'])
+  })
   it('practice he is done with, or that only made him better, holds nothing back', () => {
     expect(note([0, 'all that replay is paying off'], [4, 'onl swept'])).toEqual(['sweep:level:onl'])
     expect(note([0, 'no more replay, onl just got swept'])).toEqual(['sweep:level:onl'])
@@ -554,5 +558,26 @@ describe('practice in a note', () => {
   })
   it('a note with none of it reads as before', () => {
     expect(note([0, 'pdl swept'], [4, 'looks good on paper'], [6, 'onh swept'])).toEqual(['sweep:level:pdl', 'sweep:level:onh'])
+  })
+})
+
+describe('a write-up that opens with another day on replay', () => {
+  const marked = (text: string): string => readWhose(text, {}).filter((span) => span.who === 'practice').map((span) => text.slice(span.from, span.to)).join(' ')
+  it('is practice from there on, over empty lines too', () => {
+    for (const head of ['replay of last tuesday.', 'going back over last week on replay.', 'replaying last thursday.', 'backtesting on last friday.']) {
+      const said = marked(`${head}\n\n8:50 long 5012 out 5020\n\n9:10 short 5031, stopped 5035`)
+      expect(said, head).toContain('5012')
+      expect(said, head).toContain('5035')
+    }
+  })
+  it('until he is back at today, or live', () => {
+    for (const back of ['ok back to today. short 5044 out 5030', 'today i shorted 5044 out 5030', 'live now, short 5044 out 5030']) {
+      const said = marked(`replay of last tuesday. long 5012 out 5020.\n\n${back}`)
+      expect(said, back).toContain('5012')
+      expect(said, back).not.toContain('5044')
+    }
+  })
+  it('one he did before, or only speaks of, is no heading', () => {
+    for (const text of ['did replay of last week before the open. short 5044 out 5030', 'like the replay of last tuesday. short 5044 out 5030', 'replayed last week. short 5044 out 5030']) expect(marked(text), text).not.toContain('5044')
   })
 })

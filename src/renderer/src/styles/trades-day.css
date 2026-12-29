@@ -92,6 +92,23 @@
   grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(78px, 0.6fr);
   gap: 6px;
 }
+/* What Q counted of the week he is in, under it (q/findings/WeekLine.tsx): one quiet line. */
+.month-said {
+  min-width: 0;
+  margin: -1px 0 3px;
+  padding: 0 11px;
+  font-size: 12.5px;
+}
+.month-said button {
+  color: var(--ink-soft);
+  font-size: inherit;
+  font-weight: 400;
+  text-align: left;
+  text-decoration-color: color-mix(in srgb, currentcolor 35%, transparent);
+}
+.month-said button:hover {
+  color: var(--ink);
+}
 .month-dayname {
   padding: 0 11px 2px;
   color: var(--ink-faint);

@@ -9,6 +9,7 @@
  * ifvg", "my 10:17 long"), a level he waits for or a side alone makes none: his own taking said as done,
  * with a price, a market, a time or how it went.
  */
+import { byResult } from '@shared/reading/byResult'
 import type { Speller } from '@shared/spelling'
 import { entriesIn, otherBook } from '@shared/trades/book'
 import { dayContextFor, dayTradesFor, readDay, type DayContext, type DayTrade, type WordTrade } from '@shared/trades/dayreader'
@@ -51,12 +52,17 @@ const TERSE = new RegExp(
 /** A plan, whatever he says he leaves alone in it. */
 const RULE = /\b(?:if (?:we|it|price|this|that|they|there|pdh|pdl|es|mes|nq|mnq)|only (?:if|when)|unless|otherwise|goal|nothing (?:before|til|till|until))\b/
 
+/** Said as done, so whatever he plans beside it, that one is gone. */
+const LET_GO = /\b(?:missed|skipped|passed on|didn'?t take|did not take|never took|sat out)\b/
+
 /** "The short i passed on at 10:05": the name of one, and nothing told of it. */
 const NAMED = new RegExp(`^(?:the|that|this|those|these|my|any|every|all|both)\\b[^.!,;]{0,40}\\bi (?:passed on|skipped|missed|sat out|let go|took|didn'?t (?:take|click))(?: (?:at|on|from|this|last|today|yesterday|morning|week|\\d\\S*|\\w+day))*[.! ]*$`)
 /** What is said of a trade, beside its name. */
 const SAID = /\b(?:was|were|wasn'?t|is|felt|should|shouldn'?t|did|didn'?t|got|ran|paid|worked|hit|held|moved|sucked|chased|rushed|because|bc|cuz|cause|too)\b/
 /** Where he got in and where he got out. */
 const IN_AND_OUT = /\b(\d{4,5}(?:\.\d+)?)\b[^\d]*\b(?:out|sold|covered|closed|exited)\b[^\d]*(\d{4,5}(?:\.\d+)?)\b/
+/** He names what he let go as a trade, a setup or a move, and says no side: "missed trade was the sweep of pdl", "that setup i skipped ran 40". */
+const LET_ONE_GO = /\b(?:missed|skipped|passed on|sat out|let go|didn'?t take|never took)\b[^.!?\n]{0,30}\b(?:trade|setup|move|reversal|play|entry|one)\b|\b(?:trade|setup|move|reversal|play|entry|one)\b[^.!?\n]{0,40}\bi (?:\w+ )?(?:missed|skipped|passed on|sat out|let go|didn'?t take|never took)\b/
 /** What he asks beside it, in sentences of their own: "short mes 6181 out 6174. how am i doing today?" */
 function parted(text: string): { told: string; asked: string } {
   const sentences = text.match(/[^?!\n]*?(?:[?!]+|\n|\.(?=\s)|$)\s*/g)?.filter((part) => part.trim()) ?? []
@@ -72,12 +78,15 @@ export function tellsTrade(text: string, given: readonly DayTrade[], context: Da
   const words = plain(toks.map((tok) => (/\d/.test(tok.raw) ? tok.raw : tok.w)).join(' ').replace(/ ([.,;:!)])/g, '$1'))
   if (!words || OPENS.test(words) || ASKS.test(words) || ACTS.test(words) || NOT_LIVE.test(words) || NAMED.test(words)) return null
   const { made, passed, pieces } = readDay(line, given, context)
+  /** The sides he says he lost, won or was stopped on: he was in those, with no price and whatever he wishes beside it. */
+  const ends = byResult(toks).filter((one) => one.outcome !== null || /\bstopped\b/.test(words)).map((one) => one.direction)
   const done = DONE.test(words)
   const ahead = AHEAD.test(words)
   const taken = (trade: WordTrade): boolean => {
     if (trade.group) return false
     const ended = trade.exit !== null || trade.outcome !== null || trade.r !== null
     if (trade.direction === null) return done && !ahead && trade.entry !== null && ended
+    if (ends.includes(trade.direction)) return true
     const priced = trade.entry !== null || trade.exit !== null
     if (!done) return priced && !ahead && TERSE.test(words)
     if (ahead) return priced && ended
@@ -85,10 +94,14 @@ export function tellsTrade(text: string, given: readonly DayTrade[], context: Da
   }
   // One that is none here, and none of them is sure.
   if (!made.every(taken)) return null
-  // With no side it has to be his own choice: a level the market never reached is one he did not have to let go.
-  const letGo = RULE.test(words) ? [] : passed.filter((pass) => pass.side !== null || ((pass.price !== null || pass.minute !== null) && !['noFill', 'neverCame', 'away'].includes(pass.why))).map((pass) => pass.index)
+  // With no side it has to be his own choice, or called a trade he missed: a level the market never reached is one he did not have to let go.
+  const planned = (index: number): boolean => RULE.test(plain(pieces.find(({ to }) => to.type === 'passed' && to.index === index)?.text ?? words)) && !LET_GO.test(words)
+  const letGo = passed.filter((pass) => !planned(pass.index) && (pass.side !== null || LET_ONE_GO.test(words) || ((pass.price !== null || pass.minute !== null) && !['noFill', 'neverCame', 'away'].includes(pass.why)))).map((pass) => pass.index)
   const told = pieces.flatMap(({ text, to }) => (to.type === 'new' ? [{ text, missed: false }] : to.type === 'passed' && letGo.includes(to.index) ? [{ text, missed: true }] : []))
   if (told.length > 0) return { kind: 'new', pieces: told, asked }
+  // "That long i missed ran 60", and the day has it: more of that one.
+  const again = new Set(pieces.flatMap(({ to }) => (to.type === 'trade' && given.some((trade) => trade.missed && trade.id === to.id) ? [to.id] : [])))
+  if (again.size === 1 && made.length === 0 && pieces.every(({ to }) => to.type !== 'trade' || again.has(to.id))) return { kind: 'more', id: [...again][0]!, asked }
   const on = pieces.flatMap(({ to, sure, why }) => (to.type === 'trade' ? [{ id: to.id, sure: sure && why.some((one) => one === 'time' || one === 'price' || one === 'ordinal') }] : []))
   if (new Set(on.map((piece) => piece.id)).size !== 1 || !on.some((piece) => piece.sure)) return null
   // "Shorted 6870" at the price his long got out: a price alone never puts a short on a long of his.
@@ -98,9 +111,9 @@ export function tellsTrade(text: string, given: readonly DayTrade[], context: Da
   const byPrice = !pieces.some(({ why }) => why.includes('time') || why.includes('ordinal'))
   if (byPrice && his && said.length === 1 && said[0] !== his) return null
   // "Long 6870 out 6875" beside one that got in at 6875: neither end is that trade's.
-  const ends = IN_AND_OUT.exec(words)
+  const both = IN_AND_OUT.exec(words)
   const off = (typed: string, price: number | null): boolean => price !== null && Math.abs(Number(typed) * 100 - price) > price * 0.0003
-  if (byPrice && file && ends && off(ends[1]!, file.entry) && off(ends[2]!, file.exit)) return null
+  if (byPrice && file && both && off(both[1]!, file.entry) && off(both[2]!, file.exit)) return null
   return done || SAID.test(words) ? { kind: 'more', id: on[0]!.id, asked } : null
 }
 

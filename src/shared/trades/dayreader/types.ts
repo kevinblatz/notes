@@ -49,6 +49,11 @@ export interface DayContext {
   config: Pick<JournalConfig, 'states'>
   /** The app's corrector, when it has loaded: a word it knows is never read as a typo of another. */
   speller?: Speller | null
+  /**
+   * When each stretch of the words was written, on the journal's clock, where that is known (his notes keep it,
+   * the day's box does not). Only to tell two setups let go apart, or one told twice: never the time of anything he tells.
+   */
+  written?: ReadonlyArray<{ from: number; to: number; minute: ClockMinutes; /** The moment itself: no trade he got into after it is told there. */ at?: number }>
 }
 
 export type PieceWhy = 'ordinal' | 'time' | 'price' | 'side' | 'size' | 'cue' | 'order' | 'carry'
@@ -65,6 +70,8 @@ export interface DayPiece {
   fixes?: Correction[]
   /** The trade it goes to, told by his words alone, he never took: from here on it is a setup he let go. */
   letGo?: true
+  /** Of a setup he let go: where he first says that he did. What stands before it in `spans` is what led up to it. */
+  cue?: { start: number; end: number }
 }
 
 /** A trade read from the words alone. Times on the journal's clock. */
@@ -99,6 +106,10 @@ export interface WordPass {
   /** Null when he did not say. */
   market: InstrumentKey | null
   why: PassWhy
+  /** How far he says it went without him, in points; below zero where it went the other way. Left out when he did not say. */
+  after?: number
+  /** One of as many as he says ("missed two longs today"), and no word more of this one: nothing tells when it was. */
+  counted?: true
 }
 
 export interface DayReading {

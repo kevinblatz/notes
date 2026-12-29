@@ -111,6 +111,24 @@ beforeEach(() => {
   h.moments = { visible: [], loaded: true, error: '' }
 })
 
+describe('a list that starts with the newest', () => {
+  const said = (n: number): string => `setup number ${n}`
+  const items = (n: number): NonNullable<Answer['timeline']>['items'] => Array.from({ length: n }, (_, i) => ({ kind: 'entry', at: ct(17, '09:00') + (n - i) * 60_000, noteId: 'n1' }))
+  const listOf = (n: number, newest = true): string[] => {
+    put('n1', Array.from({ length: n }, (_, i) => p(said(i + 1), ct(17, '09:00') + (i + 1) * 60_000)))
+    const all = newest ? items(n) : items(n).reverse()
+    return card({ timeline: { from: ct(17, '09:00'), to: ct(17, '10:00'), label: 'Setups you let go', items: all } }).filter((line) => /^(?:setup number|Show all)/.test(line))
+  }
+
+  it('shows its first four and offers the rest; one more than that is no offer', () => {
+    expect(listOf(7)).toEqual([said(7), said(6), said(5), said(4), 'Show all 7'])
+    expect(listOf(5)).toEqual([said(5), said(4), said(3), said(2), said(1)])
+  })
+  it('what happened between two times is shown whole', () => {
+    expect(listOf(7, false)).toHaveLength(7)
+  })
+})
+
 describe('an old answer shows the words written at its times, however the note changed since', () => {
   it('a line deleted or moved above a kept row, or the row itself deleted', async () => {
     put('n1', [p(A, ct(17, '09:30')), p(B, ct(17, '09:40')), p(C, ct(17, '14:00'))])

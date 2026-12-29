@@ -49,7 +49,7 @@ export function lasting(minutes: number): string {
 
 /** Each slot as a piece of the sentence, with the place it stands in; '' for one that is told with another. */
 const SAID: { readonly [S in keyof Filters]: (want: NonNullable<Filters[S]>, all: Filters, names: NamesOf) => string } = {
-  days: ({ label }) => (/^(?:today|yesterday|tomorrow|this|last|since|the|in)\b/.test(label) ? label : /^\d{4}$/.test(label) ? `in ${label}` : /^[A-Z][a-z]{2} [A-Z]/.test(label) ? `on ${label}` : /^[A-Z][a-z]+$/.test(label) && !/day$/.test(label) ? `in ${label}` : `on ${label}`),
+  days: ({ label }) => (label === 'the weekend' ? `over ${label}` : /^(?:today|tonight|yesterday|tomorrow|this|last|next|since|the|in)\b/.test(label) ? label : /^\d{4}$/.test(label) ? `in ${label}` : /^[A-Z][a-z]{2} [A-Z]/.test(label) ? `on ${label}` : /^[A-Z][a-z]+$/.test(label) && !/day$/.test(label) ? `in ${label}` : `on ${label}`),
   // "This morning" is told with its day.
   clock: ({ label }) => (label === 'lunch' ? 'over lunch' : /^(?:London|Asia|New York|premarket|the )/.test(label) ? `in ${label}` : /^(?:early |late )?(?:morning|afternoon|evening)$/.test(label) ? `in the ${label}` : label),
   weekday: (weekday) => `on ${WEEKDAYS[weekday]}`,

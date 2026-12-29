@@ -1,6 +1,6 @@
 /** An empty line put in for a click (editor/freeLine.ts) stands in the open note, his caret on it, when the note comes in from his other computer (editor/inPlace.ts). */
 import { getSchema, type Editor } from '@tiptap/core'
-import { history, undo } from '@tiptap/pm/history'
+import { history, redo, undo } from '@tiptap/pm/history'
 import { EditorState, TextSelection, type Transaction } from '@tiptap/pm/state'
 import StarterKit from '@tiptap/starter-kit'
 import { describe, expect, it } from 'vitest'
@@ -24,6 +24,7 @@ function clicked(lines: string[], above: number) {
     editor,
     type: (words: string) => dispatch(state.tr.insertText(words)),
     undo: () => undo(state, dispatch),
+    redo: () => redo(state, dispatch),
     leave: () => dispatch(state.tr.setSelection(TextSelection.create(state.doc, 1))),
     lines: () => Array.from({ length: state.doc.childCount }, (_, index) => state.doc.child(index).textContent)
   }
@@ -68,5 +69,21 @@ describe('a note comes in while he stands on a line he clicked', () => {
     type('mine')
     undo()
     expect(lines().filter((text) => text !== '')).toEqual(['one', 'two, longer', 'three'])
+  })
+  it('what he wrote there and took back leaves no empty lines in the note, and can be done again', () => {
+    const { editor, type, undo, redo, lines } = clicked(['one', 'two'], 0)
+    type('mine')
+    expect(noteIn(editor)).toEqual(doc('one', '', 'mine', 'two').toJSON())
+    undo()
+    expect(noteIn(editor)).toEqual(doc('one', 'two').toJSON())
+    redo()
+    expect(lines()).toEqual(['one', '', 'mine', 'two'])
+    expect(noteIn(editor)).toEqual(doc('one', '', 'mine', 'two').toJSON())
+  })
+  it('what he wrote there and the other computer took out is not his to take back: its empty lines are the note\'s', () => {
+    const { editor, type } = clicked(['one', 'two'], 0)
+    type('mine')
+    putInPlace(editor, doc('one', '', '', 'two').toJSON())
+    expect(noteIn(editor)).toEqual(doc('one', '', '', 'two').toJSON())
   })
 })

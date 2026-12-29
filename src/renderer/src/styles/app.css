@@ -609,7 +609,7 @@ kbd {
   margin-top: 14px;
   cursor: var(--cursor-arrow);
 }
-/* q has seen this before (q/notes/SeenBefore.tsx): one quiet line under the open note's stamps, and what it saw when shown. */
+/* What q counted in the note, and "q has seen this before" (q/notes/SeenBefore.tsx): a quiet line each under the open note's stamps, and what is behind it when shown. */
 .seen-before {
   margin: 6px 0 0;
   font-size: 11.5px;
@@ -645,7 +645,8 @@ kbd {
   align-items: baseline;
   gap: 2px 10px;
 }
-.seen-before-list time {
+.seen-before-list time,
+.seen-before-what {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -654,6 +655,9 @@ kbd {
   min-width: 0;
   color: var(--ink-soft);
   overflow-wrap: anywhere;
+}
+.seen-before-list .is-off > :not(button) {
+  opacity: 0.55;
 }
 /* On the board they are only just there, and come up when the card is pointed at or has the keyboard. */
 .note > .note-stamps {
@@ -1254,8 +1258,8 @@ kbd {
  * When each entry of the open note was written (editor/entryTimes.ts): a faint time in the margin
  * beside its first line, on that line's baseline, and the day, when it says one, small just above
  * it. The editor puts an empty span there and the style sheet draws the time from its data
- * attributes, so the note's text never holds it; hovering it gives the moment to the second. A
- * picture's sits beside its top edge.
+ * attributes, so the note's text never holds it; hovering it gives the moment to the second, and a
+ * click on it writes on that line. A picture's sits beside its top edge.
  */
 .entry-written {
   position: absolute;
@@ -1307,19 +1311,24 @@ kbd {
   .entry-written[data-dated]::before {
     content: attr(data-day) ',';
   }
-  /* A picture's, on its corner. */
+  /* A picture's, on its corner: where a chart's two scales meet there is nothing to cover. */
   .image-frame > .entry-written {
     position: absolute;
-    top: auto;
-    right: auto;
-    bottom: 6px;
-    left: 6px;
+    inset: auto 14px 6px auto;
     float: none;
     margin: 0;
     padding: 4px 6px;
     border-radius: 5px;
-    background: color-mix(in srgb, var(--ground) 78%, transparent);
+    background: color-mix(in srgb, var(--ground) 88%, transparent);
+    color: var(--ink-soft);
+    font-size: 10.5px;
     line-height: 1;
+  }
+  .image-frame > .entry-written:hover {
+    color: var(--ink);
+  }
+  .image-frame:has(> .image-size-badge) > .entry-written {
+    visibility: hidden;
   }
 }
 .ProseMirror-gapcursor::after {
@@ -1400,9 +1409,26 @@ kbd {
 .image-caption::placeholder {
   color: var(--ink-faint);
 }
-/* An empty caption field only appears once the image is selected, so reading is uncluttered. */
+/* An empty caption field only appears once the image is selected, so reading is uncluttered; and on the image, so nothing under it moves when it is clicked. */
 .image-node:not(.is-selected):not(:focus-within) .image-caption:placeholder-shown {
   display: none;
+}
+.image-caption-field:has(> .image-caption:placeholder-shown) {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  width: min(9.5em, 100% - 16px);
+}
+.image-caption:placeholder-shown {
+  /* One row of its own words, whatever the text size. */
+  height: calc(1.4em + 8px);
+  margin: 0;
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ground) 82%, transparent);
+}
+.image-caption:placeholder-shown::placeholder {
+  color: var(--ink);
 }
 
 /*
@@ -1417,6 +1443,8 @@ kbd {
 .focus-editor {
   position: relative;
   --picset-side: 11px;
+  /* Above, between and under the sheets: high enough to click and write in. */
+  --free-room: 30px;
 }
 .focus-editor .prose > .picset,
 .focus-editor .prose.picsets > :not(.picset-off, .ProseMirror-widget) {
@@ -1425,12 +1453,12 @@ kbd {
   background-color: var(--sheet);
 
   &.picset-top {
-    margin-top: 16px;
+    margin-top: var(--free-room);
     padding-top: var(--picset-side);
     border-radius: var(--radius) var(--radius) 0 0;
   }
   &.picset-top:first-child {
-    margin-top: 0;
+    margin-top: calc(var(--free-room) - 8px);
   }
   &.picset-foot {
     border-bottom-left-radius: var(--radius);
@@ -1477,7 +1505,56 @@ kbd {
 }
 /* What lies on no sheet, right under one. */
 .focus-editor .prose > .picset-foot + :not(.picset, .picset-next) {
-  margin-top: 16px;
+  margin-top: var(--free-room);
+}
+/* The empty line under a sheet is the room to the next one already. */
+.focus-editor .prose > .picset-next + .picset-top {
+  margin-top: 0.5em;
+}
+
+/*
+ * The sheet he writes on, and no other, has a line down its side, from its first block to its last:
+ * he sees before he types a word whether it goes with the picture. Two blocks have a class for it,
+ * and the line hangs on both.
+ */
+.focus-editor .prose > .picset-here {
+  &.picset-top {
+    anchor-name: --sheet-top;
+  }
+  &.picset-foot {
+    anchor-name: --sheet-foot;
+  }
+  &.picset-top.picset-foot {
+    anchor-name: --sheet-top, --sheet-foot;
+  }
+}
+.focus-editor .prose:focus > .picset-top.picset-here::before {
+  content: '';
+  position: absolute;
+  top: calc(anchor(--sheet-top top) + var(--radius));
+  bottom: calc(anchor(--sheet-foot bottom) + var(--radius));
+  left: anchor(--sheet-top left);
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  pointer-events: none;
+  animation: sheet-here 160ms var(--ease);
+}
+@keyframes sheet-here {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Where he would write, while the mouse is in the free room (editor/freeLine.ts). */
+.free-here {
+  position: absolute;
+  width: 2px;
+  height: 20px;
+  border-radius: 1px;
+  background: var(--ink-faint);
+  pointer-events: none;
+  animation: sheet-here 160ms var(--ease);
 }
 
 /* A picture being dragged (editor/pictureDrag.ts): what goes along is paler, and a line shows where it lands. */
