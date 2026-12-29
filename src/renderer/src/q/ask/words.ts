@@ -12,10 +12,12 @@
  *   NOT_IN_LISTS spellings of his lists that a question uses for something else
  */
 
+import { byWord } from '@shared/byWord'
+
 const words = (list: string): ReadonlySet<string> => new Set(list.split(/\s+/).filter(Boolean))
 
 /** Written out before anything is read, so each rule is written once. */
-export const SHORT: Readonly<Record<string, string>> = {
+export const SHORT = byWord<string>({
   u: 'you', ya: 'you', ur: 'your', r: 'are', w: 'with', wo: 'without', 'w/o': 'without', 'w/': 'with', n: 'and', '&': 'and', '+': 'and', ab: 'about', abt: 'about', bout: 'about',
   yday: 'yesterday', yest: 'yesterday', tdy: 'today', '2day': 'today', todays: "today's", yesterdays: "yesterday's", tmrw: 'tomorrow', tmr: 'tomorrow', tomo: 'tomorrow', wk: 'week', wks: 'weeks', yr: 'year', hr: 'hour', hrs: 'hours', mins: 'minutes', min: 'minute', rn: 'right now', nite: 'night',
   bc: 'because', cuz: 'because', cus: 'because', coz: 'because', cause: 'because',
@@ -29,7 +31,7 @@ export const SHORT: Readonly<Record<string, string>> = {
   acct: 'account', accts: 'accounts', acc: 'account', dd: 'drawdown', cons: 'contracts', con: 'contract', ws: 'wins', ls: 'losses', l: 'loss', dub: 'win', dubs: 'wins', tp: 'target', tps: 'targets', sl: 'stop', stoploss: 'stop',
   lookin: 'looking', doin: 'doing', goin: 'going', tradin: 'trading', losin: 'losing', winnin: 'winning', chasin: 'chasing', holdin: 'holding', gettin: 'getting', feelin: 'feeling', nothin: 'nothing', somethin: 'something', anythin: 'anything', missin: 'missing', skippin: 'skipping', freezin: 'freezing', cuttin: 'cutting', takin: 'taking', makin: 'making',
   til: 'until', till: 'until', k: 'ok', kk: 'ok', ty: 'thanks', thx: 'thanks', thnx: 'thanks', '%': 'percent', $: 'money', '@': 'at', '=': 'is', tilt: 'tilted'
-}
+})
 
 export const TOGETHER: ReadonlyArray<[RegExp, string]> = [
   [/\bbreak[ -]even(s?)\b/g, 'breakeven$1'],

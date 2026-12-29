@@ -231,11 +231,11 @@ test('two clicks are a click where there are no words, three where there is no l
       await pause()
     }
   }
-  // On a word they mark it, as everywhere.
+  // On a word they mark it, as everywhere: on Windows with the space behind it.
   let at = await spot(down(4), (all) => ({ x: all[4]!.lines[0]!.left + 75, y: all[4]!.lines[0]!.top + 12 }))
   await page.mouse.dblclick(at.x, at.y, { delay: 20 })
   await page.keyboard.type('X')
-  await says('and a X thought', 'a word')
+  await says(process.platform === 'win32' ? 'and a Xthought' : 'and a X thought', 'a word')
   await pause()
 
   // On a chart they open it bigger; back in the note he writes under it.

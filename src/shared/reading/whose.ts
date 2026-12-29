@@ -22,10 +22,12 @@
  *
  * Worked out from the words each time, never stored. A new line is his again.
  */
+import { byWord } from '../byWord'
 import type { Speller } from '../spelling'
 import { tokenize, type Tok } from '../trades/dayreader/scan'
 import * as LX from '../trades/reader/lexicon'
 import { mayBeNamed, NAMES, personAt } from './names'
+import { phraseAt, phraseList } from './phraseList'
 import { unslip } from './slip'
 
 export type Who = 'other' | 'tool' | 'we' | 'practice' | 'asked' | 'supposed' | 'tally' | 'count' | 'crowd' | 'other day'
@@ -91,17 +93,17 @@ const SAY_QUOTE = set('goes|said|says|say|like|posted|typed|yelled|yells|asks|as
 const SIDE = set('long|longs|short|shorts|longed|shorted')
 const MONEY_NEXT = set('k|grand|bucks|dollars|pts|pt|points|point|r|ticks|handles')
 
-const PRACTICE_WORDS = LX.PRACTICE.words.split('|').map((phrase) => phrase.split(' '))
-const PRACTICE_NOT = LX.PRACTICE.not.split('|').map((phrase) => phrase.split(' '))
+const PRACTICE_WORDS = phraseList(LX.PRACTICE.words.split('|').map((phrase) => phrase.split(' ')))
+const PRACTICE_NOT = phraseList(LX.PRACTICE.not.split('|').map((phrase) => phrase.split(' ')))
 const BESIDE = set(LX.PRACTICE.beside)
 const PRACTICE_SAYS = set(LX.PRACTICE.says)
 const PRACTICE_ENDS = set(LX.PRACTICE.ends)
 const OPENS = set(LX.ASKED_HIMSELF.opens)
-const ASKS_OF: Record<string, Set<string>> = {
+const ASKS_OF = byWord<Set<string>>({
   is: set('that|this|it|there|price|he|she|the|es|nq'), are: set('we|they|these|those|you|the'), was: set('that|this|it|there'), were: set('we|they|these|those|there'),
   did: set('we|they|price|anyone|es|nq|he|she|you'), does: set('it|this|that|price|anyone|es|nq|he|she'), do: set('we|they|you'), has: set('it|price|anyone|he|she'), have: set('we|they|you'),
   will: set('it|we|price|this|that|es|nq'), should: set('we|it'), could: set('it|we|this|that'), would: set('it|that|this|you')
-}
+})
 const WHY_DID_I = /^(?:why|how come|how)(?: (?:tf|the fuck|the hell|on earth|in the world|the heck))? (?:did|do|am|was) i (?!not )/
 const ANSWERED = set(LX.ASKED_HIMSELF.answered)
 const DENIED = set(LX.ASKED_HIMSELF.denied)
@@ -392,7 +394,7 @@ function others(toks: Tok[], n: string[], sentences: ReadonlyArray<[number, numb
   }
 }
 
-const CROWD = longest(LX.WHOSE.crowd)
+const CROWD = phraseList(longest(LX.WHOSE.crowd))
 const CROWD_HURT = /^((?:(?:and|but|so|then|all|the|those|these|late|early|more|a lot of|lots of) )*)(?:longs|shorts)(?: (?:just|all|both|are|were|is|got|get|gets|getting|about to|gonna|be))* (?:trapped|squeezed|smoked|wrecked|liquidated|rekt|run over|steamrolled|caught|punished|cooked|destroyed|blown out|flushed|rinsed|nuked|toast|in trouble|in pain) /
 const CROWD_PAID = /^(?:(?:and|but|so|then|all|only|just|today|again|clean|easy|those|the|es|nq|mes|mnq|every|a lot of) )*(?:(?:longs|shorts|everything (?:long|short)|buyers|sellers)(?: (?:just|all|finally|only|both|really|actually|always))* (?:were|are|paid|pay|worked|work|working|printed|print|printing|ran|got paid|had)|(?:the|that|those) (?:[^ ,.;:!?]+ ){0,4}?(?:long|short) (?:[^ ,.;:!?]+ ){0,4}?(?:ran|went|moved|dropped|ripped|flew) (?:like |for |about |over )*#)(?: [^ ,.;:!?]+)* /
 const CROWD_DOES = set(LX.WHOSE.crowdDoes, LX.WHOSE.trades, LX.WHOSE.verbs)
@@ -415,7 +417,7 @@ function crowds(toks: Tok[], n: string[], sentences: ReadonlyArray<[number, numb
     for (let k = t0; k < t1; k++) {
       if (who[k] !== null || toks[k]!.kind !== 'word') continue
       const market = ['price', 'market', 'es', 'mes', 'nq', 'mnq'].includes(n[k]!)
-      const length = market ? 1 : CROWD.find((phrase) => k + phrase.length <= t1 && phrase.every((part, step) => n[k + step] === part))?.length ?? 0
+      const length = market ? 1 : phraseAt(n, k, CROWD, t1)
       if (length === 0) continue
       let from = k
       while (from > t0 && ['the', 'some', 'those', 'these', 'all', 'more', 'an', 'when', 'once', 'where', 'after'].includes(n[from - 1]!)) from--
@@ -614,7 +616,7 @@ function rules(toks: Tok[], n: string[], sentences: ReadonlyArray<[number, numbe
   }
 }
 
-const PERIOD = LX.PERIOD.split('|').map((phrase) => phrase.split(' '))
+const PERIOD = phraseList(LX.PERIOD.split('|').map((phrase) => phrase.split(' ')))
 const EVERY = set('every|each|all|most|both|none|half')
 const MANY = set('longs|shorts|trades|setups|entries')
 const COUNTED = set('long|short|longs|shorts|trade|trades|setup|setups|one|entry|call')
@@ -635,14 +637,14 @@ function tallied(toks: Tok[], n: string[], sentences: ReadonlyArray<[number, num
       if (MANY.has(n[k]!)) sum = true
     }
     // "3 for 3 on longs this week, today 7305 to 7312": the count is the week's, to the mark, and the trade today's.
-    const periodAt = (from: number, to: number): boolean => Array.from({ length: to - from }, (_, step) => from + step).some((k) => phraseIn(n, k, PERIOD) > 0)
+    const periodAt = (from: number, to: number): boolean => Array.from({ length: to - from }, (_, step) => from + step).some((k) => phraseAt(n, k, PERIOD) > 0)
     if (price && of) {
       const cut = toks.findIndex((tok, k) => k > t0 && k < t1 && tok.kind === 'punct' && /^[,;:–—-]$/.test(tok.raw))
       const before = toks.slice(t0, Math.max(t0, cut))
       if (cut > 0 && !before.some((tok) => tok.kind === 'num' && tok.value >= 1000) && before.some((_, step) => n[t0 + step] === 'for') && periodAt(t0, cut)) for (let k = t0; k < cut; k++) who[k] ??= 'tally'
     }
     if (price || !(of || sum)) continue
-    const period = Array.from({ length: t1 - t0 }, (_, step) => t0 + step).some((k) => phraseIn(n, k, PERIOD) > 0)
+    const period = Array.from({ length: t1 - t0 }, (_, step) => t0 + step).some((k) => phraseAt(n, k, PERIOD) > 0)
     if (!period && !of) continue
     // "1 for 4. winner was short 7319 out 7308": one of them is told to its end, and it is the trade he writes about.
     const others = toks.filter((tok, k) => (k < t0 || k >= t1) && who[k] === null && tok.kind === 'num' && tok.value >= 1000 && !tok.suffix)
@@ -654,14 +656,14 @@ function tallied(toks: Tok[], n: string[], sentences: ReadonlyArray<[number, num
 
 // ---------------------------------------------------------------- the day before
 
-const OTHER_DAY = LX.OTHER_DAY.opens.split('|').map((phrase) => phrase.split(' '))
-const TODAY = LX.OTHER_DAY.today.split('|').map((phrase) => phrase.split(' '))
+const OTHER_DAY = phraseList(LX.OTHER_DAY.opens.split('|').map((phrase) => phrase.split(' ')))
+const TODAY = phraseList(LX.OTHER_DAY.today.split('|').map((phrase) => phrase.split(' ')))
 
 const DATE_LEADS = set('from|on|last|forgot|to|log|logging|add|adding|this|one|late|entry|for|the|trade|also|here|heres|is|was|thats')
 /** "... is from monday", "log this from tuesday": the trade is that day's. Not "the high from monday". */
 const OF_IT = set('is|are|was|were|this|that|one|trade|trades|these|those|it|its|thats|both')
 const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
-const SHORT_DAYS: Record<string, number> = { mon: 1, tue: 2, tues: 2, wed: 3, weds: 3, thu: 4, thur: 4, thurs: 4, fri: 5 }
+const SHORT_DAYS = byWord<number>({ mon: 1, tue: 2, tues: 2, wed: 3, weds: 3, thu: 4, thur: 4, thurs: 4, fri: 5 })
 const MONTH_NAMES = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
 const MONTH_FULL = set('january|february|march|april|may|june|july|august|september|october|november|december|sept')
 /** How many tokens at `k` name a day other than `day`: "12/1", "dec 2", "thursday". 0 for that day itself, a week ("monday to friday") and a level ("mondays low", "friday high"). */
@@ -700,7 +702,7 @@ function otherDay(toks: Tok[], n: string[], sentences: ReadonlyArray<[number, nu
     // "12/1 short 7288 out 7281", "from thursday, short 7309", "forgot to log this from tuesday, long 7290".
     let lead = first
     while (lead < t1 && DATE_LEADS.has(n[lead]!)) lead++
-    const said = phraseIn(n, first, OTHER_DAY) || (dated(lead) > 0 ? lead - first + dated(lead) : 0)
+    const said = phraseAt(n, first, OTHER_DAY) || (dated(lead) > 0 ? lead - first + dated(lead) : 0)
     const trade = (from: number): boolean => firstIn(from, t1, tells) >= 0
     const next = n[first + said] ?? ''
     // "Yesterday was rough, long 7304 out 7311": how it was, then a trade of this day.
@@ -718,7 +720,7 @@ function otherDay(toks: Tok[], n: string[], sentences: ReadonlyArray<[number, nu
     else if (on && (toks[t0]!.line !== toks[t0 - 1]?.line || (SIDE.has(n[first] ?? '') && trade(first + 1)))) on = false
     if (!on) continue
     let end = t1
-    for (let k = first + said; k < end; k++) if (phraseIn(n, k, TODAY) > 0) end = k
+    for (let k = first + said; k < end; k++) if (phraseAt(n, k, TODAY) > 0) end = k
     for (let k = t0; k < end; k++) who[k] ??= 'other day'
     if (end < t1) on = false
   }
@@ -726,7 +728,6 @@ function otherDay(toks: Tok[], n: string[], sentences: ReadonlyArray<[number, nu
 
 // ---------------------------------------------------------------- practice
 
-const phraseIn = (n: readonly string[], k: number, phrases: readonly string[][]): number => phrases.find((phrase) => phrase.every((part, step) => n[k + step] === part))?.length ?? 0
 
 const PRACTICE_NONE = set(LX.PRACTICE.none)
 const PRACTICE_NONE_WITH = set(LX.PRACTICE.noneWith)
@@ -757,7 +758,7 @@ function noPractice(n: readonly string[], k: number, t0: number, t1: number): bo
 }
 /** The token of a practice word in [t0, t1), or -1. */
 function practiceAt(n: readonly string[], t0: number, t1: number): number {
-  for (let k = t0; k < t1; k++) if (phraseIn(n, k, PRACTICE_WORDS) > 0 && phraseIn(n, k, PRACTICE_NOT) === 0 && phraseIn(n, k - 1, PRACTICE_NOT) === 0 && !noPractice(n, k, t0, t1)) return k
+  for (let k = t0; k < t1; k++) if (phraseAt(n, k, PRACTICE_WORDS) > 0 && phraseAt(n, k, PRACTICE_NOT) === 0 && phraseAt(n, k - 1, PRACTICE_NOT) === 0 && !noPractice(n, k, t0, t1)) return k
   return -1
 }
 /** "Live now", "the real one": back at the real thing. Not "real quick", "for real". */

@@ -24,7 +24,7 @@ export interface Undone {
 
 const NUMBER = '#[ptn]'
 const WHICH = `(?:(?:the|that|this|my) (?:last |first |second |third |${NUMBER} |mes |mnq |es |nq )*(?:long|short|trade|one)(?: (?:at |from )?${NUMBER})?|it|that|this)`
-const LEAD = '(?:(?:ok|oh|wait|nvm|so|and|but|lol|oops|sorry|actually|no|yeah|well|scratch that|my bad) ?[,.]? ?)*'
+const LEAD = '(?:(?:ok|oh|wait|nvm|so|and|but|lol|oops|sorry|actually|no|yeah|well|scratch that|my bad)(?: ?[,.])? ?)*'
 const HOW = '(?:actually |really |even |ever |just |only |all |technically |lol )*'
 const ENDS = '(?= ?(?:$|[.,!;]))'
 const PRACTICE = '(?:replay|the replay|sim|the sim|paper|practice|demo|backtesting|a backtest|a test)'
@@ -79,7 +79,7 @@ export function readUndone(text: string, context: { speller?: Speller | null; to
 }
 
 /** "Ok took it", "took it in the end": what he had let go, he took after all. */
-const TOOK_IT = /^(?:(?:ok|and|then|so|but|nvm|actually|finally|fuck it|eventually|alright|well) ?,? ?)*(?:i )?(?:ended up )?(?:just |finally )?(?:took|taking|got|hit|shorted|longed|entered|clicked) (?:it|that|that one)(?: (?:anyway|anyways|tho|after all|in the end|on the retest|now|lol))*(?= ?(?:$|[.,!;:]))/
+const TOOK_IT = /^(?:(?:ok|and|then|so|but|nvm|actually|finally|fuck it|eventually|alright|well)(?: ?,)? ?)*(?:i )?(?:ended up )?(?:just |finally )?(?:took|taking|got|hit|shorted|longed|entered|clicked) (?:it|that|that one)(?: (?:anyway|anyways|tho|after all|in the end|on the retest|now|lol))*(?= ?(?:$|[.,!;:]))/
 /** The words open with it: up to where. */
 export function tookAfterAll(text: string, context: { speller?: Speller | null; toks?: Tok[] } = {}): { from: number; to: number } | null {
   const toks = context.toks ?? tokenize(text, context.speller ?? null)

@@ -39,11 +39,13 @@ export function withAccount(read: PassReading, account: Account, toks: readonly 
   const inFull = new Set(beats.filter((beat) => OUT_WORDS.test(beat.s)).map((beat) => beat.sentence))
   // "Long 7311 to 7318", "short 6933 out 6927.50": the In and the Out both, and then what is said beside it is said of that trade.
   const full = new Set([...inFull].filter((sentence) => !beats.some((beat) => beat.sentence === sentence && / would(?:ve)? /.test(beat.s)) && beats.filter((beat) => beat.sentence === sentence).flatMap((beat) => beat.words).filter((word) => word.said?.kind === 'p').length >= 2))
+  /** (Not by a clause that only leads up to the trade behind it: "not filled. price came back at 10:05 and i got in at 6014, out at 6030".) */
+  const inThat = (one: Told): boolean => one.beats.some((i) => full.has(beats[i]!.sentence) && (i <= one.cue || OUT_WORDS.test(beats[i]!.s) || beats[i]!.words.some((word) => word.said?.kind === 'p')))
   const managed = beats.some((beat) => MANAGED.test(beat.s))
   const adds = (one: Told): boolean => {
     if (one.when || one.another) return true
     const cue = beats[one.cue]!
-    if (one.beats.some((i) => full.has(beats[i]!.sentence))) return false
+    if (inThat(one)) return false
     // "Mes long 6915.5, too scared".
     if (one.scared && one.side !== null) return true
     // "Missed a long, wasnt at the desk" and, further on, "missed a long, hesitated": told twice, unless he says it is one more.
@@ -57,8 +59,14 @@ export function withAccount(read: PassReading, account: Account, toks: readonly 
   }
   /** Two that are told in one breath, and stand in one stretch of the other reading. */
   const shared = (had: Pass): boolean => told.filter((one) => covers(had, spanOf(one.cue))).length > 1
+  /** How far it went, read in words that are told of another one: "missed two longs. then i took one, 14 points". */
+  const ofAnother = (one: Told, { afterAt: at }: Pass): boolean => {
+    const says = (other: Told): boolean => at !== null && other.beats.some((i) => spanOf(i).from < at.to && at.from < spanOf(i).to)
+    return !says(one) && told.some((other) => other !== one && says(other))
+  }
   const passes = mine.filter((one) => pairs.has(one) || adds(one)).map((one): Pass => {
-    const had = pairs.get(one)
+    const found = pairs.get(one)
+    const had = found && ofAnother(one, found) ? { ...found, after: null, afterAt: null } : found
     const cue = spanOf(one.cue)
     // ("Froze on the 7330 short" may be said of one he is in. "Watched the long go" is not.)
     const base: Pass = had ? { ...had, soft: had.soft && !(one.plain && OUTRIGHT.test(beats[one.cue]!.s)) } : { ...PLAIN, cue, spans: joined(one.beats.map(spanOf)) }
@@ -67,7 +75,7 @@ export function withAccount(read: PassReading, account: Account, toks: readonly 
       const own = one.several ? [{ from: toks[one.several.from]!.from, to: toks[one.several.to - 1]!.to }, ...one.beats.filter((i) => i !== one.cue).map(spanOf)] : [...one.beats.map(spanOf), cue]
       return { ...PLAIN, cue, spans: joined(own), names: had?.names ?? [], keys: had?.keys ?? [], market: marketIn([one.cue, ...one.beats].map((i) => beats[i]!.s).join('')), why: one.why ?? had?.why ?? 'said', when: true, ...(one.minute === null ? { counted: true } : {}), told: 'another', side: one.side, minute: one.minute, after: one.after }
     }
-    if (had && one.beats.some((i) => full.has(beats[i]!.sentence))) return had
+    if (had && inThat(one)) return had
     if (had && (!day || atItsPrice(had))) return { ...had, side: had.side ?? one.side, minute: had.minute ?? one.minute, price: one.sided && one.price !== null && day ? one.price : had.price ?? one.price, after: had.after ?? one.after }
     // "The second one i let go, went 40 points": he never says which side, and it is one all the same.
     return { ...base, ...(one.when ? { when: true } : {}), told: one.side === null && one.plain && one.after !== null ? 'known' : base.told, spans: joined([...(had && !shared(had) ? [...had.spans, ...one.says.map(spanOf)] : one.beats.map(spanOf)), cue]), side: one.side, minute: one.minute ?? base.minute, price: one.price ?? base.price, after: one.after ?? base.after, afterAt: one.after === null || one.after === had?.after ? had?.afterAt ?? null : null }

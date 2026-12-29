@@ -140,6 +140,9 @@ const HOW_MUCH = /^(?:be|been|being|was|were|wasnt|is|are|am|im|get|got|getting|
 /** "Hesitated too long on the short": a length of time, which is no side of his. It reads "too lengthy" from here on. */
 const HOW_LONG = / (too|how) (long|short)(?= )/g
 
+/** "Missed both the long at 9:20 and the short at 10:05" says no more than "missed the long at 9:20 and the short at 10:05", and "both longs" does. */
+const ONE_OF_BOTH = /^(?:(?:the|my|that|a) )*(?:(?!of |longs |shorts )[^ ]+ ){0,3}?(?:long|short)(?! (?:setups|trades|ideas|entries|ones|plays|scalps|positions|sides?))(?: |$)/
+
 /** His words a clause at a time. */
 export function beatsOf(text: string, toks: readonly Tok[], norm: readonly string[]): Beat[] {
   const words = wordsOf(toks, norm)
@@ -153,6 +156,7 @@ export function beatsOf(text: string, toks: readonly Tok[], norm: readonly strin
       const kept = open.filter((word, n) => {
         if (!/[a-z#0-9]/.test(word.w)) return false
         if (word.said) return true
+        if (word.w === 'both' && ONE_OF_BOTH.test(open.slice(n + 1).map((other) => other.w).join(' '))) return false
         const [prev, after] = [open[n - 1]?.w ?? '', open[n + 1]?.w ?? '']
         if ((OPENS_A_PAIR.has(word.w) && PAIRS.test(`${word.w} ${after}`)) || (OPENS_A_PAIR.has(prev) && PAIRS.test(`${prev} ${word.w}`))) return false
         return !FILLERS.has(word.w) || (word.w === 'like' && /^(?:looks?|looked|feels?|felt|didnt|dont|i)$/.test(prev)) || (word.w === 'well' && /^(?:as|very|went)$/.test(prev))

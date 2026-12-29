@@ -290,7 +290,7 @@ export function readDay(text: string, given: readonly DayTrade[], context: DayCo
     const last = first && clauses.findLast((clause) => clause.i < first.i && targets[clause.i]!.type !== 'day')
     // "Same thing again, higher", "one more at 7341": as the one before it, a sentence on too.
     const alike = /^(?:(?:and|then|so|but|i|did|took|the|had) )*(?:same (?:idea|thing|trade|setup|spot|play|level|side|entry|one|again)|one more)\b/.test(first?.words ?? '')
-    if (raws[index]!.direction !== null || !last || (last.sentence !== first.sentence && !alike) || !(alike || /^(?:(?:and|then|so|i|went|got|back|in|did|it|same) )*again\b/.test(first.words)) || first.verb !== null) continue
+    if (raws[index]!.direction !== null || !last || (last.sentence !== first.sentence && !alike) || !(alike || /^(?:(?:and|then|so|i|went|got|back|in|did|took|it|same) )*(?:again|back in)\b/.test(first.words)) || first.verb !== null) continue
     const target = targets[last.i]!
     raws[index]!.direction = target.type === 'trade' ? known[target.j]!.direction : target.type === 'new' ? raws[madeOf.get(target.n) ?? -1]?.direction ?? null : null
   }
@@ -556,7 +556,8 @@ function placeShared(together: Together, owner: ReadonlyArray<Owner | null>, cla
   of.forEach((one, i) => {
     if (one !== null && (one !== 'sizes' || placed.sizes)) placed.pins.set(i, day)
   })
-  const groups = told.groups.map((group, n) => ({ n, first: group[0]!, raw: wordTrade(group.map((i) => clauses[i]!), [...toks], null) }))
+  const copy = [...toks]
+  const groups = told.groups.map((group, n) => ({ n, first: group[0]!, raw: wordTrade(group.map((i) => clauses[i]!), copy, null) }))
   const agree = (a: unknown, b: unknown): boolean => a === null || b === null || a === undefined || b === undefined || a === b
   const how = (raw: { entry: Hundredths | null; exit: Hundredths | null; direction: RawTrade['direction']; outcome: DayTrade['outcome'] | RawTrade['outcome'] }): RawTrade['outcome'] => {
     if (raw.direction === null || raw.entry === null || raw.exit === null) return raw.outcome

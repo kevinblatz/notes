@@ -66,6 +66,11 @@ interface Stories {
 
 /** Told as the way out of a trade, or as more of the same one: never the opening of the next. */
 const STILL = /\b(?:out|covered|closed|exited|stopped|added|add|trimmed|sold|bought|tp|sl|stop|target)\b/
+/** A clause that is its side and its time before anything else: "short at 9:15", "9:15 short", "then took the short at 9:15". */
+const OPENS_WITH_SIDE = /^(?:(?:and|then|so|i|went|got|took|flipped|the|a|my|at|#t|\d{1,2}:\d{2}|again|also|next|another|quick|small|nice) )*(?:long|short)\b/
+/** One only spoken of, and not taken: "short at 9:15 was cleaner", "the short was there too". */
+const ONLY_SEEN = /\b(?:was|were|is|looked|looks) (?:\w+ )?(?:cleaner|better|nicer|prettier|clean|perfect|beautiful|textbook|obvious|there|right|the|also)\b|\b(?:would|could|should|might)(?:ve|nt)?\b/
+const AGAIN = /\b(?:again|another|one more|back in|re ?entered|re ?entry)\b/
 const SPOKEN_OF = /\b(?:that|besides|except(?: for)?|apart from|other than) (?:the |that |my )?(?:first|second|third|fourth|1st|2nd|3rd|4th|last)\b/
 /** Two Ins so close are one told twice ("long 6911.25 ... got in at 6911"). */
 const TWICE = 50
@@ -130,12 +135,16 @@ function storiesOf(clauses: Clause[], held: ReadonlySet<number>, alone: boolean)
     // "Took a long at 8:47 and won. shorted at 9:31 and lost": how the one told went is said, and here is the other side, or another time.
     const nextOne = closing && own.length === 0 && prices.length !== 1 && entered && clause.side !== null && (clause.took || clause.times.length > 0) && clause.entryWord && !STILL.test(clause.words.split(' ', 1)[0]!)
       && ((direction !== null && clause.side !== direction) || (clause.times.length > 0 && times >= 1))
+    // "Stopped, took it again at 9:15 and it worked": the same once more, at a time of its own.
+    const onceMoreAt = closing && own.length === 0 && entered && clause.side === null && clause.took && clause.times.length > 0 && times >= 1 && AGAIN.test(clause.words)
+    // "Long at 9:05. short at 9:15": the other side at a time of its own, and no word that it is the way out of the first.
+    const otherAt = own.length === 0 && prices.length === 0 && entered && clause.side !== null && direction !== null && clause.side !== direction && clause.times.length > 0 && times >= 1 && clause.entryWord && OPENS_WITH_SIDE.test(clause.words) && !ONLY_SEEN.test(clause.words) && !STILL.test(clause.words.split(' ', 1)[0]!)
     let starts = false
     if (count === 0) starts = evidence
     else if (fromEnd || more) starts = false
     // "Good day besides that second one": one he speaks of, never one more.
     else if (clause.ordinal !== null && clause.side === null && clause.times.length === 0 && own.length === 0 && SPOKEN_OF.test(clause.words)) starts = false
-    else if (nextOne) starts = true
+    else if (nextOne || onceMoreAt || otherAt) starts = true
     else if (clause.ordinal !== null) starts = place > count
     else if (cue === 'strong') starts = true
     else if (heads) starts = true
@@ -296,6 +305,14 @@ export function tell(given: Clause[], known: readonly Known[], hasClock: boolean
   const clauses = quiet.size === 0 ? given : given.map((clause) => (quiet.has(clause.i) ? { ...clause, side: null, verb: null, fillVerb: null, size: null, prices: [], times: [], entryWord: false } : clause))
   const pointers = pointersOf(given)
   for (const i of [...pointers]) if (pins.has(i)) pointers.delete(i)
+  // "Took the 9:42 long, +12", and no trade of the day near that time: it points at none, and tells one.
+  for (const i of [...pointers]) {
+    const { pointsAt: at, took } = given[i]!
+    if (at === null || !took) continue
+    const near = (time: { min: number; fixed: boolean }): boolean => minuteGap(at, time.min) <= NEAR_POINTED
+    const has = known.some((trade) => !hasClock || [trade.inMin, trade.outMin].some((minute) => minute !== null && minuteGap(at, minute) <= NEAR_POINTED)) || given.some((other) => other.i !== i && !pointers.has(other.i) && other.times.some(near))
+    if (!has) pointers.delete(i)
+  }
   let stories = storiesOf(clauses, new Set([...pins.keys(), ...pointers]), m === 0)
   const later = m > 0 ? laterLines(clauses, stories, known, hasClock, apartTimes) : null
   const anew = later?.anew ?? new Set<number>()

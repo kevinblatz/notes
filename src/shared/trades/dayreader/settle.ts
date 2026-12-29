@@ -59,11 +59,17 @@ export function settle(pieces: DayPiece[], made: WordTrade[], account: Account, 
     return at.length > 0 && ((at.every((i) => scopes[i] === 'plan') && WISHES.test(beats[at[0]!]!.s)) || NEVER_WAS.test(beats[at[0]!]!.s))
   }
   const logged = (spans: readonly Span[]): boolean => within(spans).some((i) => STILL_HIS.test(beats[i]!.s))
-  const letGo = (spans: readonly Span[]): boolean => day && told.some((one) => !one.took && spans.some((span) => meets(span, spanOf(one.cue))))
+  const letGo = (spans: readonly Span[], entry: number | null = null): boolean => day && told.some((one) => !one.took && spans.some((span) => meets(span, spanOf(one.cue)) || (one.price !== null && one.price === entry && one.beats.some((i) => meets(span, spanOf(i))))))
+  // "There was a long at 11:30 in the group. he took it and won": somebody else was in it, and nothing says the trader was.
+  const takenByAnother = (spans: readonly Span[]): boolean => {
+    const at = within(spans)
+    return at.some((i) => scopes[i] === 'theirs' && TAKES.test(beats[i]!.s)) && !at.some((i) => scopes[i] === 'his' && (GETS_IN.test(beats[i]!.s) || GOT_OUT.test(beats[i]!.s) || TAKES.test(beats[i]!.s)))
+  }
   const isNone = ({ trade, spans }: Had): boolean => {
     if (trade.group !== null || wished(spans)) return true
     if (priced(trade)) return false
-    if (trade.entry !== null) return !listed && (letGo(spans) || (notHis(spans) && !logged(spans)))
+    if (trade.entry !== null) return !listed && (letGo(spans, trade.entry) || (notHis(spans) && !logged(spans)))
+    if (takenByAnother(spans)) return true
     // Told in words alone, it is one only if the day as he tells it has it.
     return notHis(spans) || (day && !listed && !(!mine.some((one) => says(one, { trade, spans })) && trade.entryMin !== null && within(spans).some((i) => scopes[i] === 'his' && ONE_OF_HIS.test(beats[i]!.s))))
   }
@@ -141,7 +147,20 @@ export function settle(pieces: DayPiece[], made: WordTrade[], account: Account, 
       const rest = without(out, span, text)
       if (!rest) continue
       taken.add(i)
-      out = [...rest, { spans: [span], text: text.slice(span.start, span.end), to: { type: 'new', index: trades.length }, why: [], sure: true }]
+      let spans = [span]
+      out = rest
+      // What is said on about it is of it too, and how it ended with it: "shouldnt have taken the 9:42 long, -6".
+      for (const n of one.beats) {
+        if (n <= i || taken.has(n) || mine.some((other) => other !== one && other.beats.includes(n))) continue
+        const more = withMarks(text, spanOf(n))
+        const left = out.every((piece) => piece.to.type === 'day' || !piece.spans.some((own) => meets(own, more))) ? without(out, more, text) : null
+        if (!left) break
+        taken.add(n)
+        out = left
+        const last = spans.at(-1)!
+        spans = text.slice(last.end, more.start).trim() === '' ? [...spans.slice(0, -1), { start: last.start, end: more.end }] : [...spans, more]
+      }
+      out = [...out, { spans, text: spans.map((own) => text.slice(own.start, own.end)).join(' '), to: { type: 'new', index: trades.length }, why: [], sure: true }]
       trades.push(tradeOf(one, of))
       break
     }
@@ -155,7 +174,8 @@ export function settle(pieces: DayPiece[], made: WordTrade[], account: Account, 
   return { pieces: out.sort((a, b) => a.spans[0]!.start - b.spans[0]!.start), made: trades }
 }
 
-const GETS_IN = / (?:got in|took|entered|clicked|bought|shorted|longed|chased|chasing|jumped in|in at|(?:one|other|second|last|next) (?:one )?(?:was|is) (?:a|an|the) (?:\w+ )?(?:long|short)) /
+const GETS_IN = / (?:got in|took|entered|clicked|bought|shorted|longed|chased|chasing|jumped in|in at|(?:went|got|flipped|i was) (?:long|short)|(?:one|other|second|last|next) (?:one )?(?:was|is) (?:a|an|the) (?:\w+ )?(?:long|short)) /
+const TAKES = / (?:took|takes|got|caught|nailed|grabbed|entered|bought|sold|shorted|longed|traded|won|lost|made|banked) /
 const GOT_OUT = / (?:out|covered|closed|exited|sold|stopped|flat|tp|cut) /
 /** A side by name, in what he says of a trade. */
 /** "The 9:40 one", "another at 9:40": a trade more, on the side of the one before it. */

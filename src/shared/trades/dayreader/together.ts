@@ -11,6 +11,7 @@
  * for read.ts to decide, which knows them. A single list with nothing beside it ("+212 +95 +160") says
  * neither what it counts nor how many, and stays with the day.
  */
+import { byWord } from '../../byWord'
 import type { Direction, Hundredths, Outcome } from '../types'
 import { marketsNamed, type Named } from './market'
 import type { Fact, Tok } from './scan'
@@ -68,10 +69,10 @@ export interface Together {
   all: ForAll
 }
 
-const SMALL: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, couple: 2 }
+const SMALL = byWord<number>({ one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, couple: 2 })
 const NUMBER_WORDS = ['two', 'three', 'four', 'five', 'six']
-const PLACE: Record<string, number> = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10 }
-const SIDES: Record<string, Direction> = { long: 'long', longs: 'long', short: 'short', shorts: 'short' }
+const PLACE = byWord<number>({ first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10 })
+const SIDES = byWord<Direction>({ long: 'long', longs: 'long', short: 'short', shorts: 'short' })
 const COUNTED = set('trades|scalps|entries|longs|shorts|trips|turns|trade|scalp')
 const BETWEEN = set('quick|small|little|dumb|good|bad|mes|mnq|es|nq|fast|round|shitty|stupid|random|straight|tiny')
 const NOT_AFTER = set('today|a|per|max|left|away|this|on|in')

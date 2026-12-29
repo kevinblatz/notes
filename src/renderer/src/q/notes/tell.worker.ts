@@ -1,16 +1,18 @@
 /**
- * One day of his notes read off the window's paint (tellDay.ts): the day in, what it tells out. It has word lists of
- * its own, the window's being out of its reach. Built by the app's own bundler as a module worker; nothing else lives here.
+ * One day of notes read off the window's paint (tellDay.ts): the day in, what it tells out. And why trades of the journal
+ * were let go (reading/reason.ts). It has word lists of its own, the window's being out of its reach. Built by the app's
+ * own bundler as a module worker; nothing else lives here.
  */
 import { Dictionary, parseWordListPart } from '@shared/dictionary'
+import { reasonIn } from '@shared/reading/reason'
 import { addSpellingExtras, Speller } from '@shared/spelling'
 import english from '@shared/words/en-US.txt?raw'
 import trading from '@shared/words/trading-en.txt?raw'
 import { tellDay } from './tellDay'
-import type { DayAsked } from './told'
+import type { DayAsked, ReasonsAsked } from './told'
 
 interface Scope {
-  addEventListener(type: 'message', listener: (event: MessageEvent<DayAsked>) => void): void
+  addEventListener(type: 'message', listener: (event: MessageEvent<DayAsked | ReasonsAsked>) => void): void
   postMessage(message: unknown): void
 }
 const scope = globalThis as unknown as Scope
@@ -29,11 +31,15 @@ function spellerWith(words: readonly string[]): Speller {
   return speller.is
 }
 
-scope.addEventListener('message', ({ data: { day, lines, pointed, words, ...journal } }) => {
+function dayOf({ day, lines, pointed, words, ...journal }: DayAsked): ReturnType<typeof tellDay> {
+  const speller = spellerWith(words)
+  return tellDay(day, lines, { ...journal, context: { ...journal.context, speller }, speller }, pointed)
+}
+
+scope.addEventListener('message', ({ data }) => {
   try {
-    const speller = spellerWith(words)
-    scope.postMessage({ day, told: tellDay(day, lines, { ...journal, context: { ...journal.context, speller }, speller }, pointed) })
+    scope.postMessage({ found: 'reasons' in data ? data.reasons.map(reasonIn) : dayOf(data) })
   } catch (error) {
-    scope.postMessage({ day, problem: error instanceof Error ? (error.stack ?? error.message) : String(error) })
+    scope.postMessage({ problem: error instanceof Error ? (error.stack ?? error.message) : String(error) })
   }
 })

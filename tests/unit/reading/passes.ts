@@ -169,13 +169,18 @@ export const CUES: CueLines[] = [
     trades: ['got in too late on the 7336 short, out 7333', 'long 7304 out 7308, too late for lunch now']
   },
   {
+    cue: 'already gone', why: 'away',
+    passed: [p('7335 short was gone by the time i looked up', 'short', 7335), p('the 7304 long was already gone when i sat down', 'long', 7304), p('7341 short was gone when i got back', 'short', 7341)],
+    trades: ['short 7335 out 7331, the sellers were gone by lunch', 'long 7304 out 7308, was gone from the desk after that']
+  },
+  {
     cue: 'front run', why: 'noFill',
     passed: [p('got front run on the 7296 long', 'long', 7296), p('7341 short was one tick away from filling me', 'short', 7341), p('limit short 7337, price turned at 7336.50', 'short', 7337)],
     trades: ['long 7296 out 7303, got front run on my target', 'short 7341 out 7335, high was 7343']
   },
   {
     cue: 'gone before he could', why: 'neverCame',
-    passed: [p('the 7313 long ran before i could get in', 'long', 7313), p('7335 short was gone by the time i looked up', 'short', 7335), p('waited for a better entry on the 7304 long, it left', 'long', 7304)],
+    passed: [p('the 7313 long ran before i could get in', 'long', 7313), p('7335 short left before i could get in', 'short', 7335), p('waited for a better entry on the 7304 long, it left', 'long', 7304)],
     trades: ['long 7313, ran before i could move my stop, out 7319', 'short 7335, waited for a better exit, out 7331']
   },
   {

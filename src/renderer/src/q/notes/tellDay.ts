@@ -5,8 +5,8 @@
  */
 import { readMarket } from '@shared/marketRead'
 import { markOf } from '@shared/notMissed'
-import { everydayEnd } from '@shared/reading/everydayEnd'
-import { everydayWhy } from '@shared/reading/everydayWhy'
+import { everydayEnd, stopCameTo } from '@shared/reading/everydayEnd'
+import { everydayWhy, ofThen } from '@shared/reading/everydayWhy'
 import { reasonIn } from '@shared/reading/reason'
 import { namesOf, plainlyOne, type SetupTold } from '@shared/reading/sameSetup'
 import type { Speller } from '@shared/spelling'
@@ -114,7 +114,7 @@ export function tellDay(day: DayKey, given: readonly DayLine[], { entries, confi
     const [all, words] = /^[ \t.!,;–—-]*([^.!?\n]+)/.exec(text.slice(end)) ?? ['', '']
     const until = end + all.length
     const others = reading.pieces.some((one) => one !== piece && one.to.type !== 'day' && one.spans.some((span) => span.start < until && span.end > end))
-    return others || words!.trim().split(/\s+/).length > REASON_WORDS ? '' : words!
+    return others || words!.trim().split(/\s+/).length > REASON_WORDS ? '' : ofThen(words!)
   }
   const mine = reading.pieces.filter(({ to }) => (to.type === 'passed' ? !!reading.passed[to.index] : to.type === 'new' && !!reading.made[to.index]))
   const made = entriesFrom(mine, reading, text, { entries, config, context, speller }, lines)
@@ -238,5 +238,5 @@ function endOf(data: EntryData, words: string, config: JournalConfig): Outcome |
   if (data.missed || data.kind === 'run') return data.outcome
   const said = everydayEnd(words)
   if (said === 'unclear') return null
-  return data.outcome === null && said ? said : outcomeOf(data, { config })
+  return (data.outcome === null || stopCameTo(words) !== null) && said ? said : outcomeOf(data, { config })
 }

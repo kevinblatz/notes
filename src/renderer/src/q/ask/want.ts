@@ -25,7 +25,7 @@ const starts = (...ways: string[]): RegExp => new RegExp(String.raw`^(?:${ways.j
 const whole = (...ways: string[]): RegExp => new RegExp(String.raw`^(?:${ways.join('|')})$`)
 
 /** What stands before a question and asks nothing: "hey q", "ok so", "can you tell me". */
-const HEAD = /^(?:(?:hey|yo|hi|ok|and|so|but|well|now|q|also|um|uh|hmm|lol|bro|bruh|man|dude|damn|wait|like|please|just|yeah|yea|nah|no|alright|sup|aight|question|honestly|actually|then|\||i do not know|tell me|let me know|i (?:want|need) to know|do you know|you know|can you tell me|could you tell me|can you|could you|will you|would you) )+/
+const HEAD = /^(?:(?:hey|yo|hi|ok|and|so|but|well|now|q|also|um|uh|hmm|lol|bro|bruh|man|dude|damn|wait|like|please|just|yeah|yea|nah|no|alright|sup|aight|question|honestly|actually|then|\||i do not know|tell me|let me know|i (?:want|need) to know|do you know|you know|can you|could you|will you|would you) )+/
 const headless = (text: string): string => text.replace(HEAD, '')
 
 /** The line as the groups look at it. */

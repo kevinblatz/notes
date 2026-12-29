@@ -3,6 +3,7 @@
  * an order that matters. How he slept before "no sleep" is a feeling, a trade by its time before the clock,
  * days before "daily" is a chart, and what he leaves out last, once everything it can be is read.
  */
+import { byWord } from '@shared/byWord'
 import { readFibs } from '@shared/reading/fib'
 import { DEFAULT_INSTRUMENTS, DIRECTION, NOT_DIRECTION_NEXT, NOT_DIRECTION_PREV, TIMEFRAME_MINUTES } from '@shared/trades/reader/lexicon'
 import type { InstrumentKey } from '@shared/risk'
@@ -58,7 +59,7 @@ const MARKETS = DEFAULT_INSTRUMENTS.map((i) => i.aliases).join('|').split('|').s
 const HAD = String.raw`\b(?:(?:have|did) i (?:ever |even )?(?:had|have|get|got)|on|in) (?:an? |any |my |the )?`
 const LOST = String.raw`(?:loss(?:es)?|losers?|reds?|red ones?|red trades?|losing(?: trades?| one)?|lose|lost|stop ?outs?|(?:getting |got |get )?stopped(?: out)?|bad (?:one|trade)s?|l)`
 const WON = String.raw`(?:wins?|winners?|greens?|green ones?|green trades?|winning(?: trades?| one)?|won|good (?:one|trade)s?|w)`
-export const NTH: Readonly<Record<string, number>> = { first: 1, '1st': 1, second: 2, '2nd': 2, third: 3, '3rd': 3, fourth: 4, '4th': 4, fifth: 5, '5th': 5, sixth: 6, '6th': 6 }
+export const NTH = byWord<number>({ first: 1, '1st': 1, second: 2, '2nd': 2, third: 3, '3rd': 3, fourth: 4, '4th': 4, fifth: 5, '5th': 5, sixth: 6, '6th': 6 })
 export const NTHS = Object.keys(NTH).join('|')
 /** What stands before a slot he takes out: "everything but Fridays", "not on MNQ", "without the revenge trades". */
 const LEFT_OUT = String.raw`(?:(?:everything|anything|all|every \w+|all \w+|trades?|[A-Z]+) but|(?:(?:everything|anything|all|every \w+|all \w+) )?except(?: for)?|besides|other than|not counting|not including|outside(?: of)?|excluding|leaving out|ignoring|aside from|apart from|minus|without|non|(?<!\b(?:did|do|does|is|am|are|was|were|could|should|would|can|will|have|has|had|may|i|you|it|why|if|or|better|worse) )not)`

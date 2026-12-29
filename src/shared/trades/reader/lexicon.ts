@@ -7,6 +7,8 @@
  * passed in the context; the defaults here are what a new profile starts with.
  */
 
+import { byWord } from '../../byWord'
+
 export interface ListItem {
   id: string
   name: string
@@ -82,7 +84,7 @@ export const OTHER_MARKETS = 'gold|gc|mgc|silver|sil|ym|mym|dow|rty|m2k|russell|
  * Indexes and funds said of the market, by the family of his markets they stand for: "spy looking heavy" (the S&P, as ES),
  * "qqq dumping", "tech looking weak" (the Nasdaq, as NQ). Named, never traded.
  */
-export const INDEX_MARKETS: Record<string, string> = { spy: 'ES', spx: 'ES', qqq: 'NQ', ndx: 'NQ', tech: 'NQ' }
+export const INDEX_MARKETS = byWord<string>({ spy: 'ES', spx: 'ES', qqq: 'NQ', ndx: 'NQ', tech: 'NQ' })
 /** A contract written with its month and year ("MNQZ6", "ESH27", "MESZ6"): his market, read as its name. */
 export const CONTRACT_CODE = /^(m?nq|m?es)[fghjkmnquvxz]\d{1,2}$/
 /** Before "to <market>" these say the trading moved there: "then switched to es". Both markets were traded. */
@@ -128,7 +130,7 @@ export const SESSION_AHEAD_PREV = 'before|until|til|till|ahead of'
 /** minutes -> id. Anything else ("7 min") is a length of time, not a chart timeframe. */
 export const TIMEFRAME_MINUTES: Record<number, string> = { 1: '1m', 2: '2m', 3: '3m', 5: '5m', 15: '15m', 30: '30m', 60: '1h', 240: '4h' }
 /** Both tables only name timeframes of the journal's fixed list (`TIMEFRAMES` in the data contract). */
-export const TIMEFRAME_WORDS: Record<string, string> = { daily: 'D', weekly: 'W', hourly: '1h' }
+export const TIMEFRAME_WORDS = byWord<string>({ daily: 'D', weekly: 'W', hourly: '1h' })
 /** After one of those, these make it a level of the stretch, not a chart read: "off the weekly open", "the daily high". */
 export const TIMEFRAME_WORD_LEVELS = 'open|opening|close|high|highs|low|lows|range|profile|vwap'
 /** A timeframe names one of these: "5 min fvg", "daily bias", "15m chart". */
@@ -427,7 +429,7 @@ export const OUTCOME = {
   win: "hit it|winner|won|win|tp hit|hit tp|hit my tp|hit target|hit my target|target hit|hit the target|full tp|took profit|took profits|tp'd|tpd|tped|tp'ed|paid|printed|banked|worked|worked out|played out|green|closed green|hit tp1|tp1 hit|tp2 hit|hit tp2|ran to target|ran to tp|reached target",
   loss: "stopped out|got stopped|was stopped|stopped for|stopped on|stop hit|hit my stop|hit stop|hit the stop|sl hit|hit sl|full stop|loser|loss|lost|took the l|took an l|took a l|didn't work|red|closed red|full loss|stop out|stopout|wicked out|got wicked out|tagged my stop|tagged the stop|stopped me|stopped me out",
   breakeven:
-    "breakeven|break even|b/e|got out even|out even|closed it even|got out flat|scratch|scratched|stopped out at be|stopped at be|stopped out at breakeven|stopped at breakeven|got stopped at be|got stopped out at be|stopped out be|got out at be|out at be|closed at be|be trade|went be|ended be|be'd|at be|at breakeven|for be|stopped at entry|got stopped at entry|stopped out at entry|got stopped out at entry|stopped at my entry|out at entry|closed at entry|out for nothing"
+    "breakeven|break even|b/e|got out even|out even|closed it even|got out flat|scratch|scratched|stopped out at be|stopped at be|stopped out at breakeven|stopped at breakeven|got stopped at be|got stopped out at be|stopped out be|got out at be|out at be|closed at be|be trade|went be|ended be|be'd|at be|at breakeven|for be|stopped at entry|got stopped at entry|stopped out at entry|got stopped out at entry|stopped at my entry|out at entry|closed at entry|out for nothing|be stop hit|be stop got hit|be stop was hit|be stop got tagged|be stop tagged|be stop got taken|be stop got ran|breakeven stop hit|breakeven stop got hit|b/e stop hit|stopped be|hit my be stop|hit be stop|hit the be stop|be stop out|be stopped me out"
 }
 /** What "lost the ...", "won my ..." is a trade's result of. Any other thing he lost or won is no trade: "lost my notes", "won the football pool". */
 export const RESULT_OF = 'trade|trades|long|longs|short|shorts|scalp|scalps|one|ones|first|second|third|1st|2nd|3rd|last|next|other|others|session|day|week|month|morning|afternoon|open|am|pm|battle|fight|half|rest|runner|most|money|cash|profit|profits|gains|gain|points|pts|ticks|r|rs|same|exact|setup|entry|re-entry|reentry|both|two|three|amount|bit|lot|little|ass|shirt|bucks|few|couple|full|max|daily|minimum|usual|other'
@@ -501,7 +503,7 @@ export const POINT_NOUNS = 'pt|pts|point|points|handle|handles'
 export const TICK_NOUNS = 'tick|ticks'
 /** Between a count and what it counts: "2 quick losses", "3 small wins", "two nq shorts" (a market may stand there too). */
 export const COUNT_ADJECTIVES = 'quick|small|tiny|big|full|straight|clean|nice|solid|easy|dumb|stupid|bad|ugly|good|consecutive|little|separate|different'
-export const NUMBER_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, both: 2, couple: 2 }
+export const NUMBER_WORDS = byWord<number>({ one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, both: 2, couple: 2 })
 
 export const ACCOUNT_KINDS: Record<AccountKind, string> = {
   evaluation: 'eval|evals|evaluation|evaluations|combine|combines|challenge|challenges',
@@ -983,7 +985,7 @@ export const PASS_CUES: ReadonlyArray<{ why: 'fear' | 'froze' | 'doubt' | 'choic
   { why: 'noFill', firm: true, words: `${FEW} ${TICKS} (?:away|short|off|shy)(?: from| of)? (?:filling|getting filled|a fill|my (?:limit|entry|fill|order|bid|price)|the (?:limit|entry|fill)|getting (?:me )?in)` },
   { why: 'noFill', words: `missed (?:me |it )?by (?:just |like |literally |about |only )*${FEW}(?: [^ .!?,]+)? ${TICKS}` },
   { why: 'noFill', words: `(?:never|didnt|did not)(?: even)?(?: get| got)? (?:tapped|tagged|touched|triggered|trigger|filled me|fill me|me|me in)(?! (?:(?:my|the) ${ITS_WAY_OUT}|out|wrong))` },
-  { why: 'neverCame', words: '(?:(?:was|is|were|its|already|just|long) )+gone(?! (?:against|red|bad|wrong|to))' },
+  { why: 'away', words: '(?:(?:was|is|were|its|already|just|long) )+gone(?! (?:against|red|bad|wrong|to))' },
   { why: 'neverCame', words: '(?:got|gets|getting|slipped|slips|ran|walked|flew) away(?: from me)?(?= ?(?:$|[.!,;]| again| today| smh| fast| lol))' },
   { why: 'neverCame', words: '(?:left|ran|went|moved|dropped|dumped|ripped|gone|flew|took off|tapped|bounced|sent|popped)(?: (?:right|just|way|even|like))* before (?:i (?:could|got a chance to|had a chance to|even|can)(?: even)? (?:get in|get filled|get short|get long|get an|get the|get my|click|press|enter|take|do anything|react|short|long|buy|place|hit|pull|think|blink)|my (?:order|limit|bid|entry|fill)|i (?:clicked|pressed|noticed|saw|blinked|looked))' },
   { why: 'neverCame', words: '(?:moved|ran|went|dropped|ripped|left|happened|dumped|came|flew|gone) (?:way |just )?too (?:fast|quick|quickly)(?: (?:for me|to (?:get in|click|enter|catch|react|do anything|take(?: it)?|press|get filled)))?(?! to)' },

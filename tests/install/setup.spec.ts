@@ -245,7 +245,8 @@ exit 1
 
 test('the setup started with a double-click asks nothing: one button at the end, and the notes are open again', async () => {
   const { page, app } = shown!
-  await editorBody(page).click()
+  // On the words: well below them a click begins a line of its own.
+  await editorBody(page).locator('p').first().click()
   await page.keyboard.press('Control+End')
   await page.keyboard.type(', and once more')
   words += ', and once more'

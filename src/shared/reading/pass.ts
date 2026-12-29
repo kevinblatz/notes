@@ -17,6 +17,7 @@
  * The looser cues (`quiet`: "froze", "stood aside") count only where nothing up to the end of their
  * paragraph is a trade; "no trades today" is of the whole of his words.
  */
+import { byWord } from '../byWord'
 import { editDistance } from '../dictionary'
 import { readMarket } from '../marketRead'
 import type { InstrumentKey } from '../risk'
@@ -27,12 +28,14 @@ import * as LX from '../trades/reader/lexicon'
 import type { DayKey, Direction, Hundredths } from '../trades/types'
 import { byResult } from './byResult'
 import type { Fact } from './fact'
-import { clauseBefore, farthest, noMove, signedFor } from './howFar'
+import { ofThen } from './everydayWhy'
+import { aheadOf, clauseBefore, farthest, noMove, signedFor } from './howFar'
 import type { ToldAs } from './sameSetup'
 import { provedIn, signsIn } from './signs'
 import { readAccount, type Account } from './account'
 import { withAccount } from './agree'
 import { mayBeNamed, personAt } from './names'
+import { theShortWay } from './shortWay'
 import { putTogether } from './story'
 import { sideByTurn } from './turn'
 import { readWhose, saysPractice, type WhoseSpan } from './whose'
@@ -312,7 +315,7 @@ const RAN_ON = /(?<![^ ])(ran|went|dropped|dumped|ripped|climbed|moved|bounced|f
 const GOES_ON = words('#n (?:(?:nq|es|mes|mnq) )?(?:pts?|points?|ticks?|handles?)|without me|(?:wouldve|would have|couldve|could have) (?:been|worked|paid|hit|ran|run|made)|(?:it|that|they|both|price|thing|shit) (?:just )?(?:ran|went|worked|dropped|dumped|ripped|hit|bounced|popped|sent|puked|died|did|flew|left|won|paid|printed)|^(?:up|down) #n|(?:ran|went|dropped|dumped|ripped|climbed|flew) (?:#n|#p|like|all|straight|right|up|down|to|without)|worked|its (?:at|up|down)|(?:still )?(?:mad|pissed|annoyed) (?:i|about|that)')
 const HEAD_COUNT = words('(?:next|last|other|first|following)(?: like)? (two|three|four|five|couple|few|#n)|(both)|all (three|four|five|#n)|(two|three|four|five|#n) (?:setups|ones|shorts|longs|levels|of them|clean)')
 const HEAD_ALL = words('every(?: single| fucking| damn)*(?: one)?(?: of)?(?: my| the| these| those)? (?:levels?|setups?|ones?|tap|shorts?|longs?)|all(?: of)? (?:them|these|those|my levels|the levels|my setups|the setups)|(?:my|the) (?:levels|setups)|every (?:single )?one')
-const COUNTS: Record<string, number> = { both: 2, two: 2, couple: 2, three: 3, few: 3, four: 4, five: 5 }
+const COUNTS = byWord<number>({ both: 2, two: 2, couple: 2, three: 3, few: 3, four: 4, five: 5 })
 const LIMIT_WORD = words(LX.PASS_LIMITS)
 const REACHED = /(?<![^ ])(low|lows|lod|bottom|bottomed|high|highs|hod|top|topped|(?<=(?:price|it|es|mes|nq|mnq|and|market) (?:only |just )?)(?:turned|reversed|stopped|died|bounced|rejected|got|came)(?: (?:up|down|out|to|around|within))?)(?: (?:was|were|is|of|at|only|just|like|for|the|day|today|move|session|morning|leg|week|whole|that|this|dip|pop|run|candle|wick)){0,5} (#p)(?![^ ])/g
 const TURNED_SHORT = /(?<![^ ])(?:turned|reversed|bounced|topped|bottomed|died|rejected|stopped|left|got within)(?: (?:around|up|down|out|just|right|like))* (?:a|an|one|two|three|half a|a couple|a few|couple|few|#n)(?: (?:single|fucking|damn|lousy))? (?:ticks?|pts?|points?) (?:above|below|before|short|away|shy|off|in front|under|over)(?! (?:of |from )?(?:my|the) (?:stop|sl|tp|tp1|tp2|target|exit))(?![^ ])/
@@ -559,7 +562,7 @@ export function normOf(toks: readonly Tok[], speller: PassContext['speller']): s
     if (word !== 'passed' || toks.some((tok, n) => tok.line === line && n !== k && (tok.kind !== 'punct' || tok.raw === ':'))) continue
     if (toks.some((tok, n) => tok.line > line && tok.line <= line + 12 && (ENDED_AS.has(norm[n]!) || (tok.kind === 'num' && /^[+-]/.test(tok.raw))))) norm[k] = 'cleared'
   }
-  return norm
+  return theShortWay(norm, (k) => toks[k]!.sentence)
 }
 const ENDED_AS = set('out|won|lost|stopped|closed|covered|winner|loser')
 
@@ -1315,6 +1318,11 @@ function readEach(text: string, context: PassContext, toks: Tok[], norm: string[
     return 'fact'
   }
 
+  /** "Missed the short at 9:40. dont trust this market now": a sentence of its own on how it feels since is no reason for it. */
+  const ofThatTime = (one: Found, cue: Cue): boolean => {
+    const own = toks[cue.t0]!.sentence
+    return own <= toks[one.mention.t0]!.sentence || ofThen(sentences.get(own)!.line) !== ''
+  }
   const soft = (cue: Cue): boolean => !cue.told && (!cue.firm || BACK_TO_IN.test(lineOf(cue.t0, cue.t1)))
   const isAnother = (mention: Mention): boolean => ['a', 'an', 'another', 'every', 'any', 'no'].includes(norm[mention.t0]!) || ['a', 'an', 'another'].includes(at(mention.t0 - 1, mention.t0)) || /(?:^| )(?:next|second|third|2nd|3rd|other|another|new)(?: |$)/.test(lineOf(Math.max(segs[mention.seg]!.t0, mention.t0 - 2), mention.t1))
   const make = (mention: Mention, cue: Cue, sure: Pass['sure'], said: 'fact' | 'held' | 'asked', own: number[], head: number[] | null, only: Set<number> | null): void => {
@@ -1325,7 +1333,7 @@ function readEach(text: string, context: PassContext, toks: Tok[], norm: string[
     if (twin) {
       twin.soft &&= soft(cue)
       // Told by a second cue: the one that says why wins over "didnt take it".
-      if ((twin.known || twin.why === 'said') && !cue.told && twin.why !== 'noFill' && cue.why !== 'said') saysWhy(twin, cue.why, [cue.t0, cue.t1])
+      if ((twin.known || twin.why === 'said') && !cue.told && twin.why !== 'noFill' && cue.why !== 'said' && ofThatTime(twin, cue)) saysWhy(twin, cue.why, [cue.t0, cue.t1])
       if (how === 'asked' && !twin.keep) twin.asked = true
       own.forEach((index) => twin.segs.add(index))
       if (!only) twin.only = null
@@ -1462,7 +1470,7 @@ function readEach(text: string, context: PassContext, toks: Tok[], norm: string[
     if (nothingElse) {
       // Another word on the setup told just before: it says why, where that only said he did not take it.
       const of = found.find((one) => one.segs.has(seg))
-      if (of && (of.known || of.why === 'said') && !cue.back && of.why !== 'noFill' && cue.why !== 'said') saysWhy(of, cue.why, [cue.t0, cue.t1])
+      if (of && (of.known || of.why === 'said') && !cue.back && of.why !== 'noFill' && cue.why !== 'said' && ofThatTime(of, cue)) saysWhy(of, cue.why, [cue.t0, cue.t1])
       continue
     }
     // "the next two i was way too scared", "both of them: ...", "every single level of mine": what follows is what he let go.
@@ -2169,9 +2177,9 @@ function readEach(text: string, context: PassContext, toks: Tok[], norm: string[
         const value = toks[at]!.value
         // "Already up 300, let it go": his day, not how far it went.
         if (/^(?:up|down)$/.test(move[1]!) && /(?:^| )(?:i|im|ive|id|already|me|was still)(?: |$)/.test(lineOf(Math.max(from - 3, sentences.get(sentence)!.t0), from))) continue
-        if ((after !== null && after > 0) || !own.includes(at) || at < one.mention.t0 || value <= 0 || value > 500 || /m|h|k|x/.test(toks[at]!.suffix) || (!move[3] && !/^(?:ran|went|dropped|dumped|ripped|climbed|moved|flew|popped|fell|rallied|puked|bounced|up|down|run|go)$/.test(norm[at - 1]!))) continue
+        if ((after !== null && after > 0) || !own.includes(at) || at < one.mention.t0 || value <= 0 || value > 500 || /m|h|k|x|r/.test(toks[at]!.suffix) || (!move[3] && !/^(?:ran|went|dropped|dumped|ripped|climbed|moved|flew|popped|fell|rallied|puked|bounced|up|down|run|go)$/.test(norm[at - 1]!))) continue
         const [before, behind] = [clauseBefore(line, move.index + move[0].indexOf('#n')), ` ${line.slice(move.index + move[0].indexOf('#n') + 2).trim()} `]
-        if (noMove(before, behind)) continue
+        if (noMove(before, behind, aheadOf(line.slice(0, move.index + move[0].indexOf('#n')), before))) continue
         const went = signedFor(one.side, /tick/.test(move[3] ?? '') ? value / 4 : value, before, behind)
         if (after !== null && farthest([after, went]) === after) continue
         after = went

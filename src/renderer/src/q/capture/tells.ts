@@ -56,7 +56,7 @@ const RULE = /\b(?:if (?:we|it|price|this|that|they|there|pdh|pdl|es|mes|nq|mnq)
 const LET_GO = /\b(?:missed|skipped|passed on|didn'?t take|did not take|never took|sat out)\b/
 
 /** "The short i passed on at 10:05": the name of one, and nothing told of it. */
-const NAMED = new RegExp(`^(?:the|that|this|those|these|my|any|every|all|both)\\b[^.!,;]{0,40}\\bi (?:passed on|skipped|missed|sat out|let go|took|didn'?t (?:take|click))(?: (?:at|on|from|this|last|today|yesterday|morning|week|\\d\\S*|\\w+day))*[.! ]*$`)
+const NAMED = new RegExp(`^(?:the|that|this|those|these|my|any|every|all|both)\\b[^.!,;]{0,40}\\bi (?:passed on|skipped|missed|sat out|let go|took|didn'?t (?:take|click))(?: (?:at|on|from|this|last|morning|week|\\d\\S*|[a-z]\\w*day))*[.! ]*$`)
 /** What is said of a trade, beside its name. */
 const SAID = /\b(?:was|were|wasn'?t|is|felt|should|shouldn'?t|did|didn'?t|got|ran|paid|worked|hit|held|moved|sucked|chased|rushed|because|bc|cuz|cause|too)\b/
 /** Where he got in and where he got out. */

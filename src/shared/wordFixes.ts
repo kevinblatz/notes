@@ -4,13 +4,15 @@
  * is deliberately conservative: a word that has two plausible meanings is not on these lists.
  */
 
+import { byWord } from './byWord'
+
 /**
  * Apostrophes left out of contractions. Not here, on purpose, because each is also a word of
  * its own: lets (it lets me), its, ill, id, wed, well, were, hell, shell, whos (kept: "whose"
  * is likelier to be meant). "cant" and "wont" are words too, but in a trading journal they are
  * nearly always can't and won't.
  */
-export const CONTRACTIONS: Readonly<Record<string, string>> = {
+export const CONTRACTIONS = byWord<string>({
   dont: "don't", didnt: "didn't", doesnt: "doesn't", dosent: "doesn't", cant: "can't", wont: "won't", isnt: "isn't",
   wasnt: "wasn't", werent: "weren't", arent: "aren't", couldnt: "couldn't", shouldnt: "shouldn't", wouldnt: "wouldn't",
   havent: "haven't", hasnt: "hasn't", hadnt: "hadn't", mustnt: "mustn't", neednt: "needn't", aint: "ain't",
@@ -19,10 +21,10 @@ export const CONTRACTIONS: Readonly<Record<string, string>> = {
   thats: "that's", whats: "what's", theres: "there's", heres: "here's", wheres: "where's", hows: "how's",
   shes: "she's", hes: "he's", itll: "it'll", thatll: "that'll",
   wouldve: "would've", couldve: "could've", shouldve: "should've", mightve: "might've", mustve: "must've", yall: "y'all"
-}
+})
 
 /** Common misspellings with exactly one intended word. */
-export const SLIPS: Readonly<Record<string, string>> = {
+export const SLIPS = byWord<string>({
   teh: 'the', hte: 'the', adn: 'and', nad: 'and', taht: 'that', thta: 'that', wiht: 'with', jsut: 'just', waht: 'what',
   yuo: 'you', knwo: 'know', konw: 'know', recieve: 'receive', recieved: 'received', recieving: 'receiving',
   seperate: 'separate', seperately: 'separately', definately: 'definitely', definatly: 'definitely', defintely: 'definitely',
@@ -38,12 +40,12 @@ export const SLIPS: Readonly<Record<string, string>> = {
   physcology: 'psychology', pyschology: 'psychology', psycology: 'psychology', phycology: 'psychology',
   stressfull: 'stressful', gratefull: 'grateful', mindfull: 'mindful', hopefull: 'hopeful', fearfull: 'fearful', painfull: 'painful',
   wonderfull: 'wonderful', beautifull: 'beautiful', powerfull: 'powerful', peacefull: 'peaceful', forcefull: 'forceful'
-}
+})
 
 /** A few shorthands with only one meaning in a trading journal. "u", "ur", "rn" and the like stay as typed. */
-export const SHORTHAND: Readonly<Record<string, string>> = {
+export const SHORTHAND = byWord<string>({
   bc: 'because', 'b/c': 'because', 'w/': 'with', 'w/o': 'without', tmrw: 'tomorrow', tmr: 'tomorrow', tmrow: 'tomorrow', b4: 'before'
-}
+})
 
 /** Every fixed rewrite, by lower-case spelling. */
 export const WORD_FIXES: ReadonlyMap<string, string> = new Map(Object.entries({ ...SLIPS, ...SHORTHAND, ...CONTRACTIONS }))
@@ -143,12 +145,12 @@ export const ITS_BEFORE: ReadonlySet<string> = new Set([
  * these or a description that ends there ("its very hard to", "its really not"), never one that
  * goes on to a thing ("its really long wick").
  */
-export const ITS_NOT_BEFORE: Readonly<Record<string, ReadonlySet<string>>> = {
+export const ITS_NOT_BEFORE = byWord<ReadonlySet<string>>({
   going: new Set(['rate', 'rates', 'price']),
   all: new Set(['time']),
   very: new Set(['own', 'first', 'last', 'best', 'worst', 'next', 'same', 'beginning', 'end', 'top', 'bottom', 'start', 'edge', 'nature']),
   like: new Set(['count', 'counts', 'button'])
-}
+})
 /**
  * After "its", these describe something: "it's" only when nothing it could own follows ("its
  * hard to wait", "its crazy how", "its done."), never in "its wild swings" or "its hard edge".
@@ -162,7 +164,7 @@ export const ITS_ADJECTIVE_FOLLOWERS: ReadonlySet<string> = new Set(['to', 'how'
  * capitalised only where they are clearly dates: "may 5th", "march 20", "in march", "the 5th of
  * may", "sat 11/22", "wed nov 25". The other names are always capitalised (friday -> Friday).
  */
-export const DATE_WORDS: Readonly<Record<string, string>> = { may: 'May', march: 'March', wed: 'Wed', sat: 'Sat', sun: 'Sun' }
+export const DATE_WORDS = byWord<string>({ may: 'May', march: 'March', wed: 'Wed', sat: 'Sat', sun: 'Sun' })
 /** Before a month name that is also a word, these make it the month: "in may", "early march". */
 export const MONTH_AFTER: ReadonlySet<string> = new Set(['in', 'of', 'since', 'until', 'till', 'through', 'early', 'mid', 'late', 'during'])
 /**

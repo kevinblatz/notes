@@ -12,6 +12,7 @@
  * Every piece comes back with where it stands in `text`, so that no word is read twice and none is
  * passed over. A week is Monday to Sunday; asked on a Sunday, last week is the one that just ended.
  */
+import { byWord } from '@shared/byWord'
 import { ctParts, CT } from '@shared/bias/clock'
 import { dayName, dayOfWords, parseTimeWindow, type Sessions } from '@shared/timeWindow'
 import { addDays, mondayOf, monthKey, weekdayOf, zonedMoment } from '@shared/trades/time'
@@ -47,7 +48,7 @@ const NAME_OF_DAY = 'mon(?:day)?|tue(?:s(?:day)?)?|wed(?:s|nesday)?|thu(?:r(?:s(
 const DATE = String.raw`(?:${MONTH})\s+\d{1,2}(?:st|nd|rd|th)?|\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:${MONTH})|\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?|the\s+\d{1,2}(?:st|nd|rd|th)`
 /** One day, however he says it: enough to find it; timeWindow.ts reads it. */
 const DAY = String.raw`(?:the\s+)?day\s+before\s+yesterday|yesterday|today|(?:(?:last|this)\s+)?(?:${NAME_OF_DAY})|${DATE}`
-const COUNTS: Record<string, number> = { a: 1, one: 1, two: 2, couple: 2, few: 3, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, fifteen: 15, twenty: 20, thirty: 30, sixty: 60, ninety: 90 }
+const COUNTS = byWord<number>({ a: 1, one: 1, two: 2, couple: 2, few: 3, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, fifteen: 15, twenty: 20, thirty: 30, sixty: 60, ninety: 90 })
 const MANY = String.raw`\d{1,3}|${Object.keys(COUNTS).join('|')}`
 const countOf = (word: string): number => (/\d/.test(word) ? Number(word) : (COUNTS[word] ?? 0))
 

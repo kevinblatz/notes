@@ -3,6 +3,7 @@
  * said in words as numbers, and the names in his lists found by their longest spelling. A reader takes its
  * words off the line and leaves a capital in their place, so no word is read twice.
  */
+import { byWord } from '@shared/byWord'
 import { editDistance } from '@shared/dictionary'
 import type { Speller } from '@shared/spelling'
 import type { JournalConfig } from '@shared/trades/types'
@@ -17,8 +18,8 @@ export interface Token {
 }
 const PIECE = /w\/o?(?![a-z])|p[&/]l\b|b\/e\b|win%|s&p|\$?\.?\d+(?:[.:/,]\d+)*(?:st|nd|rd|th|[a-z]{1,4})?%?|[a-z]+(?:'[a-z]+)*'?|[$%&+@=]|-|[.,;:?!()"\n]+/g
 export const BREAK = '|'
-export const NUMBERS: Readonly<Record<string, number>> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, fifteen: 15, thirty: 30, couple: 2, few: 3 }
-const TENS: Readonly<Record<string, number>> = { ten: 10, fifteen: 15, twenty: 20, thirty: 30, forty: 40, fourty: 40, fifty: 50 }
+export const NUMBERS = byWord<number>({ one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, fifteen: 15, thirty: 30, couple: 2, few: 3 })
+const TENS = byWord<number>({ ten: 10, fifteen: 15, twenty: 20, thirty: 30, forty: 40, fourty: 40, fifty: 50 })
 export const A_NUMBER = String.raw`\d{1,3}|${Object.keys(NUMBERS).join('|')}`
 export const numberOf = (word: string): number => (/^\d/.test(word) ? Number(word) : (NUMBERS[word] ?? 1))
 

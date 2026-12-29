@@ -806,7 +806,8 @@ test('the second press of a double click is not for what came up under it', asyn
   await page.waitForTimeout(600)
   const again = await box(line('one long'))
   await twice(again.x + 10, again.y + again.height / 2, 150)
-  await expect.poll(marked).toBe('one')
+  // Windows marks a word with the space behind it.
+  await expect.poll(marked).toBe(process.platform === 'win32' ? 'one ' : 'one')
   await page.waitForTimeout(600)
   await line('one long').click({ clickCount: 3, position: { x: 10, y: again.height / 2 } })
   await expect.poll(marked).toContain('one longX')

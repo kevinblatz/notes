@@ -40,6 +40,8 @@ No app code, only a net under the readers. Every line in it is invented for the 
 - **`lines.ts`**: lines in his way of typing, each with what the app must make of it, through the real doors (the quick box, the day box, Before the open, a note), and whether the next import may fill it. The list of trades is complete: one trade more, or one value more, is wrong.
   - What the app cannot read yet says `waits: 'Q8'` (the package that brings it) and must keep failing. The day it holds, the test asks for `waits` to be taken off, and from then on nothing may break it.
 - **`twins.ts`**: the same line with one small change. Lower case, no apostrophes, a slip in a word: the same reading. Prices or times moved: the same, moved. "My buddy" for "i", a question, an "if", "in replay": no trade. "didnt take it" added: a setup he passed on. **"i froze but i was already in" on a real trade: still that trade.**
+- **`one-line.test.ts`, `one-line-more.test.ts`**: one line of a day, and what Q tells of it (`as-told.ts`): taken or let go, its side, its time, how it ended.
+- **`../patterns.test.ts`**: no pattern of the app may take twice as long with every further word. It does where a word stands twice in a repeated list ("easy", or "one trade" beside "one" and "trade"); the test names the pattern and the word.
 - **`frozen.json`**: every reading of the app's own corpora as it stood before the upgrade. Never edit it. A reading that changes goes into `changed.ts`, whole, with the reason it is better. A change you cannot explain is a side effect.
 
 ## The owner's rules, for both of us

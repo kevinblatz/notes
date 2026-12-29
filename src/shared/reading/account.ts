@@ -12,7 +12,7 @@
 import type { Tok } from '../trades/dayreader/scan'
 import * as LX from '../trades/reader/lexicon'
 import type { Direction, Hundredths } from '../trades/types'
-import { farthest, noMove, signedFor } from './howFar'
+import { farthest, noMove, saysTheDay, signedFor } from './howFar'
 import { ideasThatWorked, letGoMany, thereWere, tookNone, type HowMany } from './howMany'
 import { beatsOf, type Beat, type Said } from './said'
 
@@ -47,7 +47,7 @@ export interface Told {
   /** He says outright that he was too scared, or froze, or watched it: "nice short at 9:40, too scared". */
   scared?: boolean
   /** Why, where he says it once for the whole day ("afraid to trade today, 3 good ideas and all of them worked"). */
-  why?: 'fear' | 'froze' | 'choice'
+  why?: 'fear' | 'froze' | 'choice' | 'noFill'
   /** The one trade of the day, and how it went, with no side: "took one trade today. winner". */
   unsided?: boolean
 }
@@ -59,7 +59,7 @@ const rx = (source: string): RegExp => new RegExp(`(?<![^ ])(?:${source})(?![^ ]
 
 const PEOPLE = '(?:he|she|hes|shes|hed|his|her|buddy|buddies|friend|friends|homie|homies|guy|guys|girl|mentor|coach|teacher|dad|mom|gf|girlfriend|bf|boyfriend|wife|husband|brother|bro|sister|cousin|roommate|coworker|boss|landlord|everyone|everybody|people|somebody|someone|nobody|anybody|anyone|whoever|kid|kids|streamer|stream|room|chat|discord|server|twitter|group|caller|youtube|online|bot|bots|indicator|traders|trader|retail|copier|pa\\d*|accounts?|accts?|evals?|funded)'
 /** Somebody else is who the clause is about: he stands at its head, before any "i". */
-const THEIRS = new RegExp(`^ (?:(?:and|but|so|that|because|also|then|now|today|yesterday|this morning|my|the|a|an|this|that|some|one|of|in|on|from|other|another|old|#t|half|all|every|two|#n|:|good|same|best|new|\\w+s) )*${PEOPLE} `)
+const THEIRS = new RegExp(`^ (?:(?:and|but|so|that|because|also|then|now|today|yesterday|this morning|my|the|a|an|some|one|of|in|on|from|other|another|old|#t|half|all|every|two|#n|:|good|same|best|new|\\w+s) )*${PEOPLE} `)
 const HE_IS_BACK = /(?<![^ ])(?:i|im|ive|id|me|my|mine|myself)(?![^ ])/
 const THEY_ON = /^ (?:(?:and|but|so|then|also|later) )*(?:they|them|theirs|their|he|she|his|hes|shes|took|made|got|lost|won|sold|bought|shorted|longed|said|says|calls|called|half|all)(?= )/
 
@@ -86,23 +86,29 @@ const NOT_BEFORE = new RegExp(`(?<![^ ])${NOT} (?:(?:even|just|really|still|have
 const MARKET = '(?:gap|fvg|void|block|level|limit|it|they|price|market|es|nq|mes|mnq|buyers|sellers|bulls|bears|london|asia|ny|that|this|which|we|thing|candle|algos?|news|everything|dip)'
 const LEVEL = '(?:highs?|lows?|pdh|pdl|pwh|pwl|onh|onl|hod|lod|eqh|eql|open|gap|fvg|ifvg|ob|block|breaker|level|range|extreme|wick|vwap|79|ote|zone|poi|box|line|equal highs|equal lows|liquidity|stops|dip|pop|bounce|bottom|top|rip|drop|rejection|retest|reclaim|sweep|breakout|breakdown|candle|move|knife|hole|push|spike|pullback|rally|leg)'
 const TRADE = '(?:longs?|shorts?|trades?|scalps?|entry|entries|setups?|ones?|it|that|this|both|them|two|three|#n|shot|stab|swing|position|first|second|third|another|something|1st|2nd|3rd|reversal|fade|continuation|retest|#p)'
-const FEW = '(?:(?:a|an|the|my|that|this|one|first|second|third|another|other|same|same exact|quick|small|big|little|late|early|dumb|stupid|nice|good|clean|real|next|#t|#p|#n|very|only|some|of|off|yesterdays|overnight|london|asia|ny|green|red|daily|1m|5m|15m|hourly|deep|last|opening|morning|bad|revenge|random|scared|lazy|tiny|decent|actual|easy|obvious|mes|mnq|es|nq|micro|\\w+est) )*'
+/** What a trade is named by, ahead of its side: "pdh short", "london low long", "5m gap long". */
+const WHAT_IT_WAS = 'pdh|pdl|pwh|pwl|onh|onl|hod|lod|eqh|eql|equal (?:highs?|lows?)|(?:london|asia|asian|ny|overnight) (?:highs?|lows?)|london|asia|asian|ny|gap|fvg|ifvg|ob|order block|block|breaker|sweep|reversal|retest|reclaim|judas|unicorn|silver bullet|ote|#n m|\\d+[mh]'
+const SAYS_WHAT = rx(WHAT_IT_WAS)
+const FEW = `(?:(?:a|an|the|my|that|this|one|first|second|third|another|other|same|same exact|quick|small|big|little|late|early|dumb|stupid|nice|good|clean|real|next|#t|#p|#n|very|only|some|of|off|yesterdays|overnight|london|asia|ny|green|red|daily|1m|5m|15m|hourly|deep|last|opening|morning|bad|revenge|random|scared|lazy|tiny|decent|actual|easy|obvious|mes|mnq|es|nq|micro|\\w+est|(?:${WHAT_IT_WAS})(?= (?:[\\w#]+ )?(?:longs?|shorts?)(?: |$))) )*`
 /** He gets in, by a verb of his. */
 const GETS_IN: ReadonlyArray<[RegExp, Direction | null]> = [
   [/^ (?:#t )?filled(?= $)/, null],
   [/(?<![^ ])i was chasing (?:the|a|that|another) (?:\w+ )?(?:long|short)(?= )/, null],
   [/(?<![^ ])(?:sold|closed|covered|cut|dumped) (?:it|that one|this one) (?:way |far |much )?too (?:early|soon)(?= )/, null],
   [/(?<![^ ])(?:won|lost) (?:the|my) (?:first|second|third|last|next|other)(?= $)/, null],
+  // ("Sold the 9:05 long way too early", "bought back my short": out of that one, and into none.)
+  [/(?<![^ ])(?:sold|selling) (?:the|my|that|this) (?:(?!short )[\w#]+ ){0,2}?longs?(?= )/, 'long'],
+  [/(?<![^ ])(?:bought|buying) (?:back )?(?:the|my|that|this) (?:(?!long )[\w#]+ ){0,2}?shorts?(?= )/, 'short'],
   [/(?<![^ ])(?:took|ate|booked|banked|got|had) (?:the|a|my|another|one) (?:\w+ )?(?:loss|loser|l|win|winner|w|stop|profit|#n) (?:at #t |there )?(?:on|with|from) (?:the|my|a|that) (?:\w+ )?(?:long|short)(?= )/, null],
   [new RegExp(`(?<![^ ])(?:bought|buy|buying|longed|longing)(?= (?:${FEW}(?:${TRADE}|${LEVEL}|back|again|in|at|off|there|here|there|#n|more)(?: |$)|$))(?! (?:the story|lunch|coffee|food|it (?:some|a)|myself|them a|some))`), 'long'],
   [new RegExp(`(?<![^ ])(?:sold|sell|selling|shorted|shorting|faded|fade|fading)(?= (?:${FEW}(?:${TRADE}|${LEVEL}|into|again|at|off|there|here|more)(?: |$)|$))(?! (?:off(?: |$)|half|rest|the rest|some|my|out))`), 'short'],
-  [new RegExp(`(?<![^ ])(?:lost|won|scalped|banked|nabbed|squeezed|stole|closed|covered|exited) (?:#n )?(?:quickly )?(?:a|another|one|the|my|on a) (?:(?!i |and |because |but )\\w+ ){0,3}?(?:long|short)(?= )(?! (?:game|i |it was not|squeeze|story|time|bias))`), null],
+  [new RegExp(`(?<![^ ])(?:lost|won|scalped|banked|nabbed|squeezed|stole|closed|covered|exited|cut|bailed on|(?:got|bailed) out of) (?:#n )?(?:quickly )?(?:a|another|one|the|my|on a) (?:(?!i |and |because |but )[\\w#]+ ){0,3}?(?:long|short)(?= )(?! (?:game|i |it was not|squeeze|story|time|bias))`), null],
   [/(?<![^ ])(?:lost|won) (?:a trade|one|another one|another|my first|my first trade|my only trade|the first one|the only one)(?= )(?! (?:account|eval|day|follower|contract))/, null],
   [/(?<![^ ])(?:my |the )?(?:first|second|third|fourth|last|only)(?: trade| one)? was (?:a |an |my )?(?:\w+ )?(?:loss|win|winner|loser|scratch|stop|stop out|breakeven)(?= )/, null],
   [/(?<![^ ])(?:shorted|longed)(?= (?!it |that |the ))/, null],
   [/(?<![^ ])(?:(?:tried|went|shot|jumped in|got in|went in|did|longed|shorted|bought|faded) (?:(?:it|that|one|them) )?again|gave it another (?:go|shot|try)|took another (?:shot|stab|swing|try|go)|(?:went|got|jumped|hopped) back in)(?= )(?! (?:the same|to|for (?:a walk|coffee)))/, null],
   [new RegExp(`(?<![^ ])(?:took|take|taking|grabbed|grab|caught|catch|got|snagged|entered|enter|reentered|chased|forced|fomod|fomoed|executed|tried|had|traded|hit|sent|pressed|clicked|smashed|made|did|jumped (?:in|on|into)|got (?:in|into|on)|rode|played|opened|put on|threw on|flipped(?: to| into)?|(?:fomod|fomoed|aped|piled|chased|forced (?:my way )?|sucked|talked myself|tilted|revenged) ?into|went for|fired(?: off)?|added|scaled in(?: to|to)?|scaled into|built|sized into|leaned into) ${FEW}(?:long|short|buy|sell)(?! (?:marked|drawn|drawn up|mapped|on my|setup|setups|idea|in my|in mind|ready|planned|bias|because|while|term|side|time|list|written|alert|limit|circled|lined|right there)(?: |$))(?= )`), null],
-  [new RegExp(`(?<![^ ])(?:took|grabbed|caught|entered|chased|traded|reentered) (?:it|that|one|this|them|that one|this one|the (?:first|second|third|next|last|other|better|bad|good|late|#t|trade|setup|entry|retest|bounce|sweep|fade|reversal|breaker|gap|one|breakout)(?: one)?|a (?:second|third|trade|scalp|shot|stab|quick|small|late|punt|swing at)|another|both|two|three|one trade|#n trades?|my (?:one|only|first|second|third) ?(?:trade|one)?|my shot|something)(?= )(?! (?:off(?: |$)|out(?: |$)|down|personally|easy|long(?:er)? (?:to|than)|back|for granted|as|slow|screenshot|look|minute|while|second to|break|day|hour|walk|nap|call|picture|breath|month|week))`), null],
+  [new RegExp(`(?<![^ ])(?:took|grabbed|caught|entered|chased|traded|reentered) (?:it|that|one|this|them|that one|this one|the (?:first|second|third|next|last|other|better|bad|good|late|#t|#p(?= one )|trade|setup|entry|retest|bounce|sweep|fade|reversal|breaker|gap|one|breakout)(?: one)?|a (?:second|third|trade|scalp|shot|stab|quick|small|late|punt|swing at)|another|both|two|three|one trade|#n trades?|my (?:one|only|first|second|third) ?(?:trade|one)?|my shot|something)(?= )(?! (?:off(?: |$)|out(?: |$)|down|personally|easy|long(?:er)? (?:to|than)|back|for granted|as|slow|screenshot|look|minute|while|second to|break|day|hour|walk|nap|call|picture|breath|month|week))`), null],
   [/(?<![^ ])(?:went|go|goes|going|got|get|flipped|flip|im|i was|i am|was|am|be|been|still|stayed|already|and|then|now|its|reentered|in|back|back in) (?:back )?(?:in )?(?:long|short)(?= )(?! (?:marked|drawn|setup|setups|idea|by|side|bias|biased|term|time|while|on (?:time|sleep|patience|cash)|squeeze|staffed|there|that|i|was|right there|triggered|worked|went|ran|is|has|did|would|wouldve|and im not|from (?:there|here) (?:would|was)|set|if|when|above|below|unless|alert|signal|call|thesis|only))/, null],
   [/(?<![^ ])(?:got (?:in(?! on nothing)|filled|(?:the|my|a) fill)|im in|i was in(?! (?:none|nothing|no|mes|mnq|es|nq|(?:the|a|an|my)(?! (?:\w+ )?(?:long|short) )|bed|line|traffic))|jumped in|hopped in|climbed in|am in|in at|in from|filled at|pulled the trigger|pressed (?:buy|sell|the button)|clicked (?:buy|sell|it)|hit (?:buy|sell|the button|the ask)|back in|we in|reentered|entry(?: was| at)?(?= #p)|in(?= #p))(?= )(?! (?:bed|the (?:shower|car|middle|trade of|gym|kitchen|chat|room|range|way)|a (?:meeting|class|range|loop)|my|class|time|trouble|late to|front|on it for|between|and out|discount|premium|profit))/, null]
 ]
@@ -114,6 +120,8 @@ const ORDINAL = /^ (?:(?:and|so|but|the|my|of|ok) )*(?:first|second|third|fourth
 const HAS_ON = /(?<![^ ])(?:stopped|knocked|took|shook|chopped|wicked)(?: me)?(?: out)?(?: by #n ticks?)? (?:on|of|off|in|out of) (?:my|the|a|that) (?:[\w#]+ )?(long|short)(?![^ ])|(?<![^ ])(?:sold|closed|covered|got|out|exited|cut|bailed|took profits?|took partials|scaled out|tpd)(?: \w+)? (?:early|late|soon|quick)(?: on| of| in| out of)+ (?:my|the|that|a) (?:[\w#]+ )?(long|short)(?![^ ])|(?<![^ ])(?:held|hold|holding|trailed|trail|closed|covered|cut|exited|sold|out of|in) (?:on to |onto |out of )?my (?:[\w#]+ )?(long|short)(?![^ ])|(?<![^ ])(?:held|trailed|closed|covered|rode) (?:the|that|a) (long|short)(?= )(?! (?:side|idea|bias))|(?<![^ ])my (long|short) (?:got|hit|ran|worked|stopped|paid|lost|won|went)(?![^ ])/
 /** Where he got out of one, as a log has it. */
 const OUT_AT = /(?<![^ ])(?:out|covered|closed|exited|tp|stopped|stop hit|got out|sold|flat)(?: \w+){0,4}? (?:#p|be|breakeven|even)(?![^ ])|(?<![^ ])(?:stopped out|got stopped|stopped|tp hit|hit tp|hit target|hit my target|worked|covered|closed it)(?![^ ])/
+/** Out of one before its time: "closed it too early", "cut it early", "got out way too soon". Nobody says that of one let go. */
+const OUT_EARLY = /(?<![^ ])(?:sold|selling|closed|closing|covered|covering|cut|cutting|dumped|exited|exiting|exit|bailed|flattened|got out|out|took (?:profits?|it off))(?: (?:it|that|them|that one|this one|of it|the trade|my trade|(?:at |for )?#[pn](?: (?:points?|pts|ticks?))?))*(?: (?:way|far|much|a (?:bit|little)|just))* (?:too )?(?:early|soon|quick|quickly|fast)(?![^ ])/
 /** What he did not do there is a part of a trade he is in: his way out, his size, his checklist. */
 const MANAGES = rx('missed (?:out on )?(?:another |over |like |about |the last |the other )*(?:#n(?: points?| pts| ticks?| more)|(?:the )?rest)|too early|(?:my |the |a |first |full |half )*(?:exit|tp|tp1|tp2|target|targets|partials?|runner|stop|sl|checklist|rules|size|add|confirmation|eyes)|adding|add|hold|holding|held|earlier|sooner|cut|cutting|closing|close it|(?:scared|afraid|nervous|too \\w+) to (?:size|move|trail|let it|scale|press)|cover|covering|closed by hand|trust(?:ed)? it so|(?:more|longer|less) than|get out|getting out|got out|the last (?:con|contract)|as planned|took it off|breakeven|(?:overthinking|watching|managing|loving|hating) (?:this|my)')
 /** That he was not in it, in words that are said of nothing else. */
@@ -124,10 +132,14 @@ const NOT_HIS_DOING = /(?<![^ ])(?:price|es|nq|mes|mnq|it|market|gap|fvg|ifvg|vo
 const WENT_ON = rx('(?:the )?(?:whole|rest|real) (?:move|thing|of it|run)|(?:the )?rest(?: of (?:it|the move))?|without me|after (?:that|i|me)')
 
 /** A log line: "long 5012", "#t short #p from the breaker", "real one now, long 5064 at the 79". */
-const LOGGED = /^ (?:(?:at |around |by )?#t (?:am |pm )?)?(?:#p (?=(?:long|short) $))?(?:(?:ok|and|so|now|again|first|second|third|1st|2nd|3rd|one|one trade|trade|time|try|quick|small|tiny|late|early|revenge|flipped|back|in|#n|mes|mnq|es|nq|micro|micros|cons?|for|a|attempt|same|fomo|scalp|re|entry|another|real|the|bought|sold|dumb|nice|clean) )*(long|short)(?= (?:(?:again|here|early|now|mes|mnq|es|nq|x|#n|cons?|micros?|contracts?|quick|scalp|small|late|there|trade|right after|straight after|instantly) )*(?:(?:stopped |lost |won |be |at |@ |from |off |on |into |after |to )|#p |#t |$))/
+const LOGGED = new RegExp(`^ (?:(?:at |around |by )?#t (?:am |pm )?)?(?:#p (?=(?:long|short) $))?(?:(?:ok|and|so|now|again|first|second|third|1st|2nd|3rd|one|trade|time|try|quick|small|tiny|late|early|revenge|flipped|back|in|#n|mes|mnq|es|nq|micro|micros|cons?|for|a|attempt|same|fomo|scalp|re|entry|another|real|the|bought|sold|dumb|nice|clean|${WHAT_IT_WAS}) )*(long|short)(?= (?:(?:again|here|early|now|mes|mnq|es|nq|x|#n|cons?|micros?|contracts?|quick|scalp|small|late|there|trade|right after|straight after|instantly|${WHAT_IT_WAS}) )*(?:(?:stopped |lost |won |be |at |@ |from |off |on |into |after |to )|#p |#t |$))`)
+/** "Breaker 10:40 -5", a line of the same list with no side: one more, and none of what the line above tells. */
+const TALLY_OF_ONE = new RegExp(`^ (?:(?:at |around )?#t )?(?:(?:a|the|my|first|second|third|${WHAT_IT_WAS}) )+(?:(?:at |around )?#t )?#n(?: (?:ticks?|points?|pts?|handles?|r))? $`)
+/** "9:05 long +40 ticks", "took pdh short 9:50 +10": the whole of it in one line, with its sign. */
+const TALLY = new RegExp(`^ (?:(?:at |around )?#t )?(?:(?:a|one|my|the|nice|small|quick|first|second|third|another|next|last|took|${WHAT_IT_WAS}) )*(long|short) (?:(?:(?:at |around |from )?#[tp]|(?:at|from|off|on) (?:[\\w#]+ ){1,4}?) ?){0,3}#n(?: (?:ticks?|points?|pts?|handles?|r))? $`)
 /** Words with which a side at the head of its clause is what he sees, or what he would do. */
-const SEEN = rx('was the (?:better|real|right|one|trade|play|move|best|cleaner)|there|setup|setups|setting up|was right|is there|marked|if|would|wouldve|could|should|above|below|valid|triggered|worked|played|alert|printed|limit|bid|bidding|order|idea|but|call|looks|looked|looking|perfect|clean|textbook|obvious|only|bias|saw|went|ran|had|gone|again was|possible|potential|maybe|\\?|without|missed|skipped|passed|let|letting|didnt|never|not|no')
-const STOPPED = rx('haircut|puked(?: it| out)?|stopped (?:\\w+ )?by #n ticks?|(?:got |was |im |been |and |just )?(?:stopped|stoped|wicked|tagged|taken|knocked|chopped|shaken|kicked)(?: me)?(?: out)?(?! (?:looking|trading|caring|watching|there|before|short|#n (?:pts?|points?|ticks?)))|stop (?:got |was )?(?:hit|out|tagged|run)|hit (?:my |the )?(?:stop|sl|be)|(?:it|that|which|they) (?:\\w+ )?(?:stopped|took|knocked|kicked|shook|wicked) me(?: out)?|takes me out|got (?:run over|smoked|cooked|wrecked|burned|steamrolled|squeezed|killed|chopped(?: up)?|punished|destroyed|crushed|rekt)|one got run over|(?:was|for|a|another|took|ate|full|small) (?:a )?(?:full |small |quick |tiny )?(?:loss|loser|l|stop)|lost(?! (?:my|it|focus|track|interest|patience|the|in|connection))|minus (?:a |#n)|be stop(?: hit)?|didnt work|failed|loss')
+const SEEN = rx('was the (?:better|real|right|one|trade|play|move|best|cleaner)|(?:was|looked|is) (?:\\w+ )?(?:cleaner|better|nicer|prettier)|there|setup|setups|setting up|was right|is there|marked|if|would|wouldve|could|should|above|below|valid|triggered|worked|played|alert|printed|limit|bid|bidding|order(?! blocks?(?![^ ]))|idea|but|call|looks|looked|looking|perfect|clean|textbook|obvious|only|bias|saw|went|ran|had|gone|again was|possible|potential|maybe|\\?|without|missed|skipped|passed|let|letting|didnt|never|not|no')
+const STOPPED = rx('haircut|puked(?: it| out)?|stopped (?:\\w+ )?by #n ticks?|(?:got |was |im |been |and |just )?(?:stopped|stoped|wicked|tagged|taken(?= (?:me )?out(?![^ ]))|knocked|chopped|shaken|kicked)(?: me)?(?: out)?(?! (?:looking|trading|caring|watching|there|before|short|#n (?:pts?|points?|ticks?)))|stop (?:got |was )?(?:hit|out|tagged|run)|hit (?:my |the )?(?:stop|sl|be)|(?:it|that|which|they) (?:\\w+ )?(?:stopped|took|knocked|kicked|shook|wicked) me(?: out)?|takes me out|got (?:run over|smoked|cooked|wrecked|burned|steamrolled|squeezed|killed|chopped(?: up)?|punished|destroyed|crushed|rekt)|one got run over|(?:was|for|a|another|took|ate|full|small) (?:a )?(?:full |small |quick |tiny )?(?:loss|loser|l|stop)|lost(?! (?:my|it|focus|track|interest|patience|the|in|connection))|minus (?:a |#n)|be stop(?: hit)?|didnt work|failed|loss')
 const ENDED = rx('(?:im |i was |i got |got |was |and |all |then |half )?(?<!(?:sat|sit|sitting) (?:(?:that|it|this|this one|that one) )?)out(?! (?:of (?:it|bed|here|the (?:shower|range|gap|house|room))|there|with|loud|on|to (?:eat|lunch)|and about|walking|the door|for (?:a (?:walk|run|smoke)|lunch|coffee|food)))|flat|covered|covering|closed(?! (?:the (?:laptop|platform|app|chart|charts|day|computer|gap)|my (?:laptop|platform)|above|below|back|inside|under|over|at the|green|red|strong|weak))|exited|scratch|scratched|cashed|tp(?:d| hit| #p|1|2)?|hit (?:my |the |full )?(?:tp|target|targets)|target (?:hit|got hit)|took (?:it |half |all of it |some |most |the rest |them |partials|profits?|everything )+(?:off|out|at)?|held (?:it )?(?:to|till|until) (?:target|tp|the close)|took (?:partials|profits?|#n (?:points?|pts|ticks?|handles?))|(?:sold|bought) (?:it |half |the rest |them |back |some )+|sold (?:what i had|everything|the other half|the rest)|half (?:off|at|out)|breakeven|be|green|won|win|winner|paid(?! (?:for (?:that|it)|the|attention))|banked|made (?:it back|#n|a bit|back)|got (?:my |me )#n|(?<=^ )target(?= $)|(?:for|plus|at) (?:a )?(?:\\+|plus )?#n(?: points?| pts| ticks?| handles?)?(?= )|good for #n|small win|closed (?:it|half|out)|profit|rest be')
 const LOST = rx('lost|loser|loss|losses|stopped|run over|smoked|cooked|minus|burned|wrecked|squeezed|chopped|didnt work|failed|l|full stop|red')
 const WON = rx('won|win|winner|green|paid|tp hit|hit target|hit my target|target hit|banked|took #n|made #n|my #n|profit')
@@ -164,11 +176,17 @@ const GONE = rx([
 ].join('|'))
 /** ... and of those, the ones that say no more than that he thought, waited or was somewhere: they need the market to leave as well. */
 const HALF = rx('(?:kept|still|used to|just) waiting|(?:i was|was|im|stayed|sat|still) flat|watched (?:it|that|this|them|every|all of it|the (?:whole )?(?:\\w+ )?(?:thing|sweeps?|setup|train))|while i (?:was|had|got|did|looked|checked|sat|went)|#n ticks?|scared|afraid|nervous|didnt (?:like|want|feel|see|believe|notice|hear|get)|wanted (?:to see|a|one more|the|confirmation|more|better|it to|price|deeper)|(?:was |kept |i )?wait(?:ed|ing) (?:for|on|to)|i waited|figured|thought (?:it(?! (?:would|will|might|was gonna) (?:go|come|get|dip|drop|push) )|that|about|it was)|assumed|already (?:up|down|at|there|done|over)|had already|(?:not|didnt|wont|wasnt|never|dont|im not) (?:gonna |going to |wanna |want to )?chas(?:e|ing|ed)|(?:did|do|was) nothing|(?:sat|sitting|stood) (?:here|through|there)|im good|not today|(?:i was|im|was|were) (?:done|finished)|daily (?:loss|limit)|wasnt (?:ready|fast|quick|up|even)|on (?:my|the) phone|scared (?:of|to|after)|it already|there it (?:goes|went)|could (?:still )?have (?:had|sold)|couldve (?:had|sold)|i needed|full of|dont chase|(?:no|zero) (?:position|trade|entry)|and no trade|no trade$|not (?:short|long)|looking at (?:it|that|this|them)|(?:(?<!(?:wasnt|not) )(?:watching|looking at)|looked at|watch) .*|(?:almost|nearly|close to|was (?:gonna|going to|ready to|supposed to|meant to)|wanted to|tried to|meant to|had to|about to) (?:just )?\\w+(?: (?:long|short|in|it))?')
+/** "The long at 9:05 worked", with what it made behind it: one that was taken. Not one that would have. */
+const IT_WENT = /^ (?!.* (?:would|could|should|might|wouldve|couldve|shouldve|if) )(?:(?:and|but|then|so) )*(?:the|my|that) (?:[\w#]+ )?(?:long|short) (?:(?:at|from|off) )?(?:[\w#]+ ){0,3}(?:worked|paid|won|lost|failed|hit|was (?:good|great|a (?:winner|loser|win|loss)))(?: (?:out|great|perfect|perfectly|well|nice|nicely|target|tp|again))* $/
+/** "There was talk in the group of a long": of others, and nothing to let go. */
+const SOMEBODYS = /(?<![^ ])(?:talk|group|chat|discord|room|alerts?|called|callouts?|calls|stream|twitter|people|everyone)(?![^ ])/
+/** "There was a long at 11:30 but i was done by then", "i was already finished for the day". */
+const DONE_BY_THEN = /^ (?:(?:and|but|so|because|bc|by then|then) )*(?:i was|i had|im|was|were) (?:(?:already|all|basically|pretty much|just|long) )*(?:done|finished|flat|logged off|shut down)(?: (?:by|then|for|the|day|today|already|with|trading|morning|at that point))* $/
 /** He was doing something, and it is nothing of his trading. */
 const ELSEWHERE = /^ (?:(?:and|but|so|because|while|me) )*(?:i was|im) (?:(?:still|busy|out|already|too|stuck|back) )*(?:(?:in|at|on|under|behind) (?:my|the|a) (?!trade|short|long|position|green|red|profit|loss|hole|zone|mood|draw|chart|charts|money|lead|run|plan|discount|middle|other|wrong|right|same|edge|fence|sweep|level|desk|screen|mouse|button|hunt|clock|low|high)|(?!waiting|looking|watching|thinking|trying|trading|sitting|holding|scaling|selling|buying|shorting|longing|hoping|expecting|going|getting|being|feeling|staring|eyeing|stalking|targeting|fading|chasing|risking|managing|trailing|planning|hunting|wanting|leaning|nothing|anything|counting|fighting|losing|winning|bidding|telling|guessing|starting)[a-z]+ing )/
 const EVERY_HALF = new RegExp(HALF.source, 'g')
 /** "Too scared to take it", "was scared to click": he did not, whatever it did after. */
-const FEARED = rx('(?:too \\w+|scared|afraid|nervous|terrified) to (?:(?:actually|even|just|go and) )?(?:take|click|press|enter|get in|pull|short|long|buy|sell|go (?:long|short|in|for it)|hit (?:it|buy|sell)|touch|commit|execute|act|do it)')
+const FEARED = rx('(?:too \\w+|scared|afraid|nervous|terrified) to (?:(?:actually|even|just|go and) )?(?:take|click|press|enter|get in|pull|short|long|buy|sell|go (?:long|short|in|for it)|hit (?:it|buy|sell)|touch|commit|execute|act|do it|flip|reverse|switch sides)')
 /** ... and the other ways to say that he was not in it which leave no doubt, whatever else the clause holds. */
 const SURELY = rx([
   '(?:didnt|did not|never|couldnt) (?:get|got) (?:filled|a fill|the fill|my fill)|never got in(?! (?:until|till|trouble))|(?:was|being) (?:such )?(?:a|too much of a) (?:\\w+ )?(?:pussy|bitch|coward|chicken|wuss)|(?:wait(?:ed|ing)|hesitat(?:ed|ing)) (?:way |far )?too lengthy(?! to (?:get out|exit|sell|cover|close|cut|take|move|trim))',
@@ -213,6 +231,13 @@ const HIGH_SWEPT = rx(`${TAKEN}${BETWEEN} ${HIGH_NAME}|${HIGH_NAME}(?: (?:got|wa
 const UP = rx(`(?:to the )?upside|(?:${RAN}|going|its|was|been|already|straight|right|all the way|back|way|headed|heading|sent) (?:\\w+ )?(?:up|higher|upwards?)|(?:up|\\+) (?:#n|to|off|over|about|like|from)|bounced?|bounces|bouncing|rallied|rally|ripped|rip|ripping|squeezed|climbed|flew|mooned|pumped|buyers|higher|reclaimed?|topped|rides? up|gone up|took off|up`)
 const DOWN = rx(`(?:to the )?downside|(?:${RAN}|going|its|was|been|already|straight|right|all the way|back|way|headed|heading|sent) (?:\\w+ )?(?:down|lower|downwards?)|down (?:#n|to|off|over|about|like|from)|dropped|drops|drop|dumped|dumps|dump|dumping|fell(?! (?:asleep|in|for|behind|apart|out))|falls|falling|tanked|puked|melted|sold off|flushed|rejected|rejects|rejection|rejecting|crashed|cratered|nuked|sellers|lower|slid|sank|rolled over|bottomed|bled|downside|under it|closed back under|back under|down`)
 
+/** What the trader was up or down by then: "already down 200 on the day", "was up 300", "down 2R". A price that "was already down 25" is not that. */
+const HIS_OWN = /(?<![^ ])(?<!(?:it|price|market|that|es|nq|mes|mnq|thing|which) (?:(?:was|is|already|went|had|been|gone|all|just|like) )*)(?:up|down) (?:(?:like|about|around|over|almost|another|already|by|a|my|good|bad) )*(?:#n (?:r|trades?|bucks|dollars|usd|losses|wins|in a row)|(?:two|three|a) (?:r|trades?|losses|wins)|on (?:the|my) (?:day|week|morning|session|account)|for the (?:day|week)|today|this morning|money|bad|good|big)(?![^ ])|(?<![^ ])(?:up|down) #n (?:on|for) (?:the|my) (?:day|week|morning|session|account)(?![^ ])/
+const hisOwn = (beat: Beat): boolean => HIS_OWN.test(beat.s) || beat.words.some(({ said }, at) => {
+  if (said?.kind !== 'n' || !(said.unit === 'other' || (said.unit === null && said.value >= 100))) return false
+  const before = ` ${beat.words.slice(0, at).map((other) => other.w).join(' ')} `
+  return / (?:up|down) (?:(?:like|about|around|over|almost|another) )*$/.test(before) && !/ (?:it|price|market|that|which|es|nq|mes|mnq|thing|ran|went|dropped|dumped|ripped|pushed|moved) (?:\w+ )*(?:up|down) (?:\w+ )*$/.test(before)
+})
 /** A setup was there: price came to a level of his, or did what he waits for. */
 const THERE = rx(`(?:perfect|clean|beautiful|pretty|textbook|gorgeous|obvious|clear|ugly) (?:long|short)|(?:better|worse|real|best) one (?:was|came|is)|(?:that|this|there) (?:was|is) my (?:long|short|setup|trade|entry|level)|(?:that|this|the) one was (?:a|the) (?:\\w+ )?(?:long|short)|had the (?:long|short)|played out|gave (?:me |us )?(?:a|the) (?:\\w+ )?(?:long|short)|showed up|there again|(?:first|second|third|next|last) push|there was (?:a|an|another) (?:second|third|one|good|clean|nice|perfect)|(?:swept|sweep|sweeps|raid|raided|tapped|tagged|tap|touched|touches|rejects?|rejected|rejection|retest|retested|reversal|reversed|reclaim(?:ed)?|bounced?|bounces|shift|shifted|mss|cisd|choch|displacement|setup|setups|sets up|set up|setting up|triggered|trigger|pattern|printed|prints|formed|breaker|fvg|ifvg|gap|block|ob|order block|unicorn|judas|entry|limit|bid|bidding|offer|order|level|#p)|there it is|here we go|this is it|(?:was|is|its|it was|sitting|right) (?:right )?there|(?:the|that|a|an|another) (?:\\w+ )*?(?:long|short|one|move|trade|drop|bounce|reversal|setup)|(?:took|takes|ran|runs|grabbed|cleaned out|got|cleared|hit|under|above) (?:\\w+ ){0,4}?(?:highs?|lows?|pdh|pdl|onh|onl|hod|lod|stops)|(?:lows?|highs?|stops|liquidity) (?:(?:got|was|is|were|just|finally|been) )*(?:taken|swept|gone|cleared|hit|tagged|tapped|raided|ran|run|cleaned)|(?:pdh|pdl|onh|onl|hod|lod|pwh|pwl)|(?:previous|prior|yesterdays|overnight|asia|asian|london|ny|session|premarket|weekly|daily|equal|day) (?:day )?(?:lows?|highs?)|(?:low|high) (?:was|came|got|at) (?:\\w+ )*(?:at )?#t|long|short|(?:did|does|made) (?:it|the (?:whole |same |exact )*(?:thing|move|trade|one)) (?:all )?(?:over )?again|same (?:thing|one|setup|pattern|idea|spot|level)|(?:they|it|price) (?:took|tapped|got|hit|touched|swept|ran|grabbed|reached) (?:it|that|them)|exactly my|my (?:line|level|spot|entry|setup|model)|everything was there|gave|stepped in|(?:came|comes) (?:back )?(?:to|into|down|up)|at the #n|#n of (?:the )?range`)
 /** One more, by the word for it. */
@@ -223,9 +248,19 @@ const SELLS = rx('short|shorts|shorted|sold|sell|selling|offer|offering|puts?|se
 
 /** The side its words name; none where they name both, or a length of time. */
 export function sideWord(s: string): Direction | null {
+  const known = SIDE_OF.get(s)
+  if (known !== undefined) return known
+  // (The same few lines are asked for again and again while a day is read, and seldom after it.)
+  if (SIDE_OF.size > 2000) SIDE_OF.clear()
+  const side = sideIn(s)
+  SIDE_OF.set(s, side)
+  return side
+}
+const SIDE_OF = new Map<string, Direction | null>()
+function sideIn(s: string): Direction | null {
   // ("Sold it too early" is said of a long as well as of a short.)
   // ("Watched the long run": it ran, and he watched.)
-  const line = s.replace(/(?<= (?:watched|watching|watch|saw) (?:the|that|a|my) )long run(?= )/, 'long go').replace(/(?<![^ ])sold (?=(?:it|that one|this one) (?:\w+ )?too (?:early|soon))/, ' _ ').replace(/(?<![^ ])(?:(?:so|too|how|as|very|all \w+|all) long(?= (?:time|while|as|to |ago|story|day|way|week|enough|morning|run|night|it|and|i|$))|(?:that|a|the) long (?=(?:time|while|story|day|way|week|run|night|game|weekend) )|long game|long (?:day|time|week|story|way|ago|enough|run|night|weekend|morning|red|green|wick)|short (?:while|time|term|week|day|break|notice|answer|version|story|and sweet|summary|staffed|squeeze|of(?! the (?:day|week|month|year)))|not (?:a|the) (?:long|short)|sell side|buy side|call (?:it|tonight|with|from|me|at|was|ran)|(?:the|a|on a|my|phone|on the|zoom) calls?|sold on|(?:ticks?|points?|pts?|fell|cut|came|keep it|stop) short|buy lunch)(?![^ ])/g, ' _ ')
+  const line = s.replace(/(?<= (?:(?:watched|watching|watch|saw|let|missed) (?:the|that|a|my) (?:#t )?|the #t ))long run(?= )/, 'long go').replace(/(?<![^ ])sold (?=(?:it|that one|this one) (?:\w+ )?too (?:early|soon))/, ' _ ').replace(/(?<![^ ])(?:(?:so|too|how|as|very|all \w+|all) long(?= (?:time|while|as|to |ago|story|day|way|week|enough|morning|run|night|it|and|i|$))|(?:that|a|the) long (?=(?:time|while|story|day|way|week|run|night|game|weekend) )|long game|long (?:day|time|week|story|way|ago|enough|run|night|weekend|morning|red|green|wick)|short (?:while|time|term|week|day|break|notice|answer|version|story|and sweet|summary|staffed|squeeze|of(?! the (?:day|week|month|year)))|not (?:a|the) (?:long|short)|sell side|buy side|call (?:it|tonight|with|from|me|at|was|ran)|(?:the|a|on a|my|phone|on the|zoom) calls?|sold on|(?:ticks?|points?|pts?|fell|cut|came|keep it|stop) short|buy lunch)(?![^ ])/g, ' _ ')
   const [long, short] = [BUYS.test(line), SELLS.test(line)]
   if (long === short) {
     const only = [...line.matchAll(/(?<![^ ])(long|short)(?![^ ])/g)].map((one) => one[1])
@@ -279,7 +314,8 @@ function plainly(told: Beat, i: number, beats: readonly Beat[]): Beat {
 }
 
 /** "Took a long and a short", "2 longs and a short", "a long at 9:05 and a short at 9:40": each of them, with how many and its time. */
-const OF_THEM = '(?:(?:(?:just|only|like) )?(?:a|an|one|another|two|#n) (?:(?:quick|small|good|nice|clean|late|early|dumb|tiny|little|more) )*(?:longs?|shorts?)(?: (?:(?:at|around) )?#t| (?:off|from|on|at) (?:the |my )?(?:(?!and |then |a )[a-z]+ ){0,2}?(?!and |then |a )[a-z]+)?)'
+const NEXT_ONE = '(?:and|then|plus|just|only|like|a|an|one|another|two)'
+const OF_THEM = `(?:(?:(?:just|only|like) )?(?:a|an|one|another|two|#n) (?:(?:quick|small|good|nice|clean|late|early|dumb|tiny|little|more) )*(?:longs?|shorts?)(?: (?:(?:at|around) )?#t| (?:off|from|on|at) (?:the |my )?(?!the |my )(?:(?!${NEXT_ONE} )[a-z]+ ){0,2}?(?!${NEXT_ONE} )[a-z]+)?)`
 const SEVERAL = new RegExp(`^ (?:(?:and|so|ok|then|later|also|after|today|this morning|i|had|did|got|only|just) )*?((?:took|traded|had|did|scalped|caught|got|missed|skipped|passed on|didnt take) )?(?:#n trades? )?(${OF_THEM}(?: (?:(?:and|then|plus|&) )*${OF_THEM})+) (?:(?:today|this morning|so far|total|in all) )*(?:(?:that |which )?(?:i (?:just |also )?(?:should(?:ve| have) (?:taken|been in|had|gotten)|could(?:ve| have) (?:taken|had)|didnt (?:take|click)|never took|missed|skipped|passed on|let go)|(?:all |both )?(?:worked|ran|paid|hit)) (?:(?:today|this morning) )*)?$`)
 /** "Shouldve taken profit on the long". */
 const TAKES_OFF = rx(`(?:should|could|would|wish i|wish id)(?:ve|a| have| had| of)? (?:(?:just|really|def|definitely|prob|probably|at least|have) )*${LX.TAKES_OFF}`)
@@ -293,7 +329,7 @@ const MORE_OF_THEM = new RegExp(`^ (?:(?:and|then|plus) )*${OF_THEM}(?: (?:and |
 /** "Took longs at 9:05 and 9:40": the first of a run of them. */
 /** "Missed longs at 9:05", "skipped the short at 9:40". */
 const MISSED_AT = /(?<![^ ])(?:missed|skipped|passed (?:on|up)|let go of|didnt (?:take|click)|never took|froze on|hesitated on) (?:[\w#]+ ){0,3}?(?:longs?|shorts?|trades?|setups?|ones?) (?:(?:at|around|by) )?#t(?![^ ])/
-const LONGS_AT = /^ (?:(?:and|so|ok|i|today|this morning) )*(?:(?:took|had|caught|traded|got) )?(?:(?:the|my|both|two|three|#n|good|nice|quick) )*(?:longs|shorts) (?:at |around )?#t $/
+const LONGS_AT = /^ (?:(?:and|so|ok|i|today|this morning) )*(?:(?:took|had|caught|traded|got) )?(?:(?:the|my|both|two|three|#n|good|nice|quick) )*(?:longs|shorts) (?:(?:in total|total|altogether|today|this morning) )*(?:at |around )?#t $/
 /** "One long and one short, both green". */
 const ONE_BARE = /^ (?:(?:and|then|plus|today|had) )*(?:a|one|two|#n) (?:longs?|shorts?) $/
 function inOne(beats: Beat[]): Beat[] {
@@ -309,6 +345,26 @@ function inOne(beats: Beat[]): Beat[] {
 const BOTH_GONE = /^ (?:(?:and|but|i|just) )*(?:(?:missed|skipped|passed on|didnt (?:take|click|get in)|never took) (?:both|them|all #n|either)|let (?:both|them) go)(?: of them)? $/
 /** "First one won, second one lost", "the long won, the short lost", after them. */
 const WHICH_WENT = /^ (?:(?:and|but|the|my) )*(?:(first|second|third|last|other|1st|2nd|3rd)(?: (?:one|trade))?|(long|short)(?: (?:one|trade))?) (?:(?:was|got|a|the|small|quick|came out|ended) )*(\w+)(?: (?:out|me|today|trade))* $/
+const NTH = '(first|second|third|fourth|last|other|1st|2nd|3rd|4th)(?: (?:one|long|short|trade|setup))?'
+const LET_IT = '(?:missed|skipped|passed (?:on|up)|sat out|didnt (?:take|click|get|fill)|never (?:took|filled|got filled|clicked)|wasnt filled|let go(?: of)?|froze on|hesitated on|chickened out (?:of|on)|got away)'
+const TOOK_THE = '(?:took|got|caught|hit|nailed|traded|clicked|entered|was in|held|let(?= (?:the |my )?(?:\\w+ ){1,2}run))'
+/** "Missed the first", "second one didnt fill", "third one i got", "took the long for 10". */
+const BY_PLACE = new RegExp(`^ (?:(?:and|but|then|so|i|just|only|also) )*(?:(?:${LET_IT}|${TOOK_THE}) (?:the |my )?(?:${NTH}|(long|short))|(?:the |my )?(?:${NTH}|(long|short)) (?:(?:i|just|also|was) )*(?:${LET_IT}|${TOOK_THE}))(?= )`)
+const GONE_BY_PLACE = new RegExp(`(?<![^ ])${LET_IT}(?![^ ])`)
+const PLACES: Readonly<Record<string, number>> = { first: 0, '1st': 0, second: 1, '2nd': 1, third: 2, '3rd': 2, fourth: 3, '4th': 3, last: -1 }
+const whyIn = (words: string): 'fear' | 'froze' | 'choice' | null => (FEARED.test(words) || SCARED.test(words) ? 'fear' : FROZE.test(words) ? 'froze' : LEFT_IT.test(words) ? 'choice' : null)
+/** Which of those just told a clause is about; none where that is not clear. */
+function pickedOf(s: string, those: readonly Open[]): Open[] {
+  const found = BY_PLACE.exec(s)
+  if (!found) return []
+  const [nth, side] = [found[1] ?? found[3], found[2] ?? found[4]]
+  if (side) {
+    const same = those.filter((one) => one.side === side)
+    return same.length === 1 ? same : []
+  }
+  const one = nth === 'other' ? (those.length === 2 ? those[1] : undefined) : those.at(PLACES[nth!]!)
+  return one ? [one] : []
+}
 /** "Took one trade today", with how it went told after it: one, on a side he does not say. */
 const ONE_TRADE = /^ (?:(?:so|ok|and|but|today|this morning|i|only|just|had|well) )*(?:took|had|did|traded) (?:(?:just|only) )?(?:one|#n|a single) (?:(?:quick|small|little|good|bad|clean|single) )?trade(?: (?:today|this morning|for the day|all day|and done))* $/
 
@@ -323,14 +379,22 @@ const ONE_LET_GO = new RegExp(`^ (?:(?:and|but|so|ok|then|also|later|later on|af
 const ANOTHER_LET_GO = new RegExp(`^ (?:(?:and|but|so|then|also|later|later on|after that|i|${WHEN}) )*(?:missed|skipped|passed on|passed up) (?:one|another|#n)(?: ${WHEN})*(?: (?:again|too|also|earlier))* $`)
 /** "Skipped the one at 9:40", "missed the 9:40 one". */
 const THAT_ONE_LET_GO = /^ (?:(?:and|but|so|then|also|i|just) )*(?:missed|skipped|passed on|passed up|didnt take|never took) (?:the|that) (?:#t (?:one|setup|trade|entry)|(?:one|setup|trade|entry) (?:at |around |from )?#t)(?: (?:again|too|also|though|today|this morning))* $/
+/** "Missed the 5m gap at 10:05", "skipped the retest at 9:40": what it was and when, and no side. */
+const SETUP_LET_GO = /^ (?:(?:and|but|so|then|also|i|just) )*(?:missed|skipped|passed on|passed up|didnt take|never took|let) (?:the|that|this|a|my|another) (?=(?:[\w#]+ )*#t )(?:[\w#]+ ){0,4}?(?:gap|fvg|ifvg|retest|sweep|raid|breaker|block|ob|reversal|bounce|rejection|reclaim|unicorn|judas|turtle soup|ote|mss|cisd|model)(?: (?:at |around |from )?#t)?(?: (?:go|again|too|also|though|today|this morning))* $/
 /** "Shouldve taken the next one at 10:05": one he was not in, whatever he told right before it. */
 const WISHED_FOR = /^ (?:(?:and|but|so|then|also|i|just|def|definitely|really|honestly) )*(?:(?:should|could)(?:ve| have)|wish i(?:d| had| wouldve| would have| have)?) (?:(?:just|really|def|have) )*(?:taken|took|clicked) (?:the|that) (?:(?:next|second|third|fourth|fifth|last|first|other) )?(?:one|setup|trade|entry) (?:at |around |from )?#t(?: (?:instead|too|also|though|today|this morning))* $/
+/** In it all the same: "scared but held it", "hesitated so got a worse entry", "scared so i didnt hold it". */
+const HELD_ON = rx(`(?<!(?:it|price|that|which|level|low|high|gap|block|fvg|they|thing) (?:(?:just|never|still|barely|kinda) )*)(?:held|hold|holding|kept)(?: (?:on|it|through|on to it|onto it|in|the trade|the whole \\w+))*(?= $)|(?:stayed|stuck|sat) (?:in|with it|to it|through it|in it)|rode it(?: out)?|trusted it|let it (?:work|play out|run)(?= $)|got (?:a |an |in at a )?(?:worse|late|later|bad|shitty|terrible|horrible|awful) (?:entry|fill|price)|managed it`)
+/** Slow at the button, and then how it ended: "hesitated a bit on entry / +9". */
+const ON_ENTRY = /(?<![^ ])(?:hesitat\w+|slow|late|nervous|scared|shaky|froze) (?:\w+ ){0,2}?(?:on|at) (?:(?:the|my) )?(?:entry|fill|button)(?![^ ])/
+/** Said of one that it was no good to take: so it was taken. */
+const REGRETS = /(?<![^ ])(?:shouldnt have|should have never|should not have|regret|wish i hadnt|wish i never|never should have) (?:taken|taking|took|bought|buying|sold|selling|shorted|shorting|longed|longing)(?= )/
 /** "Pdh sweep short at 8:45", "then the 5m gap long at 10:10": what it was, its side and its time, and nothing he did or thinks. */
 const NAMED_ONE = /^(?!.* (?:i|im|ive|id|is|are|was|were|be|going|gonna|think|thought|took|got|get|if|will|would|might|could|should|tomorrow|yesterday|watch|watching|want|wanted|for|until|till) ) (?:[\w#]+ ){0,6}?(?:long|short) (?:(?:off|from|on|into|of|after|in) (?:[\w#]+ ){1,5}?)?(?:at |around )?#t $/
 /** He writes of the session: a time of the night is of something else. */
 const inSession = (minute: number): boolean => minute >= 7 * 60 && minute < 15 * 60
 const whenOnly = (beat: Beat, next?: Beat): boolean => {
-  if (THAT_ONE_LET_GO.test(beat.s)) return inSession(timeIn(beat) ?? 0)
+  if (THAT_ONE_LET_GO.test(beat.s) || SETUP_LET_GO.test(beat.s)) return inSession(timeIn(beat) ?? 0)
   if (!/ (?:missed|skipped|passed) /.test(beat.s) || !ONE_LET_GO.test(beat.s) && !ANOTHER_LET_GO.test(beat.s)) return false
   // "Missed one today, my pills".
   if (next?.sentence === beat.sentence && /^ (?:my|a|the|some) /.test(next.s) && sideWord(next.s) === null && !/ (?:setup|trade|entry|sweep|fvg|gap|block) /.test(next.s)) return false
@@ -355,6 +419,8 @@ interface Open extends Told {
   /** Every distance he tells of it, with the words around it: which way each went is known once its side is. */
   moves: Move[]
   ran: boolean
+  /** Picked out of those just told by its place or its side: "missed the first, took the second". */
+  placed?: boolean
   /** Closed by no more than what it made: "9:05 long, +40 ticks". */
   tallied?: boolean
   closed: boolean
@@ -437,7 +503,8 @@ export function readAccount(text: string, toks: readonly Tok[], norm: readonly s
       if (word && one.sure < 3) [one.side, one.sure] = [word, 3]
       else if (!word && !one.took && one.sure < 3) {
         const reason = /(?<![^ ])(?:thought|figured|because|hoping|hoped|wanted|expected|assumed|first|before|middle|still open)(?![^ ])/.test(s)
-        const [up, down] = [!reason && UP.test(s) && !/(?<![^ ])(?:set|setting|sets|came|come|comes|look|looked|looks|looking|pick|picked|sit|stood|stand|right|wake|woke|showed|get|got|filled|blew|gave|give|up there|up here|messed|fucked|screwed|froze|locked) up/.test(s), !reason && DOWN.test(s) && !/(?<![^ ])(?:sat|sit|write|wrote|written|sitting|sized?|lie|lay|came|comes|come|broke|calm|calmed|write|slow|coming|upside) down/.test(s)]
+        const own = hisOwn(beat)
+        const [up, down] = [!reason && !own && UP.test(s) && !/(?<![^ ])(?:set|setting|sets|came|come|comes|look|looked|looks|looking|pick|picked|sit|stood|stand|right|wake|woke|showed|get|got|filled|blew|gave|give|up there|up here|messed|fucked|screwed|froze|locked) up/.test(s), !reason && !own && DOWN.test(s) && !/(?<![^ ])(?:sat|sit|write|wrote|written|sitting|sized?|lie|lay|came|comes|come|broke|calm|calmed|write|slow|coming|upside) down/.test(s)]
         const [low, high] = [LOW_SWEPT.test(s), HIGH_SWEPT.test(s)]
         const run = beat.words.some((word) => word.said?.kind === 'n' && word.said.value >= 5 && word.said.unit !== 'other')
         if (up !== down && (one.let > 0 || one.dithers > 0 || run) && !(low || high)) { if (one.sure < 2 || run) [one.side, one.sure] = [up ? 'long' : 'short', 2] }
@@ -460,7 +527,7 @@ export function readAccount(text: string, toks: readonly Tok[], norm: readonly s
       const before = ` ${beat.words.slice(0, at).map((other) => other.w).join(' ')} `
       const after = ` ${beat.words.slice(at + 1).map((other) => other.w).join(' ')} `
       const value = word.said!.value
-      if (/ (?:high of|low of|lows? (?:was|were)|highs? (?:was|were)|of the day|now|its|currently|topped|bottomed|reached|made|went|all the way|ran|dropped|up|down|was at|is at|target|tp|stop|sl|stopped|out|half|covered|by|moved it) (?:(?:at|to|the|at the|all|of|around|just|like|only|in|a) )*$/.test(before) || /^ (?:now|by|already|high|low|btw) /.test(after) || (one.price !== null && / (?:to|into) (?:the )?$/.test(before))) {
+      if (/ (?:high of|low of|lows? (?:was|were)|highs? (?:was|were)|of the day|now|its|currently|topped|bottomed|reached|made|went|all the way|ran|dropped|up|down|was at|is at|target|tp|stop|sl|stopped|out|half|covered|by|moved it) (?:(?:at|to|the|all|of|around|just|like|only|in|a) )*$/.test(before) || /^ (?:now|by|already|high|low|btw) /.test(after) || (one.price !== null && / (?:to|into) (?:the )?$/.test(before))) {
         // "5110 to 5079", "5036 now": which way it went from it says the side.
         if (one.price !== null && one.sure < 3 && Math.abs(value - one.price) >= 300) [one.side, one.sure] = [value > one.price ? 'long' : 'short', 2]
         return
@@ -475,10 +542,13 @@ export function readAccount(text: string, toks: readonly Tok[], norm: readonly s
       const before = ` ${beat.words.slice(0, at).map((other) => other.w).join(' ')} `
       if (word === beat.words[0] && beat.stamp === word.said.value && at === 0 && beat.opens) continue
       if (one.minute !== null && !one.took && (one.let > 0 || one.dithers > 0) && LEFT.test(s) && !HIM_AT.test(s)) continue
+      // ("Never filled me. price came back at 10:05 and i got in": that is when the next one was taken.)
+      if (!one.took && one.let > 0 && !sideWord(s) && beat.sentence !== beats[one.cue]!.sentence && beats[i + 1]?.sentence === beat.sentence && scopes[i + 1] === 'his' && GOT_IN.test(beats[i + 1]!.s)) continue
       if (/ (?:news|cpi|fomc|nfp|ppi|speech|powell|meeting|class|alarm|until|till|til|bed|woke|(?:woke|got|get) up at|sleep|slept) (?:\w+ ){0,2}$/.test(before) || / (?:since|by|before|after) (?:the |about |around )?$/.test(before) || (/ (?:news|cpi|fomc|nfp|ppi) /.test(s) && !THERE_AT.test(s))) continue
-      const rank = HIM_AT.test(s) ? (beat.stamp !== null ? 0.9 : 2) : THERE_AT.test(s) || sideWord(s) ? 4 : 3
+      const beside = one.took || !/(?<![^ ])(?:longs?|shorts?) (?:(?:was|is|came|set up|setup|there|right|again|entry|trade|side) )?(?:(?:at|around|about|like) )*$/.test(before) && !/^ (?:am |pm )?(?:(?:a|the|nice|clean|pretty|perfect|second|other|another) )?(?:[\w]+ ){0,2}?(?:longs?|shorts?)(?![^ ])/.test(` ${beat.words.slice(at + 1).map((other) => other.w).join(' ')} `) ? 0 : 1
+      const rank = HIM_AT.test(s) && !beside ? (beat.stamp !== null ? 0.9 : 2) : beside ? 5 : THERE_AT.test(s) || sideWord(s) ? 4 : 3
       // "Sweep at 8:42, gap at 8:44, tapped at 8:47": where it came back to is where he would have got in.
-      if (rank > one.timed || (rank >= 3 && one.timed === 4 && !one.took && / #t $/.test(s) && s.length < 6 && /(?<![^ ])(?:it|price) (?:came|tapped|got there|did|returned|came back)(?![^ ])/.test(beats[i - 1]?.s ?? '')) || (rank === 4 && one.timed === 4 && !one.took && /(?<![^ ])(?:tapped|tagged|retest(?:ed)?|back (?:in|into|to)|filled) (?:\w+ ){0,3}?(?:at |around )?#t(?![^ ])/.test(s))) [one.minute, one.timed] = [word.said.value, rank]
+      if (rank > one.timed || (rank >= 3 && one.timed >= 4 && !one.took && / #t $/.test(s) && s.length < 6 && /(?<![^ ])(?:it|price) (?:came|tapped|got there|did|returned|came back)(?![^ ])/.test(beats[i - 1]?.s ?? '')) || (rank === 4 && one.timed >= 4 && !one.took && /(?<![^ ])(?:tapped|tagged|retest(?:ed)?|back (?:in|into|to)|filled) (?:\w+ ){0,3}?(?:at |around )?#t(?![^ ])/.test(s))) [one.minute, one.timed] = [word.said.value, rank]
     }
     if (beat.stamp !== null && one.timed < 1 && (one.took || THERE.test(s) || GONE.test(s))) [one.minute, one.timed] = [beat.stamp, 1]
     // "8:39 5078 taken, 8:43 thats a short": when he saw it for one.
@@ -486,7 +556,7 @@ export function readAccount(text: string, toks: readonly Tok[], norm: readonly s
     // "Price back in the gap, didnt click": where he would have got in, and not where it first showed.
     else if (beat.stamp !== null && one.timed === 1 && !one.took && one.let === 0 && /(?<![^ ])(?:back (?:in|into|to|at) (?:the|my)|tapped|retest(?:ed)?|tagged (?:the|my))(?![^ ])/.test(s) && beat.stamp !== one.minute) one.minute = beat.stamp
     if (!one.took) {
-      const far = ranIn(beat, one.let > 0 && one.after === null)
+      const far = ranIn(beat, one.let > 0 && one.after === null, beats[i - 1]?.sentence === beat.sentence ? beats[i - 1]!.s : '')
       if (far !== null) one.moves.push(far)
       if (far !== null && (one.after === null || far.points > one.after)) one.after = far.points
     }
@@ -495,9 +565,25 @@ export function readAccount(text: string, toks: readonly Tok[], norm: readonly s
   const outAfter: boolean[] = []
   for (let n = beats.length - 1; n >= 0; n--) {
     const next = beats[n + 1]
-    outAfter[n] = next !== undefined && next.para === beats[n]!.para && (scopes[n + 1] !== 'his' ? outAfter[n + 1]! : !LOGGED.test(next.s) && (OUT_AT.test(next.s) || outAfter[n + 1]!))
+    outAfter[n] = next !== undefined && next.para === beats[n]!.para && (scopes[n + 1] !== 'his' ? outAfter[n + 1]! : !LOGGED.test(next.s) && !GOT_IN.test(next.s) && (OUT_AT.test(next.s) || OUT_EARLY.test(next.s) || outAfter[n + 1]!))
   }
   const outLater = (i: number): boolean => outAfter[i]!
+  /** ("Long at 9:05 +5, was scared so i closed it early": only one who was in it closes it.) */
+  const cutShort = (i: number): boolean => {
+    for (let n = i; n < beats.length && beats[n]!.sentence === beats[i]!.sentence && (n === i || !LOGGED.test(beats[n]!.s)); n++) if (scopes[n] === 'his' && OUT_EARLY.test(beats[n]!.s)) return true
+    return false
+  }
+  /** ("Long at 9:42, was scared but held it": only one who was in it holds it.) */
+  const heldOn = (i: number): boolean => {
+    for (let n = i + 1; n < beats.length && n <= i + 3 && beats[n]!.sentence <= beats[i]!.sentence + 1 && scopes[n] === 'his' && !LOGGED.test(beats[n]!.s); n++) if (HELD_ON.test(beats[n]!.s)) return true
+    return false
+  }
+  /** "Missed both, was scared": the reason behind it is of both. */
+  const sayWhy = (all: readonly Open[], i: number): void => {
+    const next = beats[i + 1]
+    const why = next?.sentence === beats[i]!.sentence && scopes[i + 1] === 'his' && JUST_WHY.test(next.s) ? whyIn(next.s) : null
+    if (why) for (const one of all) one.why = why
+  }
   const start = (took: boolean, i: number): Open => {
     done()
     now = fresh(took, i)
@@ -528,26 +614,30 @@ export function readAccount(text: string, toks: readonly Tok[], norm: readonly s
       return
     }
     if (/^ (?:so |and |but )?(?:did|should|could|would|do|can|am|was|were) i /.test(s)) return
+    // "Overall green day, +10 points": the day's, and no setup's.
+    if (/^ (?:and )?#n(?: (?:points?|pts?|ticks?|handles?))? $/.test(s) && beats[i - 1]?.sentence === beat.sentence && saysTheDay(beats[i - 1]!.s)) return
     const open = now as Open | null
     const surely = SURELY.test(s) || FEARED.test(s)
     const outright = (GONE.test(s) || surely) && !NOT_HIS_DOING.test(s) && !SCARED_IN.test(s) && !TAKES_OFF.test(s)
     // "Wanted to short but was scared".
     const wanted = i > 0 && beats[i - 1]!.sentence === beat.sentence && scopes[i - 1] === 'his' && /(?<![^ ])(?:(?:wanted|meant|tried|was going|was about|was ready|was trying) to|was gonna) (?:short|long|buy|sell|take|enter|get in|go|click|press|hit) /.test(`${beats[i - 1]!.s}`) && /^ (?:but|and) /.test(s)
     // "A beautiful long at 8:36. i was still in my pajamas making pancakes": he was at something else when it came.
-    const elsewhere = open !== null && !open.took && open.there > 0 && open.sure === 3 && open.last >= i - 2 && ELSEWHERE.test(s)
+    const elsewhere = open !== null && !open.took && open.there > 0 && open.sure === 3 && open.last >= i - 2 && (ELSEWHERE.test(s) || (DONE_BY_THEN.test(s) && !SOMEBODYS.test(beats[open.last]!.s)))
     const idle = open !== null && !open.took && (open.sure === 3 ? open.there > 0 : open.there >= 2 && open.side !== null) && open.last === i - 1 && beats[i - 1]!.sentence === beat.sentence && IDLE.test(s)
     // "Nice short at 9:40, too scared", unless he goes on to get in all the same.
     const [ahead, next] = [beats[i - 1], beats[i + 1]]
-    const anyway = next !== undefined && next.sentence === beat.sentence && (TOOK_IT.test(next.s) || GOT_IN.test(next.s) || STOPPED.test(next.s))
+    const onEntry = ON_ENTRY.test(s) && next !== undefined && next.para <= beat.para + 1 && signed(next) && next.words.length === 1
+    const anyway = next !== undefined && next.sentence === beat.sentence && (TOOK_IT.test(next.s) || GOT_IN.test(next.s) || STOPPED.test(next.s) || HELD_ON.test(next.s))
     const behind = SCARED_OFF.test(s) && ahead !== undefined && scopes[i - 1] === 'his' && ahead.para === beat.para && beat.sentence <= ahead.sentence + 1 && !(open?.took === true && open.last >= i - 1) && (sideWord(ahead.s) !== null || THERE.test(ahead.s)) && ![TOOK_IT, GOT_IN, MANAGES, MANAGING].some((his) => his.test(ahead.s))
-    const scaredOff = !anyway && !beat.words.some((one) => one.said?.plus || one.said?.minus) && (behind || (LET_GO_END.test(s) && !GOT_IN.test(s.replace(LET_GO_END, ' ')) && (sideWord(s) !== null || THERE.test(s))))
+    const scaredOff = !anyway && !cutShort(i) && !beat.words.some((one) => one.said?.plus || one.said?.minus) && (behind || (LET_GO_END.test(s) && !GOT_IN.test(s.replace(LET_GO_END, ' ')) && (sideWord(s) !== null || THERE.test(s))))
     if (scaredOff) offs.add(i)
     const gone = elsewhere || idle || scaredOff ? 2 : !outright ? 0 : wanted || surely ? 2 : HALF.test(s) && !GONE.test(s.replace(EVERY_HALF, ' _ ')) ? 1 : 2
     const dithers = DITHERS.test(s)
     // "The real short off the gap at 9:10 i let go", after the 8:44 he took: a side and a time of its own, and that he was not in it.
     const rest = beats.slice(i + 1, i + 3).filter((next, n) => next.sentence === beat.sentence && scopes[i + 1 + n] === 'his')
+    const ownTime = timeIn(beat) ?? (beat.opens ? beat.stamp : null)
     const named = open?.took === true && gone === 0 && sideWord(s) !== null && /(?<![^ ])(?:long|short)(?![^ ])/.test(s) && !OUT_AT.test(s)
-      && ((timeIn(beat) !== null && (open.minute === null || Math.abs(timeIn(beat)! - open.minute) > 5) && rest.some((next) => GONE.test(next.s) && !MANAGES.test(next.s) && !STOPPED.test(next.s)))
+      && ((ownTime !== null && (open.minute === null || Math.abs(ownTime - open.minute) > 5) && rest.some((next) => GONE.test(next.s) && !MANAGES.test(next.s) && !STOPPED.test(next.s)))
         || (/^ (?:and |then |but |so )*(?:the|a|an|another|that) (?:\w+ ){0,3}?(?:long|short)(?![^ ])/.test(s) && !!rest[0] && /^ i (?:just )?(?:let (?:it )?go|let it (?:walk|run)|missed|skipped|passed(?: on)?|didnt (?:take|click)|never (?:took|clicked))(?: it)?(?![^ ])/.test(rest[0].s)))
     const there = named || (THERE.test(s) && !/(?<![^ ])(?:that|which) (?:wasnt|isnt|was never|never was) there(?![^ ])/.test(s))
     const far = beat.words.find((one) => one.said?.kind === 'p')?.said?.value
@@ -624,7 +714,10 @@ export function readAccount(text: string, toks: readonly Tok[], norm: readonly s
       lists = 'gone'
       listSide = word
       // (How many, and no one of them yet: "today i missed 2 setups".)
-      if ((/(?<![^ ])(?:both|all|clicks?)(?![^ ])/.test(s) && !(own !== undefined && word !== null)) || (own === undefined && word === null && /(?<![^ ])(?:#n|two|a couple)(?: of)? (?:\w+ ){0,2}?(?:setups|trades|ones|plays|entries|moves|ideas|chances)(?: today| this morning)* $/.test(s))) return
+      if ((/(?<![^ ])(?:both|all|clicks?)(?![^ ])/.test(s) && !(own !== undefined && word !== null)) || (own === undefined && word === null && /(?<![^ ])(?:#n|two|a couple)(?: of)? (?:\w+ ){0,2}?(?:setups|trades|ones|plays|entries|moves|ideas|chances)(?: today| this morning)* $/.test(s))) {
+        if (BOTH_GONE.test(s)) sayWhy(told.filter((one) => !one.took && one.several && one.cue >= i - 3), i)
+        return
+      }
     }
     else if (/(?<![^ ])(?:took|traded|had) (?:\w+ )?#n(?: trades?| shots?| today)?(?= )/.test(s) || COUNTED.test(s)) lists = 'took'
     if (/(?<![^ ])(?:no|wasnt|isnt|werent) (?:\w+ )?(?:a |any )?(?:short|long|setup|trade there)(?![^ ])/.test(s) && / (?:there was|there were|was|theres) no | (?:wasnt|isnt) (?:a|any|one) /.test(s) && !/ trap /.test(s)) {
@@ -707,7 +800,10 @@ export function readAccount(text: string, toks: readonly Tok[], norm: readonly s
     const them = told.filter((one) => one.several && one.cue >= i - 3)
     const both = them.length > 1 && them[0]!.took && them.at(-1)!.cue === i - 1 ? ALL_WENT.exec(s)?.[1] : undefined
     if (both && (ALL_LOST.test(both) || ALL_WON.test(both))) for (const one of them) if (one.outcome === null) [one.closed, one.outcome] = [true, ALL_LOST.test(both) ? 'loss' : 'win']
-    if (them.length > 1 && (them[0]!.took ? them.at(-1)!.cue === i - 1 && ALL_WENT.test(s) : BOTH_GONE.test(s))) return
+    if (them.length > 1 && (them[0]!.took ? them.at(-1)!.cue === i - 1 && ALL_WENT.test(s) : BOTH_GONE.test(s))) {
+      if (!them[0]!.took) sayWhy(them, i)
+      return
+    }
     const which = them.length > 1 && them[0]!.took ? WHICH_WENT.exec(s) : null
     if (which && (ALL_LOST.test(which[3]!) || ALL_WON.test(which[3]!))) {
       const named = which[2] ? them.filter((one) => one.side === which[2]) : [/^(?:first|1st)$/.test(which[1]!) ? them[0]! : /^(?:third|3rd)$/.test(which[1]!) ? them[2] ?? them.at(-1)! : /^(?:second|2nd)$/.test(which[1]!) ? them[1]! : them.at(-1)!]
@@ -750,8 +846,8 @@ export function readAccount(text: string, toks: readonly Tok[], norm: readonly s
       return
     }
     // ("Nice short at 9:40, chickened out": that is no way out of a trade.)
-    const scaredNext = scopes[i + 1] === 'his' && soon[0] === next && !GOT_IN.test(s) && SCARED_OFF.test(next!.s) && !(beats[i + 2]?.sentence === next!.sentence && (TOOK_IT.test(beats[i + 2]!.s) || GOT_IN.test(beats[i + 2]!.s)))
-    let into = scaredNext || scaredOff ? null : getsIn(beat, beats[i - 1], beats[i + 1], outLater(i))
+    const scaredNext = !cutShort(i) && scopes[i + 1] === 'his' && soon[0] === next && !GOT_IN.test(s) && !REGRETS.test(s) && SCARED_OFF.test(next!.s) && !(beats[i + 2]?.sentence === next!.sentence && (TOOK_IT.test(beats[i + 2]!.s) || GOT_IN.test(beats[i + 2]!.s) || HELD_ON.test(beats[i + 2]!.s)))
+    let into = scaredNext || scaredOff ? null : getsIn(beat, beats[i - 1], beats[i + 1], outLater(i) || heldOn(i))
     // "Almost passed on the long at 9:05, glad i didnt": he was in it.
     if (!into && word !== null && !beat.asks && /(?<![^ ])(?:almost|nearly) (?:passed (?:on|up)|skipped|missed|didnt take) (?:on |out on )?(?:the|that|a|my) (?:[\w#]+ ){0,2}?(?:long|short)(?![^ ])/.test(s)) into = { side: word, log: false, exits: false, priced: false, of: '' }
     // (And one of the missed ones that says he took it after all: "10:15 long, took it, +12".)
@@ -788,7 +884,10 @@ export function readAccount(text: string, toks: readonly Tok[], norm: readonly s
     // "Both of todays shorts got away. first at 8:52, second at 9:47".
     // "Missed both of my setups. pdh sweep short at 8:45, gap long at 10:10": named one by one, by what they were.
     const lastCount = counts.at(-1)
-    const byName = !into && gone === 0 && lastCount !== undefined && beats[lastCount.at]!.para === beat.para && own !== undefined && word !== null && (lastCount.side ?? word) === word && NAMED_ONE.test(s) && told.filter((one) => !one.took && one.cue > lastCount.at).length < lastCount.count
+    const byName = (!into || (into.log && SAYS_WHAT.test(s))) && gone === 0 && lastCount !== undefined && beats[lastCount.at]!.para === beat.para && own !== undefined && word !== null && (lastCount.side ?? word) === word && NAMED_ONE.test(s) && told.filter((one) => !one.took && one.cue > lastCount.at).length < lastCount.count
+    // ("Then i got one, long at 1:05" names the one just taken, and ends that list.)
+    const namesIt = here?.took === true && here.sure < 3 && here.minute === null && here.last === i - 1 && beats[i - 1]!.sentence === beat.sentence && LOGGED.test(s)
+    if (namesIt) lists = null
     const listed = byName || (lists === 'gone' && inList && !tookIt && !(into && !into.log) && (LOGGED.test(s) || ((word ?? listSide) !== null && (own !== undefined || (beat.opens && beat.stamp !== null))))) || lists === 'gone' && !(into && !into.log) && (ONE_WAS.test(s) || (own !== undefined && /^ (?:#n )?(?:(?:and|the|then|one|at|a) )*(?:(?:first|second|third|fourth|last|other|1st|2nd|3rd|#t|long|short) )/.test(s))) && (listSide !== null || word !== null || swept !== null)
     if (listed) {
       if (inList) listTo = beat.para + 1
@@ -829,6 +928,14 @@ export function readAccount(text: string, toks: readonly Tok[], norm: readonly s
     if (into && theirOne) into.side = theirOne.side
     if (into?.refers && told.some((one) => one.took && one.side === into!.side)) into = null
     if (into && into.side === null && !(here && here.side) && told.every((one) => !one.took)) into.side = spoke
+    if (!into && !word && gone === 0 && beat.opens && time !== null && signed(beat) && TALLY_OF_ONE.test(s) && told.some((one) => one.tallied || (one.minute !== null && !one.took)) && !told.some((one) => one.minute === time)) {
+      const one = start(true, i)
+      ;[one.unsided, one.plain, one.log] = [true, true, true]
+      add(one, i)
+      closing(one, s, beat)
+      done()
+      return
+    }
     // "Missed the sweep, missed the retest. same long."
     if (/^ (?:the |all |both )*(?:same |both |all )(?:long|short)s? $/.test(s) && word) {
       const bare = [...told, ...(here ? [here] : [])].filter((one) => one.side === null)
@@ -864,15 +971,34 @@ export function readAccount(text: string, toks: readonly Tok[], norm: readonly s
       return
     }
     if (!into && here?.took && /(?<![^ ])(?:got|nailed|made|caught|had) (?:the|my) (?:first|second|third|fourth|last|next|other) (?:one|trade|try|time|attempt)(?: right| for|$)?(?![^ ])/.test(s) && here.closed) into = { side: here.side, log: false, exits: false, priced: false, of: 'the next' }
+    // "The long at 9:05 worked, +10": one that was taken, as it says what it made.
+    if (!into && word !== null && IT_WENT.test(s) && next?.sentence === beat.sentence && scopes[i + 1] === 'his' && signed(next) && /^ (?:(?:and|for|made|got) )*#n(?: (?:points?|pts?|ticks?|handles?|r))? $/.test(next.s)) into = { side: word, log: false, exits: false, priced: false, of: '' }
     // "Nice long this morning, 20 points and out": it was his.
-    if (here && !here.took && here.let === 0 && here.dithers === 0 && !into && /(?:^ (?:and |then )?|points |pts |and )out(?: (?:before|at|by|for|with|flat|in|#n|#t|early)|(?= $))|(?<![^ ])(?:covered|tpd|took partials|stopped out|got stopped|(?:i|and) closed it|took profits?)(?![^ ])/.test(s)) into = { side: null, log: false, exits: false, priced: false, of: '' }
+    if (here && !here.took && here.let === 0 && here.dithers === 0 && !into && /(?:^ (?:and |then )?|points |pts |and )out(?: (?:before|at|by|for|with|flat|in|#n|#t|early)|(?= $))|(?<![^ ])(?:covered|tpd|took partials|stopped out|got stopped|(?:i|and) closed it|took profits?|(?:got|made|took|caught|banked|grabbed) #n (?:(?:points?|pts?|ticks?|handles?) )?(?:out of|on|from|off) (?:it|that))(?![^ ])/.test(s)) into = { side: null, log: false, exits: false, priced: false, of: '' }
     if (!into && !here && !told.length && /(?<![^ ])(?:my |the )?stop (?:got |was )?(?:hit|tagged|run)(?![^ ])|^ (?:#t )?(?:(?:i|just|and|then|so|again|got|was|im) )*stopped out(?![^ ])|(?<![^ ])(?:hit|ran|tagged) my stop(?![^ ])|(?<![^ ])took me out(?![^ ])|(?<![^ ])(?:(?:got|was) (?:tagged|wicked|knocked|shaken|kicked|taken) out|(?:moved|trailed|dragged|brought) my stop)(?![^ ])/.test(s)) into = { side: null, log: false, exits: false, priced: false, of: '' }
+    // "Two shorts today, 9:27 and 10:36. missed the first, took the second": each of them by its place, or by its side.
+    const latest = told.at(-1)
+    const those = latest && beat.sentence > beats[latest.cue]!.sentence && beat.sentence <= beats[latest.cue]!.sentence + 3 && beat.para <= beats[latest.cue]!.para + 1 && own === undefined && far === undefined ? told.filter((one) => beats[one.cue]!.sentence === beats[latest.cue]!.sentence && !beats.some((other) => other.sentence === beats[one.cue]!.sentence && (GONE.test(other.s) || STOPPED.test(other.s) || ENDED.test(other.s)))) : []
+    const picked = those.length >= 2 ? (BOTH_GONE.test(s) ? those : pickedOf(s, those)) : []
+    if (picked.length > 0) {
+      const taken = !BOTH_GONE.test(s) && !GONE_BY_PLACE.test(s)
+      if (BOTH_GONE.test(s)) sayWhy(picked, i)
+      for (const one of picked) {
+        one.placed = true
+        if (!taken) [one.took, one.there, one.let, one.plain, one.closed] = [false, 1, 2, true, false]
+        add(one, i, { side: false })
+        if (taken) { one.plain = true; closing(one, s, beat) }
+        if (!taken && / (?:didnt (?:get )?fill(?:ed)?|never (?:got )?filled|wasnt filled) /.test(s)) one.why = 'noFill'
+        now = one
+      }
+      return
+    }
     // "No regrets about the 9:40 long. i lost the flip."
     const liked = /(?<![^ ])(?:proud of|happy (?:with|about)|loved|liked|no regrets (?:on|about|with)|the) (?:the |that |this )?(?:\w+ |#t ){0,2}?(long|short) (?:today |trade |this morning |#t )*$/.exec(s)
     if (!into && !here && liked && gone === 0 && soon.some((next) => /(?<![^ ])(?:i |and i |we )(?:lost|won|made|got (?:paid|stopped|#n)|closed|covered|took (?:profits?|partials))(?![^ ])/.test(next.s))) into = { side: liked[1] as Direction, log: false, exits: false, priced: false, of: '' }
     // "Took the 8:50 long for 14 and the 9:35 short for 9": in both of them.
     if (!into && here?.took && here.last === i - 1 && beats[i - 1]!.sentence === beat.sentence && here.cue === i - 1 && /^ (?:and |then |plus )+(?:the|a|an|another|one) (?:#t )?(?:\w+ )?(?:long|short) (?:at |for |off |from |#t |#n |$)/.test(s)) into = { side: word, log: false, exits: false, priced: false, of: 'the other' }
-    if (!into && until === i - 1 && /^ (?:and |then |and then )*(?:the|a|one|my) (?:\w+ |#t )?(?:long|short)(?![^ ])/.test(s) && gone === 0 && !soon.some((next) => GONE.test(next.s))) into = { side: word, log: false, exits: false, priced: false, of: '' }
+    if (!into && until === i - 1 && /^ (?:and |then )*(?:the|a|one|my) (?:\w+ |#t )?(?:long|short)(?![^ ])/.test(s) && gone === 0 && !soon.some((next) => GONE.test(next.s))) into = { side: word, log: false, exits: false, priced: false, of: '' }
     // "One and done. it was a long"
     if (!into && /^ (?:one )?and done $/.test(s) && (s.startsWith(' one') || beats[i - 1]?.s === ' one ') && !told.some((one) => one.took)) into = { side: null, log: false, exits: false, priced: false, of: '' }
     // "Short the open and hope. thats what i did."
@@ -890,7 +1016,7 @@ export function readAccount(text: string, toks: readonly Tok[], norm: readonly s
       const had = now
       // ("Hesitated on the long at 9:05, got in late at 9:09": he was slow, and in it.)
       const slow = had !== null && !had.took && (into.side === null || into.side === had.side) && !anew && !had.ran && had.after === null && beat.sentence <= beats[had.last]!.sentence + 1
-        && (own === undefined || had.minute === null || Math.abs(own.said!.value - had.minute) <= 20) && SLOW.test(beats[had.cue]!.s) && ![had.cue, ...had.says].some((n) => OUTRIGHT.test(beats[n]!.s))
+        && (own === undefined || had.minute === null || Math.abs(own.said!.value - had.minute) <= 20) && !(own !== undefined && had.minute !== null && own.said!.value !== had.minute && / (?:the|that|another) #t (?:one|long|short|setup|trade) /.test(s)) && !(far !== undefined && had.price !== null && far !== had.price && / (?:the|that|another) #p (?:one|long|short|setup|trade) /.test(s)) && SLOW.test(beats[had.cue]!.s) && ![had.cue, ...had.says].some((n) => OUTRIGHT.test(beats[n]!.s))
       if (had && !had.took && !(had.let >= 2 && isLetGo(had) && !slow)) {
         if (slow) now = null
         const one = start(true, i)
@@ -948,7 +1074,8 @@ export function readAccount(text: string, toks: readonly Tok[], norm: readonly s
       add(one, i)
       return
     }
-    if (here?.took && here.log && (!here.closed || (here.tallied && NOT_IT.test(s))) && gone === 2 && !outLater(i) && !MANAGES.test(s) && !NOTHING.test(s) && !/(?<![^ ])(?:without me|by the time|left|chas\w+|late|gone|maxed out|locked out|done|finished|(?:platform|pc|computer|laptop|internet|wifi|charts?|broker) \w+|i needed|while i \w+|should\w* .*|could\w* .*)(?![^ ])/.test(s) && !STOPPED.test(s) && !ENDED.test(s)
+    // ("Long at 9:05. short at 9:15 would have been better" is said of the other one.)
+    if (here?.took && here.log && (!here.closed || (here.tallied && NOT_IT.test(s))) && gone === 2 && !(word !== null && here.side !== null && word !== here.side) && !outLater(i) && !MANAGES.test(s) && !(next?.sentence === beat.sentence && HELD_ON.test(next.s)) && !onEntry && !NOTHING.test(s) && !/(?<![^ ])(?:without me|by the time|left|chas\w+|late|gone|maxed out|locked out|done|finished|(?:platform|pc|computer|laptop|internet|wifi|charts?|broker) \w+|i needed|while i \w+|should\w* .*|could\w* .*)(?![^ ])/.test(s) && !STOPPED.test(s) && !ENDED.test(s)
       && (beat.sentence <= beats[here.cue]!.sentence + 1 || (beat.para === beats[here.cue]!.para && beat.sentence <= beats[here.cue]!.sentence + 4 && /(?<![^ ])(?:nerve|guts|balls|courage|click(?:ed)?|trigger)(?![^ ])/.test(s)))) {
       told.splice(told.indexOf(here), 1)
       here.took = false
@@ -959,6 +1086,8 @@ export function readAccount(text: string, toks: readonly Tok[], norm: readonly s
       add(here, i)
       return
     }
+    // "Hesitated a bit on entry / +9": slow, and in it.
+    if (here?.took && !here.closed && onEntry && own === undefined) { add(here, i, { side: false }); return }
     const other = named || !!here?.took && there && ((word !== null && here.side !== null && word !== here.side && /(?<![^ ])(?:was|gave|theres|there|real|showed|came|had|printed|made|opposite|missed|passed|skipped)(?![^ ])/.test(s)) || (anew && (own !== undefined || LOW_SWEPT.test(s) || HIGH_SWEPT.test(s))))
     if (here?.took && other && !STOPPED.test(s)) here.closed = true
     // "In the trade i was anxious": he is in one, whichever it is.
@@ -1046,6 +1175,8 @@ export function readAccount(text: string, toks: readonly Tok[], norm: readonly s
     }
     // "Stopped on the 8:50 short. after that the 9:25 long went without me": the one he only spoke of is not it.
     if (one && !isLetGo(one) && gone === 2 && word !== null && one.sure === 3 && one.side !== null && word !== one.side && /(?<![^ ])(?:missed|skipped|passed on|let|didnt take|never took|watched|watching) (?:[\w#]+ ){0,3}?(?:long|short)(?![^ ])/.test(s)) one = null
+    // "The long at 9:05 worked. there was a short later but i was done": one more, on the other side.
+    if (one && !isLetGo(one) && there && word !== null && one.sure === 3 && one.side !== null && word !== one.side && beat.sentence !== beats[one.cue]!.sentence && /^ (?:(?:and|but|then|later|also|after that) )*(?:there (?:was|is)|theres|saw|had) (?:a|an|another|one more|also a) (?:[\w#]+ ){0,3}?(?:long|short) /.test(s)) one = null
     // "9:05 long 12 points / 9:40 short froze": a line of its own in a log, with its own time and side.
     if (one && !isLetGo(one) && one.minute !== null && one.sure === 3 && time !== null && word !== null && Math.abs(time - one.minute) > 5 && beat.sentence !== beats[one.cue]!.sentence && LOG_LINE.test(s)) one = null
     // "Wanted to buy at 9:05 but was too nervous": the one he wanted.
@@ -1096,7 +1227,9 @@ export function readAccount(text: string, toks: readonly Tok[], norm: readonly s
     const same = taken.length > 0 && taken.every((one) => one.side === taken[0]!.side) ? taken[0]!.side : null
     const all: Direction | null = many.side ?? same ?? allOf(beats, scopes)
     for (const one of taken) if (one.side === null) one.side = all
-    if (taken.length < many.count && all) for (let n = taken.length; n < many.count; n++) told.push({ ...fresh(true, many.at), side: all, sure: 3, beats: [many.at], says: [many.at], plain: true })
+    // (Those of them let go are of that number: "two longs, 9:27 and 10:36. missed both".)
+    const had = taken.length + told.filter((one) => !one.took && one.cue > many.at && (one.several !== undefined || one.placed === true)).length
+    if (had < many.count && all) for (let n = had; n < many.count; n++) told.push({ ...fresh(true, many.at), side: all, sure: 3, beats: [many.at], says: [many.at], plain: true })
   }
   // "Missed two longs today": those of them he tells nowhere. On a day he took none, the ideas that worked are let go too.
   if (sat && !taken.length) counts.push(...worked)
@@ -1116,7 +1249,8 @@ export function readAccount(text: string, toks: readonly Tok[], norm: readonly s
     }
     const moves = about.filter((n) => n > at).flatMap((n) => (OF_ALL.test(beats[n]!.s) ? ranIn(beats[n]!, true) ?? [] : []))
     const words = about.map((n) => beats[n]!.s).join('')
-    const why = FEARED.test(words) || SCARED.test(words) ? 'fear' : FROZE.test(words) ? 'froze' : noneWhy ?? (LEFT_IT.test(words) ? 'choice' : null)
+    const said = whyIn(words)
+    const why = said === 'choice' ? noneWhy ?? said : said ?? noneWhy
     for (let n = have; n < count; n++) told.push({ ...fresh(false, at), side, sure: side === null ? 0 : 3, beats: about, says: about, plain: true, there: 1, let: 2, moves: went.length === count ? [went[n]!] : moves, another: true, ...(why ? { why } : {}) })
   }
   // "The market gave a long at 8:33, gave a short at 9:18. i was in the long, not in the short": when each of them was.
@@ -1174,6 +1308,9 @@ const NOT_THERE_AT_ALL = rx('flat all day|no chart|didnt have a chart|at work|no
 const SO_FAR = rx('now|still|its at|update|by #t|btw|later')
 const WHY_AGAIN = rx('why|didnt|again $')
 
+/** "Stop above it", "target the pdh": how it was set up, whatever words it is told in. */
+const SET_UP = /^ (?:(?:and|with|the|my|a|full|tight) )*(?:stop|stops|sl|target|targets|tp|risk|risking) /
+
 /** "It took the low", "they bought it up". */
 const THE_MARKET_DID = new RegExp(`(?<![^ ])${MARKET} (?:at #p |at #t |from #p )?(?:(?:just|then|finally|never|had|has|have|also|all|got|gets) )*$`)
 /** He got in here, on which side; `exits`: with a verb that ends a trade on the other side as well. */
@@ -1181,15 +1318,16 @@ function getsIn(beat: Beat, before: Beat | undefined, after: Beat | undefined, l
   const s = beat.s
   const priced = beat.words.some((word) => word.said?.kind === 'p')
   // "9:05 long +40 ticks", "9:05 long, +40 ticks": what it made him, with its sign.
-  const tally = signed(beat) ? /^ (?:(?:at |around )?#t )?(?:(?:a|one|my|the|nice|small|quick|first|second|third|another|next|last) )*(long|short) (?:(?:at|from|off|on) (?:[\w#]+ ){1,4}?)?#n(?: (?:ticks?|points?|pts?|handles?|r))? $/.exec(s) : null
-  if (tally && !beat.asks) return { side: tally[1] as Direction, log: true, exits: false, priced, of: '' }
+  const tally = signed(beat) ? TALLY.exec(s) : null
+  // ("Took pdh short 9:50 +10" says outright that it was taken, whatever list it stands in.)
+  if (tally && !beat.asks) return { side: tally[1] as Direction, log: !/ took /.test(s), exits: false, priced, of: '' }
   const made = after !== undefined && after.sentence <= beat.sentence + 1 && signed(after) && /^ (?:for |and |out |out for |took |made )?#n(?: (?:ticks?|points?|pts?|handles?|r))?(?: (?:on it|out|and out|done|nice|win|loss))? $/.test(after.s)
   const logged = LOGGED.exec(s)
   const rest = logged ? s.slice(logged.index + logged[0].length) : ''
   if (logged && !beat.asks && !SEEN.test(rest) && !SEEN.test(s.slice(0, logged[0].length)) && !/(?<![^ ])(?:one more|the)(?= (?:long|short))/.test(s.slice(0, logged[0].length)) ) {
     const alone = /(?:long|short) (?:again )?$/.test(s)
-    const ends = OUT_AT.test(s) || later || made || after && after.sentence <= beat.sentence + 1 && (STOPPED.test(after.s) || ENDED.test(after.s) || SCARED_IN.test(after.s) || after.words[0]?.said?.kind === 'p')
-    const seen = after && after.sentence === beat.sentence && (SEEN.test(after.s) || GONE.test(after.s)) && !ends
+    const ends = OUT_AT.test(s) || OUT_EARLY.test(s) || later || made || after && after.sentence <= beat.sentence + 1 && (STOPPED.test(after.s) || ENDED.test(after.s) || SCARED_IN.test(after.s) || after.words[0]?.said?.kind === 'p')
+    const seen = after && after.sentence === beat.sentence && ((SEEN.test(after.s) && !SET_UP.test(after.s)) || (GONE.test(after.s) && !MANAGES.test(after.s))) && !ends
     // "A short from the weekly level" is one he saw, till he says how it ended.
     const named = / a (?:\w+ )?(?:long|short)$/.test(logged[0]) && !ends && !priced
     if (!seen && !named && (!alone || ends) && (priced || ends || beat.words.some((word) => word.said?.kind === 't') || /(?:long|short) (?:again )?(?:from|off|at|on) /.test(s))) return { side: logged[1] as Direction, log: true, exits: false, priced, of: '' }
@@ -1228,7 +1366,7 @@ function getsIn(beat: Beat, before: Beat | undefined, after: Beat | undefined, l
   const ended = /(?<![^ ])(?:ended|wound) up (?:just )?(?:chasing|taking|buying|selling|shorting|longing|fading|entering|clicking|getting in|going (?:long|short)|in (?:a|the|it))(?= )/.exec(s)
   if (ended && !beat.asks && !NOT_BEFORE.test(s.slice(0, ended.index))) return { side: sideWord(s.slice(ended.index)) ?? (/(?:shorting|selling|fading) $/.test(`${ended[0]} `) ? 'short' : /(?:longing|buying) $/.test(`${ended[0]} `) ? 'long' : null), log: false, exits: false, priced, of: '' }
   // "The short lost 6", "i'd take that 9:22 long again", "happy with my short".
-  const did = /(?<![^ ])(?:shouldnt have|should have never|should not have|regret|wish i hadnt|wish i never|never should have) (?:taken|taking|took|bought|buying|sold|selling|shorted|shorting|longed|longing)(?= )/.exec(s)
+  const did = REGRETS.exec(s)
   if (did) return { side: sideWord(s), log: false, exits: false, priced, of: '', refers: true }
   const done = /(?<![^ ])(long|short) (?:at #t |from #p |off \w+ )?(?:that )?i (?:did $|(?:took|caught|traded|had|was in)(?= )(?! (?:on|been|wanted|marked|planned|drawn|my eye)))/.exec(s)
   if (done) return { side: done[1] as Direction, log: false, exits: false, priced, of: '' }
@@ -1255,6 +1393,7 @@ function closing(one: Open, s: string, beat?: Beat): void {
     one.outcome ??= signed.said!.minus ? 'loss' : 'win'
     return
   }
+  if (OUT_EARLY.test(s)) one.closed = true
   // "Long 7311 to 7318".
   if (one.log && / #p (?:to|-) #p /.test(s)) one.closed = true
   if (one.log && /^ (?:#t )?stop #p $/.test(s)) [one.closed, one.outcome] = [true, 'loss']
@@ -1296,7 +1435,7 @@ const IT_RAN = new RegExp(`(?<![^ ])(?:${RAN}|up|down|another|over|by|for|furthe
 interface Move { points: number; before: string; behind: string }
 /** "One ran 40 the other one ran 25": the points of each, in his order. */
 const ranEach = (beat: Beat): Move[] => beat.words.flatMap(({ said }) => (said?.kind === 'n' && said.unit !== 'other' && said.value >= 3 ? [{ points: said.unit === 'ticks' ? said.value / 4 : said.value, before: ' ', behind: ' ' }] : []))
-function ranIn(beat: Beat, alone = false): Move | null {
+function ranIn(beat: Beat, alone = false, ahead = ''): Move | null {
   let far: Move | null = null
   // "It worked anyway, 23."
   if (alone && /^ (?:and |another )?#n $/.test(beat.s)) {
@@ -1312,10 +1451,10 @@ function ranIn(beat: Beat, alone = false): Move | null {
     if (/^ (?:(?:points?|pts?|handles?|ticks?) )?(?:stop|stops|above me|below me|away|above|gap|fvg|candle|minute|min|m|range|of risk|of heat|fib)(?= )/.test(after)) continue
     if (/ (?:stop|sl|risk|risking|target|tp|heat|within|off by|missed by|by|the|0|at|size|only had|turned|turns|turning|came|like) (?:(?:of|was|is|by|at|a|one|like|about|within) )*$/.test(before) && !/ (?:argument|worked|won|went|moved|dropped|up|down|ran) (?:\w+ )*by $/.test(before) && said.unit !== 'points') continue
     if (/ (?:stop|sl|risk|risking|target|tp|heat|within|missed by) (?:(?:of|was|is|by|at|a|one|like|about|would|wouldve|have|been) )*$/.test(before)) continue
-    if (noMove(before, after)) continue
+    if (noMove(before, after, ahead)) continue
     const verb = IT_RAN.test(before)
     const points = said.unit === 'ticks' ? said.value / 4 : said.value
-    if (points < 3 || points > 500 || / on the day /.test(after) || (said.unit === null && /^ to #n /.test(after))) continue
+    if (points < 3 || points > 500 || / on the day /.test(after) || (hisOwn(beat) && / (?:up|down) (?:\w+ ){0,2}$/.test(before)) || (said.unit === null && /^ to #n /.test(after))) continue
     if (said.unit === null && !said.plus && !said.minus && !verb && !/ would(?:ve)? (?:have )?(?:been|made|paid|done|given) (?:\w+ )?$/.test(before) && !(/^ $/.test(before) && /^ (?:$|down|up|easy)/.test(after)) && !/^ (?:down|up|without|lower|higher|in it)/.test(after)) continue
     if (said.unit === 'ticks' && said.value < 12) continue
     if (far === null || points > far.points) far = { points, before, behind: after }

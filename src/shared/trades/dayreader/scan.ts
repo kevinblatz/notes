@@ -3,6 +3,7 @@
  * the text as typed), the numbers given their kind (a price, a time, a size, or nothing of a
  * trade's), and the whole cut into clauses.
  */
+import { byWord } from '../../byWord'
 import { editDistance } from '../../dictionary'
 import type { Speller } from '../../spelling'
 import { plainMinus } from '../minus'
@@ -206,14 +207,14 @@ const LATER = set('later|after|afterwards')
 const SIZE_PREV = set('bought|sold|buy|sell|buying|selling|short|shorts|shorted|long|longs|longed|took|entered|enter|added|with|size')
 const QTY_SUFFIX = set(`x|${LX.DEFAULT_INSTRUMENTS.map((instrument) => instrument.key.toLowerCase()).join('|')}`)
 const INSTRUMENT_WORDS = set(`micros|micro|minis|mini|lot|lots|${LX.DEFAULT_INSTRUMENTS.map((instrument) => instrument.key.toLowerCase()).join('|')}`)
-const STRONG_SIDE: Record<string, Direction> = { long: 'long', longs: 'long', longed: 'long', longing: 'long', short: 'short', shorts: 'short', shorted: 'short', shorting: 'short' }
-const WEAK_SIDE: Record<string, Direction> = { bought: 'long', buy: 'long', buying: 'long', sold: 'short', sell: 'short', selling: 'short' }
+const STRONG_SIDE = byWord<Direction>({ long: 'long', longs: 'long', longed: 'long', longing: 'long', short: 'short', shorts: 'short', shorted: 'short', shorting: 'short' })
+const WEAK_SIDE = byWord<Direction>({ bought: 'long', buy: 'long', buying: 'long', sold: 'short', sell: 'short', selling: 'short' })
 const NOT_DIR_NEXT = set(LX.NOT_DIRECTION_NEXT)
 const NOT_DIR_PREV = set(LX.NOT_DIRECTION_PREV)
-const NUMBER_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 }
-const ORDINAL_WORDS: Record<string, number> = {
+const NUMBER_WORDS = byWord<number>({ one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 })
+const ORDINAL_WORDS = byWord<number>({
   first: 1, frist: 1, second: 2, secnd: 2, secound: 2, third: 3, thrid: 3, fourth: 4, forth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10, eleventh: 11, twelfth: 12
-}
+})
 const TRADE_NOUNS = set('trade|one|scalp|entry|position|attempt|try|short|long|setup')
 const ORDINAL_NOT_NEXT = set('time|thing|hour|candle|off|of|half|minute|min|leg|target|tp|day|week|fvg|sweep|guess')
 const LEVEL_PREPS = set('above|below|under|over|near|toward|towards|through|past|beyond')
@@ -1111,7 +1112,7 @@ function cueAt(toks: Tok[], i: number): Cue {
   return null
 }
 
-const CLOSING = /\b(?:stopped(?! (?:trading|for the day|there|here))|stopped(?: \S+){0,2} out|got stopped|stop(?:ped)? out|for (?:a |the |small |tiny |quick )*(?:loss|win|profit|gain)|closed|exited|got out|cashed|covered|took profits?|tp hit|hit (?:my |the )?(?:tp|target|stop|sl)|stop hit|scratch(?:ed)?|break ?even|lost|loss|won|loser|winner)\b/
+const CLOSING = /\b(?:stopped(?! (?:trading|for the day|there|here))|stopped(?: \S+){0,2} out|got stopped|stop(?:ped)? out|for (?:a |the |small |tiny |quick )*(?:loss|win|profit|gain)|closed|exited|got out|cashed|covered|took profits?|tp hit|hit (?:my |the )?(?:tp|target|stop|sl)|stop hit|scratch(?:ed)?|break ?even|lost|loss|won|loser|winner)\b|\b(?:worked|failed|paid)(?: (?:out|great|good|well|fine|perfectly|perfect|beautifully|nicely|too|again))*$/
 const TOOK = /\b(?:took|take|went|entered|enter|reentered|bought|sold|shorted|longed|scalped|traded|got in|jumped in|hopped in|filled)\b/
 /** Words that turn to the day wherever they stand, and ones that do so only at the head of a sentence ("today was rough", "ended the day green"). */
 const DAY_CUE = /\b(?:overall|all in all|lessons?|takeaways?|tomorrow|next time|note to self|going forward|moving forward|from now on|in total|total for)\b/

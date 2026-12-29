@@ -17,6 +17,7 @@
  *
  * It never invents: a value comes from words in the text (its `spans`), or it is not suggested.
  */
+import { byWord } from '../../byWord'
 import { editDistance } from '../../dictionary'
 import { isInflectionOf, tokenize, wordsWithContext, type Speller, type WordContext } from '../../spelling'
 import { spelledOutTerms } from '../../tradingTerms'
@@ -315,6 +316,10 @@ const S = {
 }
 const wordLists = (list: string): string[][] => list.split('|').map((phrase) => phrase.split(' '))
 const SESSION_AHEAD_NEXT = wordLists(LX.SESSION_AHEAD_NEXT)
+/** After "stopped for": the trader stopped, and no stop was hit. */
+const DONE_FOR = /^(?:(?:the|this) (?:day|week|month|morning|session|night|afternoon|evening|rest)|today|tonight|now|good|lunch|breakfast|coffee|a (?:bit|while|break|minute|sec|second|few))(?: |$)/
+const ELSE_COLOURED = set('candles|bar|bars|day|everything|futures|premarket|stocks|tech|spy|qqq|dow|open|week|pnl')
+const FOR_A_WHILE = /^(?:at (?:first|one|the)|first|initially|early|earlier|before|until|till|for|then|but|all|most|when|while|and (?:then|it|came|went|gave|turned))(?: |$)/
 const RESULT_ON_NEXT = wordLists(LX.RESULT_ON_NEXT)
 const PER_TRADE_NEXT = wordLists(LX.PER_TRADE_NEXT)
 const MONEY_PERIOD_NEXT = wordLists(LX.MONEY_PERIOD_NEXT)
@@ -2880,8 +2885,22 @@ class Read {
   }
   bareRisk: Array<{ tok: Tok; cue: Tok; value: number }> = []
 
-  /** "Stopped for 8 points", "stopped out for 8 points": the points at `i` are what it cost him, and no win. */
+  /** The next few words of its sentence, over a comma too. */
+  private wordsAfter(i: number, count: number): string {
+    return this.toks.slice(i + 1, i + 1 + count).filter((tok) => tok.sentence === this.toks[i]!.sentence).map((tok) => tok.norm).join(' ')
+  }
+
+  /** "Market was red", "the candle closed green": how something else went. "Was green at first", "went red then ...": how it stood for a while. */
+  private notItsColour(hit: Hit): boolean {
+    const verb = hit.start === hit.end ? this.prev(hit.start) : this.toks[hit.start]!
+    const whose = verb && this.prev(verb.i)
+    if (whose && (S.marketSubjects.has(whose.norm) || S.structure.has(whose.norm) || ELSE_COLOURED.has(whose.norm) || this.hitAt(whose.i, 'inst'))) return true
+    return !!verb && ['was', 'went', 'stayed'].includes(verb.norm) && FOR_A_WHILE.test(this.wordsAfter(hit.end, 3))
+  }
+
+  /** "Stopped for 8 points", "stopped out for 8 points", "took a 7 point loss": the points at `i` are what it cost, and no win. */
   private costHim(i: number): boolean {
+    if (/^(?:(?:pts?|points?|ticks?|handles?) )?(?:loss|losses|loser|l|haircut|hit(?! (?:my|the|it|tp|target|that)(?: |$)))(?: |$)/.test(this.wordsAfter(i, 3))) return true
     let at = i - 1
     while (at > i - 4 && /^(?:for|about|like|only|just|a|full|by|around)$/.test(this.toks[at]?.norm ?? '')) at--
     return !!this.toks[at] && this.toks[at]!.sentence === this.toks[i]!.sentence && this.hitAt(at, 'outcome')?.id === 'loss'
@@ -3357,7 +3376,7 @@ class Read {
 
   resolveDate(): void {
     const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
-    const SHORT: Record<string, number> = { sun: 0, mon: 1, tue: 2, tues: 2, wed: 3, thu: 4, thur: 4, thurs: 4, fri: 5, sat: 6 }
+    const SHORT = byWord<number>({ sun: 0, mon: 1, tue: 2, tues: 2, wed: 3, thu: 4, thur: 4, thurs: 4, fri: 5, sat: 6 })
     const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
     const today = new Date(this.ctx.now)
     const given = /^(\d{4})-(\d{2})-(\d{2})$/.exec(this.ctx.today ?? '')
@@ -4016,6 +4035,9 @@ class Read {
       if (['worked', 'paid'].includes(first.norm) && after && ['on', 'for'].includes(after.norm) && this.next(hit.end, 2)?.kind !== 'num') continue
       if (['lost', 'won', 'loss', 'win'].includes(first.norm) && hit.start === hit.end && after && after.kind === 'num') continue
       if (['green', 'red'].includes(first.norm) && hit.start === hit.end && !(before && ['closed', 'finished', 'ended', 'was', 'went', 'stayed', 'day'].includes(before.norm))) continue
+      if (['green', 'red'].includes(this.toks[hit.end]!.norm) && this.notItsColour(hit)) continue
+      // "Stopped for the day": the trader did.
+      if (first.norm === 'stopped' && this.toks[hit.end]!.norm === 'for' && DONE_FOR.test(this.wordsAfter(hit.end, 3))) continue
       if (['paid', 'printed', 'banked', 'worked', 'win', 'loss', 'lost', 'won'].includes(first.norm) && hit.start === hit.end && this.clauseToks(hit.start).some((tok) => (S.marketSubjects.has(tok.norm) || S.structure.has(tok.norm) || !!this.hitAt(tok.i, 'conf')) && tok.i < hit.start && hit.start - tok.i <= 2)) continue
       // "target 6102, hit it": "it" is the target only when the last price word before it is one.
       if (hit.id === 'win' && this.toks.slice(hit.start, hit.end + 1).map((tok) => tok.norm).join(' ') === 'hit it') {

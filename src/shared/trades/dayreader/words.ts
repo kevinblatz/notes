@@ -48,7 +48,7 @@ function transposed(a: string, b: string): boolean {
 /** The word as the day reader matches it: lower case, straight apostrophes, a slip read back to its key word. */
 export function loosely(raw: string, speller: Speller | null | undefined): string {
   const lower = raw.toLowerCase().replace(/’/g, "'")
-  if (SMALL_SLIPS[lower]) return SMALL_SLIPS[lower]!
+  if (Object.hasOwn(SMALL_SLIPS, lower)) return SMALL_SLIPS[lower]!
   if (lower.length < 5 || KEYS.has(lower)) return lower
   // "Waitin", "sellin": how he talks, read with its g.
   const said = speller?.withG(raw)

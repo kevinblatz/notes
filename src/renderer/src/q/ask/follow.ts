@@ -82,7 +82,7 @@ const WHICH_DAY = /^(?:(?:and|so|ok|but) )*which day (?:was|is) (?:the |my )?(?:
 const THEIR_RATE = whole(String.raw`(?:what (?:is|was) )?(?:the |my )?(?:win ?rate|hit rate|rate|average|avg|profit factor)(?: (?:on|of|for|with) (?:those|them|these|that|it|this))?`)
 const BARE_WHY = whole(String.raw`(?:why|how come)(?: (?:is that|not|did it|was it|was that|did that|did i))?(?: (?:lose|win|work|fail|a loser|a winner|a loss|a win))?`)
 /** "What about the one before that", "and the next one". */
-export const NEXT_TO = new RegExp(String.raw`${LEAD}(?:(?:what about|how about|how (?:was|is|about|did)|show me|what was|give me) )*(?:the )?(?:(?:one|trade) (?:right |just )*(before|after)(?: (?:that|it|this)(?: one)?)?|(next|previous|prior) (?:one|trade))(?: (?:go|do|end))?$`)
+export const NEXT_TO = new RegExp(String.raw`${LEAD}(?:(?:what about|how (?:was|is|about|did)|show me|what was|give me) )*(?:the )?(?:(?:one|trade) (?:right |just )*(before|after)(?: (?:that|it|this)(?: one)?)?|(next|previous|prior) (?:one|trade))(?: (?:go|do|end))?$`)
 /** The wants "it" can be asked with; the rest of them are how that trade went. */
 const KEEPS: ReadonlySet<Want> = new Set(['hold', 'size', 'why', 'quote', 'rules', 'passes'])
 const NOT_OF_ONE: ReadonlySet<Want> = new Set(['level', 'define', 'seen', 'future', 'feeling', 'act', 'memory', 'account', 'whatIf', 'good', 'me'])

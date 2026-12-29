@@ -18,6 +18,7 @@
 import type { Speller } from '../spelling'
 import { tokenize, type Tok } from '../trades/dayreader/scan'
 import * as LX from '../trades/reader/lexicon'
+import { phraseAt, phraseList } from './phraseList'
 import { unslip } from './slip'
 
 export type FixKind = 'price' | 'side' | 'market' | 'size' | 'time'
@@ -62,10 +63,12 @@ export interface CorrectionReading {
 const set = (list: string): Set<string> => new Set(list.split('|'))
 const phrases = (list: string): string[][] => list.split('|').map((phrase) => phrase.split(' ')).sort((a, b) => b.length - a.length)
 const OPENERS = phrases(LX.PUTS_RIGHT.openers)
-const BACK = phrases(LX.PUTS_RIGHT.back)
+const OPENED = phraseList(OPENERS)
+const BACK = phraseList(phrases(LX.PUTS_RIGHT.back))
 const slipped = unslip([...OPENERS, ...phrases(LX.PUTS_RIGHT.notToday)].flat())
 const LEAD = set(LX.PUTS_RIGHT.lead)
 const NOT_TODAY = phrases(LX.PUTS_RIGHT.notToday)
+const ANOTHER_DAY = phraseList(NOT_TODAY)
 const ROLES = Object.entries(LX.PUTS_RIGHT.roles).map(([role, list]) => [role as Exclude<FixRole, null>, set(list)] as const)
 const SIDES: Record<string, 'long' | 'short'> = { long: 'long', longs: 'long', longed: 'long', short: 'short', shorts: 'short', shorted: 'short' }
 const MARKETS: Record<string, string> = { es: 'ES', mes: 'MES', nq: 'NQ', mnq: 'MNQ' }
@@ -112,7 +115,6 @@ export function readCorrections(text: string, context: { speller?: Speller | nul
   const speller = context.speller ?? null
   const n = toks.map((tok) => (tok.kind === 'word' ? slipped(tok.w.replace(/['’]/g, ''), speller) : tok.kind === 'num' ? `${tok.raw.toLowerCase()}` : ''))
   if (!n.some((word) => ANY.has(word))) return out
-  const phraseAt = (k: number, list: readonly string[][]): number => list.find((phrase) => phrase.every((part, step) => n[k + step] === part))?.length ?? 0
   const sameLine = (a: number, b: number): boolean => toks[a]?.line === toks[b]?.line
 
   /** The value said at `k`, past "a" and "the" when `loose`. */
@@ -225,11 +227,11 @@ export function readCorrections(text: string, context: { speller?: Speller | nul
   const dayOff = (k: number): [number, number] | null => {
     let j = k
     while (sameLine(k, j) && (['oh', 'ah', 'hold', 'on', 'wait', 'actually', 'no', 'lol', 'shit', 'damn', 'hm', 'hmm'].includes(n[j] ?? '') || (j > k && toks[j]?.kind === 'punct')) && j < k + 6) j++
-    if (j === k && phraseAt(k, OPENERS) > 0) j += phraseAt(k, OPENERS)
+    if (j === k && phraseAt(n, k, OPENED) > 0) j += phraseAt(n, k, OPENED)
     while (sameLine(k, j) && toks[j]?.kind === 'punct') j++
     let day = j
     while (['thats', 'that', 'was', 'its', 'is', 'this', 'from', 'one', 'trade'].includes(n[day] ?? '')) day++
-    const named = sameLine(k, day) ? phraseAt(day, NOT_TODAY) : 0
+    const named = sameLine(k, day) ? phraseAt(n, day, ANOTHER_DAY) : 0
     return named > 0 && ['that', 'thats', 'this'].includes(n[j]!) && ['was', 'is', 'from', 'thats'].includes(n[day - 1]!) && endsThere(day + named - 1) && n[day]!.replace(/s$/, '') !== weekday ? [day, named] : null
   }
   for (let k = 0; k < toks.length; k++) {
@@ -243,9 +245,9 @@ export function readCorrections(text: string, context: { speller?: Speller | nul
       k = off[0] + off[1] - 1
       continue
     }
-    const opener = starts(k) ? phraseAt(k, OPENERS) : 0
+    const opener = starts(k) ? phraseAt(n, k, OPENED) : 0
     if (opener > 0) {
-      const back = phraseAt(k, BACK) === opener
+      const back = phraseAt(n, k, BACK) === opener
       let j = k + opener
       while (toks[j]?.kind === 'punct' && sameLine(k, j)) j++
       const opens = j
@@ -257,7 +259,7 @@ export function readCorrections(text: string, context: { speller?: Speller | nul
       // "Nvm, thats mondays": the trade told before is not this day's.
       let day = j
       while (['thats', 'that', 'was', 'its', 'it', 'is', 'this', 'from', 'one'].includes(n[day] ?? '')) day++
-      const notToday = back && (day > j || n[day + 1] === 'day' || n[day + 2] === 'day') && sameLine(k, day) ? phraseAt(day, NOT_TODAY) : 0
+      const notToday = back && (day > j || n[day + 1] === 'day' || n[day + 2] === 'day') && sameLine(k, day) ? phraseAt(n, day, ANOTHER_DAY) : 0
       if (notToday > 0) {
         const range = lastTrade(k)
         if (range) out.dead.push({ ...range, why: 'taken back' })

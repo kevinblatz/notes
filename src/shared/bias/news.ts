@@ -13,6 +13,7 @@
  * carry it, where that section's front page puts it, its age), which says how big a story it is
  * there, not what it does to the index.
  */
+import { byWord } from '../byWord'
 import { HOUR_MS, statedMoment } from './clock'
 import { releaseRank } from './results'
 import { outletName } from './sources'
@@ -577,7 +578,7 @@ const SMALL_WORDS = new Set(
   'the an of to in on for and or as at by with after before from into over is are be was were it its his her their our your you we they this that these those will would could may can has have had not no but than how why what who when where says say said saying tells told new more most amid wake us up out off about make makes made get gets take takes took'.split(' ')
 )
 /** Different words for one thing, as papers put it: a bill that "passes", "clears" or is "approved". */
-const ALIKE: Record<string, string> = Object.fromEntries(
+const ALIKE = byWord<string>(Object.fromEntries(
   (
     [
       ['pass', 'passed passage approve approved approval vote voted voting clear cleared'],
@@ -585,7 +586,7 @@ const ALIKE: Record<string, string> = Object.fromEntries(
       ['bill', 'legislation']
     ] as const
   ).flatMap(([word, others]) => others.split(' ').map((other) => [other, word]))
-)
+))
 
 /** A word without its ending: "chips" and "chip", "raises" and "raise", "halted" and "halt". */
 function stem(word: string): string {

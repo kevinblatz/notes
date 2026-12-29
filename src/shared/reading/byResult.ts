@@ -79,7 +79,7 @@ export function byResult(toks: readonly Tok[]): ByResult[] {
     const line = words.slice(t0, t1).join(' ')
     for (let k = t0; k < t1; k++) {
       if (/^(?:long|short)$/.test(words[k]!) && MISSED_IT.test(words.slice(t0, k).join(' '))) gone = { direction: SIDES[words[k]!]!, line: k }
-      if (!gone || k <= gone.line) continue
+      if (!gone || k <= gone.line || !GETS_IN_BY.test(words[k]!)) continue
       const after = GOT_IN_AFTER.exec(words.slice(k, t1).join(' '))
       if (!after || NOT_SO.has(words[k - 1] ?? '') || words[k - 1] === 'he' || words.slice(k, t1).some((one) => Object.hasOwn(SIDES, one)) || toks.slice(k, t1).some((tok, n) => tok.kind === 'num' && !tok.suffix && !UNIT.test(words[k + n + 1] ?? ''))) continue
       const how = /(?:^| )(?:lost|stopped|loss|smoked|cooked|burned)(?: |$)/.test(after[0]) ? /stopped/.test(after[0]) ? null : 'loss' : /(?:^| )(?:won|win|paid|worked)(?: |$)/.test(after[0]) ? 'win' : null
@@ -115,6 +115,8 @@ export function byResult(toks: readonly Tok[]): ByResult[] {
 const HE_TOOK = /^(?:(?:at )?#t )?(?:(?:that|which) )?i (?:did )?(?:(?:just|actually) )?(?:took|take|caught)(?: (?!off|profit|it off)|$)/
 const UNIT = /^(?:pts?|points?|handles?|ticks?|r)$/
 const MISSED_IT = /(?:^| )(?:missed|skipped|(?:didnt|never|not) (?:take|get|got)(?: filled)?|never filled|passed on|hesitated on|froze on)(?: (?:out|on|filled|the|a|an|my|that|first|1st|early|clean|good|#t))* ?$/
+/** The words the next pattern can begin with. */
+const GETS_IN_BY = /^(?:chased|took|caught|grabbed|got|jumped|fomod|fomoed|entered)/
 /** He got in after all, on the next one or too late, and says when or how it went. */
 const GOT_IN_AFTER = /^(?:(?:chased|took|caught|grabbed) (?:it|another(?: one)?|the (?:second|2nd|next|other)(?: one)?)|got (?:another(?: one)?|the (?:second|2nd|next|other)(?: one)?|(?:back )?in)|(?:jumped|fomod|fomoed|chased) in|entered)(?: (?:late|after|again|anyway|at the (?:top|high|low|bottom)))*(?:(?: at)? #t.*|.*(?:^| )(?:lost|stopped|loss|smoked|cooked|burned|won|win|paid|worked)(?= |$).*)$/
 const SO_IT_WENT = /^(?:(?:and|of course|ofc|obviously|so|it|sure enough) )*(lost|won|stopped|got stopped)(?: (?:out|it|obviously|of course|ofc|lol|again|too|right away))*(?: [.,!])?$/

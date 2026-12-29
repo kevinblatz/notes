@@ -11,7 +11,7 @@
  */
 import type { Tok } from '../trades/dayreader/scan'
 import type { Direction } from '../trades/types'
-import { farthest, noMove, signedFor } from './howFar'
+import { aheadOf, farthest, noMove, signedFor } from './howFar'
 import type { Pass, PassReading, Span } from './pass'
 import { namesOf, whichSetup, type SetupTold, type ToldAs } from './sameSetup'
 import { sideByTurn } from './turn'
@@ -158,10 +158,9 @@ export function putTogether(text: string, toks: readonly Tok[], core: PassReadin
     if (lists.length > 0 && pass.spans.some((span) => within(toks, span).some((k) => used.has(k)))) continue
     const own = new Set<number>(pass.spans.flatMap((span) => within(toks, span)))
     // "Lost one forcing a long, gotta quit doing that" and, further on, "setup i missed was ...": of the first, nothing is this one's.
-    for (const one of tookLines) {
-      let here = false
-      for (const anchor of anchors) if (own.has(anchor.t0)) here ||= anchor.t0 >= one.t0 && anchor.t0 < one.t1
-      if (!here && [...own].some((k) => (k < one.t0 || k >= one.t1) && anchors.some((anchor) => anchor.t0 === k))) for (let k = one.t0; k < one.t1; k++) own.delete(k)
+    const its = anchors.filter((anchor) => own.has(anchor.t0))
+    if (its.length > 0) for (const one of tookLines) {
+      if (!its.some((anchor) => anchor.t0 >= one.t0 && anchor.t0 < one.t1)) for (let k = one.t0; k < one.t1; k++) own.delete(k)
     }
     // "If we get below 7300 ill wait", and a paragraph on the long he let go: a plan, and its level is not that long's.
     const at = lineAt(tokenAt(toks, pass.cue.from))
@@ -663,9 +662,9 @@ function readTelling(telling: Telling, lineOf: readonly Line[], norm: readonly s
       if ((tok.suffix !== '' && !glued)) continue
       const before = clauseEnd(norm.slice(line.t0, k).join(' '))
       const behind = ` ${norm.slice(k + 1, Math.min(line.t1, k + 6)).join(' ')}`
-      if (WHOLE_DAY.test(behind) || NOT_A_RUN.test(before) || NOT_A_RUN_AFTER.test(behind) || noMove(` ${before} `, `${behind} `)) continue
+      if (WHOLE_DAY.test(behind) || NOT_A_RUN.test(before) || NOT_A_RUN_AFTER.test(behind) || noMove(` ${before} `, `${behind} `, aheadOf(norm.slice(line.t0, k).join(' '), before))) continue
       const verb = RUN_VERB.test(`${before} `)
-      const near = /(?:^| )(?:ran|went|dropped|dumped|ripped|climbed|moved|bounced|flew|popped|fell|rallied|puked|tanked|run|paid|made|been|did|worked)(?: (?:like|about|over|another|a|an|almost|clean|full|good|easy|up|down|straight|for|it|like))* $/.test(`${before} `)
+      const near = /(?:^| )(?:ran|went|dropped|dumped|ripped|climbed|moved|bounced|flew|popped|fell|rallied|puked|tanked|run|paid|made|been|did|worked)(?: (?:like|about|over|another|a|an|almost|clean|full|good|easy|up|down|straight|for|it))* $/.test(`${before} `)
       if (tok.mark === '+' && unit === null) continue
       if (unit === null ? !(near && /^(?: (?:[.,!;:]|without|straight|and|but|right|up|down|after|lol|smh|from|in|before|on|btw|too|easy|because|bc|cuz|cause)(?: |$)| ?$)/.test(behind)) : !verb && !/^(?:(?:and|then|like|about|over|easy|another|a|clean|full|for|of|was|almost|good) )*$/.test(before === '' ? '' : `${before} `) && !/^(?: (?:pts?|points?|handles?|ticks?|ponts))? ?(?:on|off|from|straight|without|gone|later|left|easy|of|for|up|down|run|move|missed|[.,!;]|$)/.test(behind)) continue
       const went = signedFor(telling.pass.side, unit !== null && /^tick/.test(unit) ? tok.value / 4 : tok.value, ` ${before} `, `${behind} `)

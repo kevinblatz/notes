@@ -14,7 +14,7 @@
  * is counted on his word.
  */
 import { edgesOf, markOf, saidOf, sentencesOf, type NotMissed } from '@shared/notMissed'
-import { reasonIn, type Reason } from '@shared/reading/reason'
+import { keepReason, reasonIn, reasonKnown, type Reason, type Worded } from '@shared/reading/reason'
 import { dayContextFor } from '@shared/trades/dayreader/journal'
 import { isLive } from '@shared/trades/query'
 import { computerZone } from '@shared/trades/time'
@@ -79,9 +79,14 @@ export interface DayAsked extends Omit<DayJournal, 'speller'> {
   /** The words he added to the dictionary. */
   words: readonly string[]
 }
+/** And what else it is asked for: why those of the journal were let go. */
+export interface ReasonsAsked {
+  reasons: readonly Worded[]
+}
+const REASONS_AT_ONCE = 40
 
 /** All of it, in steps short enough to stop after each, with every day that has to be read anew. The newest first: it is what he asks of. */
-function* working(): Generator<DayAsked | null> {
+function* working(): Generator<DayAsked | ReasonsAsked | null> {
   const byDay = new Map<DayKey, DayLine[][]>()
   // By their ids, so that both of his computers read them in one order.
   for (const note of sharedSince(0).sort((a, b) => (a.noteId < b.noteId ? -1 : 1))) {
@@ -128,10 +133,8 @@ function* working(): Generator<DayAsked | null> {
     yield asked
   }
   // And why he let those of his journal go: a page with all of them (ask/letGo.ts) would read them in one go.
-  for (const { data } of missed) {
-    reasonIn(data)
-    yield null
-  }
+  const unread = missed.map(({ data }) => data).filter((data) => !reasonKnown(data))
+  for (let i = 0; i < unread.length; i += REASONS_AT_ONCE) yield { reasons: unread.slice(i, i + REASONS_AT_ONCE) }
 }
 const froms = new WeakMap<DayAsked, readonly unknown[]>()
 
@@ -144,17 +147,16 @@ function keep(asked: DayAsked, told: readonly Told[]): void {
 
 let worker: Worker | null = null
 let broken = typeof Worker === 'undefined'
-/** One day read beside the window, or in it where no worker starts. One odd day (a bug) tells nothing, and takes no other with it. */
-function read(asked: DayAsked): Promise<readonly Told[]> {
-  const odd = (error: unknown): readonly Told[] => {
+/** A day is read in a part of a second. One that is not back after so many is given up, or Q would tell of none any more. */
+const GIVE_UP_S = 30
+/**
+ * Read beside the window, or in it (`here`) where no worker starts. One odd day (a bug) tells nothing, and takes no
+ * other with it: neither one the reader falls over nor one it stays at (`lost` is said of that then).
+ */
+function read<T>(asked: DayAsked | ReasonsAsked, here: () => Promise<readonly T[]>, lost: readonly T[] = []): Promise<readonly T[]> {
+  const odd = (error: unknown): readonly T[] => {
     void import('../../lib/problems').then(({ reportProblem }) => reportProblem('what a day of his notes tells', error))
     return []
-  }
-  const here = async (): Promise<readonly Told[]> => {
-    const [{ tellDay }, speller] = await Promise.all([import('./tellDay'), import('../../lib/spelling').then(({ loadSpelling }) => loadSpelling()).catch(() => null)])
-    await turn()
-    const { day, lines, pointed, words: _words, ...journal } = asked
-    return tellDay(day, lines, { ...journal, context: { ...journal.context, speller }, speller }, pointed)
   }
   if (broken) return here().catch(odd)
   try {
@@ -165,16 +167,52 @@ function read(asked: DayAsked): Promise<readonly Told[]> {
   }
   const running = worker
   return new Promise((resolve) => {
-    running.onmessage = ({ data }: MessageEvent<{ told?: Told[]; problem?: string }>) => resolve(data.told ?? odd(new Error(data.problem)))
+    // (Second by second: a laptop that was shut for an hour has not been at it for an hour.)
+    let left = GIVE_UP_S
+    const clock = setInterval(() => {
+      if (--left > 0) return
+      stop()
+      odd(new Error(`not read in ${GIVE_UP_S} seconds`))
+      resolve(lost)
+    }, 1000)
+    const stop = (): void => {
+      clearInterval(clock)
+      running.terminate()
+      worker = null
+    }
+    running.onmessage = ({ data }: MessageEvent<{ found?: T[]; problem?: string }>) => {
+      clearInterval(clock)
+      resolve(data.found ?? odd(new Error(data.problem)))
+    }
     running.onerror = (event) => {
       event.preventDefault()
       broken = true
-      running.terminate()
-      worker = null
+      stop()
       resolve(here().catch(odd))
     }
     running.postMessage(asked)
   })
+}
+const readDay = (asked: DayAsked): Promise<readonly Told[]> =>
+  read(asked, async () => {
+    const [{ tellDay }, speller] = await Promise.all([import('./tellDay'), import('../../lib/spelling').then(({ loadSpelling }) => loadSpelling()).catch(() => null)])
+    await turn()
+    const { day, lines, pointed, words: _words, ...journal } = asked
+    return tellDay(day, lines, { ...journal, context: { ...journal.context, speller }, speller }, pointed)
+  })
+async function readReasons({ reasons }: ReasonsAsked): Promise<void> {
+  const asked = reasons.map(({ rawText, instrument, direction, states }) => ({ rawText, instrument, direction, states }))
+  const here = async (): Promise<Reason[]> => {
+    const all: Reason[] = []
+    for (const data of asked) {
+      await turn()
+      all.push(reasonIn(data))
+    }
+    return all
+  }
+  // (Given up, none is known of them: a page would read them in the window, and stay at them there.)
+  const found = await read<Reason>({ reasons: asked }, here, asked.map(() => ({ why: null, ran: null })))
+  found.forEach((reason, i) => keepReason(reasons[i]!, reason))
 }
 
 /** What it was worked out from has changed since. */
@@ -207,8 +245,9 @@ async function work(): Promise<void> {
         const step = steps.next()
         done = step.done === true
         if (!step.value) continue
-        keep(step.value, await read(step.value))
-        // The window had its turn while that day was read: on with the next one at once.
+        if ('reasons' in step.value) await readReasons(step.value)
+        else keep(step.value, await readDay(step.value))
+        // The window had its turn while that was read: on with the next one at once.
         until = pieceEnd()
       }
     }

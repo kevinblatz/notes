@@ -17,7 +17,20 @@ describe('how a trade he took ended, said as a clause of its own', () => {
     ['short at 10:12, 2r', 'win'],
     ['short at 10:12, held it to target', 'win'],
     ['9:05 long be', 'breakeven'],
-    ['up 10 points then be', 'breakeven']
+    ['up 10 points then be', 'breakeven'],
+    // What was made on it, and then being done.
+    ['took the long at 9:05, made 15 points, then stopped', 'win'],
+    ['took the long at 9:05, banked 12 and stopped', 'win'],
+    ['took the long at 9:05, lost 8 points, then stopped', 'loss'],
+    ['took the long at 9:05, made 5 on the first one, got stopped', 'loss'],
+    // Where it was at the way out.
+    ['took the long at 9:05, closed it early at +5', 'win'],
+    ['took the long at 9:05, out at -8', 'loss'],
+    ['took the short at 9:05, covered it up 6', 'win'],
+    ['took the short at 9:05, covered down 6', 'loss'],
+    // How it stood on the way is not how it ended.
+    ['took the long at 9:05, was red then green', 'win'],
+    ['took the long at 9:05, was green but lost 6', 'loss']
   ])('%s', (text, end) => expect(everydayEnd(text)).toBe(end))
 
   it.each([
@@ -41,10 +54,12 @@ describe('how a trade he took ended, said as a clause of its own', () => {
     'took the short at 9:05 up there, it failed',
     'took the short at 9:05, it chopped up',
     'took the short at 9:05, then i stopped',
-    'took the long at 9:05, got flat'
+    'took the long at 9:05, got flat',
+    'took the long at 9:05, closed it early at 9:20',
+    'took the long at 9:05, went up 6 at first'
   ])('nothing in “%s”', (text) => expect(everydayEnd(text)).toBeNull())
 
   it('of two that do not go together, which one it came to is not told', () => {
-    expect(everydayEnd('took the long at 9:05, was red then green')).toBe('unclear')
+    expect(everydayEnd('took the long at 9:05, +10, then stopped')).toBe('unclear')
   })
 })

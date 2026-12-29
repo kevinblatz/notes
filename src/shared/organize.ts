@@ -30,6 +30,7 @@
  * Nothing is ever lost or duplicated, and organizing an organized note changes nothing: a
  * regrouping is only made when a second look at the result would leave it as it is.
  */
+import { byWord } from './byWord'
 import { applyTextEdits, correctText, type TextEdit } from './autocorrect'
 import { setsOf } from './pictureWords'
 import { LOG_LINE } from './sessionLog'
@@ -538,7 +539,7 @@ type Source = 'plan' | 'market' | 'trades' | 'mindset' | 'lessons'
 const TOPIC_OF: Record<Source, TopicKey> = { plan: 'setup', market: 'setup', trades: 'trades', mindset: 'mindset', lessons: 'lessons' }
 
 /** Words that say what a sentence is about. Plan and market words both count for the setup. */
-const KEYWORDS: Record<Source, Weights> = {
+const WEIGHTS: Record<Source, Weights> = {
   plan: {
     bias: 3, plan: 3, planning: 3, plans: 2, expecting: 2, expect: 2, expected: 1, narrative: 2, scenario: 2, scenarios: 2, objective: 2,
     premarket: 1, htf: 1, daily: 1, weekly: 1, dol: 2, bullish: 1, bearish: 1, news: 1.5, fomc: 1.5, cpi: 1.5, nfp: 1.5, ppi: 1.5,
@@ -574,6 +575,7 @@ const KEYWORDS: Record<Source, Weights> = {
     "should've": 2, must: 1.5, remember: 2, reminder: 2.5, avoid: 1.5, mistake: 2, mistakes: 2, takeaway: 3, "don't": 1, wait: 1
   }
 }
+const KEYWORDS = Object.fromEntries(Object.entries(WEIGHTS).map(([source, words]) => [source, byWord(words)])) as Record<Source, Weights>
 
 const PHRASES: Array<[RegExp, Source, number]> = [
   [/\b(?:took|went|got) (?:a )?(?:long|short)\b/i, 'trades', 3],
@@ -597,10 +599,10 @@ const PHRASES: Array<[RegExp, Source, number]> = [
 ]
 
 /** Labels that name the topic of the sentence they start: "Lesson: don't chase", "bias: bearish". */
-const LABELS: Record<string, TopicKey> = {
+const LABELS = byWord<TopicKey>({
   lesson: 'lessons', lessons: 'lessons', rule: 'lessons', rules: 'lessons', reminder: 'lessons', takeaway: 'lessons', takeaways: 'lessons',
   plan: 'setup', bias: 'setup', setup: 'setup', mindset: 'mindset', psychology: 'mindset', trade: 'trades', trades: 'trades'
-}
+})
 
 /** A sentence is clearly about a topic when it scores at least this, and this much more than any other. */
 const CLEAR_SCORE = 2
