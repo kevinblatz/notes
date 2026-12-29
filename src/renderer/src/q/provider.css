@@ -1,0 +1,41 @@
+/* The developer's OpenAI form in Q settings; the rest of the card is qSettings.css. */
+.q-cloud {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  color: #162d30;
+  font-size: 14px;
+  line-height: 1.48;
+}
+.q-cloud p {
+  color: #364e51;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.q-cloud small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #536667;
+  font-size: 12px;
+}
+.q-cloud label {
+  display: grid;
+  gap: 5px;
+  color: #263c40;
+  font-size: 13px;
+}
+.q-cloud input {
+  width: 100%;
+  min-width: 0;
+  color: #162d30;
+  background: #f8f9f7;
+  border: 1px solid #cad6d6;
+  padding: 10px 12px;
+  border-radius: 9px;
+  font: 13px var(--font-mono, monospace);
+}
+.q-cloud input:focus-visible {
+  outline: 2px solid #00765f;
+  outline-offset: 2px;
+}

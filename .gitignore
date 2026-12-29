@@ -2,10 +2,19 @@ node_modules/
 out/
 dist/
 release/
+last-release/
 test-results/
+install-check/
+native-check/
 playwright-report/
 .e2e-data/
 *.log
 .DS_Store
 .env
 .env.*
+tests/e2e/shots/
+out-preview/
+
+# Verified local voice model + helper staged only for packaging
+resources/q-dictation/
+resources/q-local/

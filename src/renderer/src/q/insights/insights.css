@@ -1,0 +1,377 @@
+.qi {
+  --qi-a: #00765f;
+  --qi-light: #162d30;
+  --qi-soft: #536667;
+  --qi-line: #dde4e4;
+  --qi-body: #ffffff;
+  --qi-digit: var(--font-mono, monospace);
+  color: var(--qi-light);
+  color-scheme: light;
+  font: 14px/1.5 var(--font-sans, sans-serif);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  width: 100%;
+  max-width: 920px;
+  margin-inline: auto;
+  container: qi / inline-size;
+  -webkit-app-region: no-drag;
+}
+.qi h2,
+.qi h3,
+.qi p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.qi h2 {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.4px;
+}
+.qi h3 {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.25px;
+}
+.qi small,
+.qi p {
+  font-size: 13px;
+  color: var(--qi-soft);
+  line-height: 1.5;
+  user-select: text;
+}
+.qi small {
+  font-size: 12px;
+  display: block;
+}
+.qi button,
+.qi summary,
+.qi select {
+  cursor: pointer;
+}
+.qi button:focus-visible,
+.qi select:focus-visible,
+.qi summary:focus-visible,
+.qi input:focus-visible {
+  outline: 2px solid var(--qi-a);
+  outline-offset: 2px;
+}
+.qi .qi-head,
+.qi .qi-filters,
+.qi .qi-search,
+.qi .qi-link,
+.qi .qi-options,
+.qi .qi-line,
+.qi .qi-trade {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.qi .qi-head {
+  flex-wrap: wrap;
+  gap: 14px;
+}
+.qi .qi-filters {
+  margin-left: auto;
+  gap: 6px;
+}
+.qi .qi-link {
+  color: var(--qi-a);
+  font: 600 13px var(--font-sans, sans-serif);
+  width: max-content;
+  padding-block: 5px;
+}
+.qi .qi-link:hover,
+.qi summary:hover {
+  color: #092b2b;
+}
+.qi select,
+.qi .qi-search {
+  font-size: 13px;
+  color: #263c40;
+  border: 1px solid var(--qi-line);
+  background: #f8f9f7;
+  padding: 7px 9px;
+  border-radius: 9px;
+}
+.qi .qi-search {
+  padding: 12px 14px;
+  gap: 10px;
+  color: var(--qi-a);
+}
+.qi .qi-search input {
+  font-size: 14px;
+  min-width: 0;
+  border: none;
+  background: none;
+  padding: 0;
+  width: 100%;
+  color: var(--qi-light);
+}
+.qi .qi-search input::placeholder {
+  color: #607371;
+}
+.qi .qi-box {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border: 1px solid var(--qi-line);
+  border-radius: 16px;
+  background: var(--qi-body);
+  padding: clamp(13px, 4cqw, 25px);
+  min-width: 0;
+}
+.qi .qi-welcome {
+  padding: clamp(22px, 6cqw, 45px);
+  align-items: flex-start;
+  background: radial-gradient(ellipse at 100% 0, #e1f4ed 0, transparent 64%), #ffffff;
+}
+.qi .qi-welcome svg {
+  color: var(--qi-a);
+}
+.qi .qi-welcome h3 {
+  font-size: 25px;
+}
+.qi .qi-welcome p {
+  max-width: 50ch;
+  font-size: 15px;
+}
+.qi .qi-welcome small {
+  max-width: 63ch;
+}
+.qi .qi-metrics {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: 0.86fr 0.94fr 1.2fr;
+  min-width: 0;
+}
+.qi .qi-metrics > span {
+  min-width: 0;
+}
+.qi .qi-metrics strong {
+  display: block;
+  font: 500 clamp(15px, 4.6cqw, 24px)/1.3 var(--qi-digit);
+  margin-top: 6px;
+  letter-spacing: -0.8px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.qi .qi-metrics small {
+  font-size: 12px;
+}
+.qi .up {
+  color: var(--qi-a);
+}
+.qi .down {
+  color: #aa3a2a;
+}
+.qi .quiet {
+  color: #364e51;
+}
+.qi .qi-note {
+  font-size: 12px;
+}
+.qi .qi-options {
+  padding: 4px;
+  background: #f8f9f7;
+  border-radius: 11px;
+  gap: 2px;
+  margin: 3px 0 4px;
+  flex-wrap: wrap;
+}
+.qi .qi-options button {
+  flex: 1;
+  padding: 7px 4px;
+  border-radius: 8px;
+  font-weight: 500;
+  color: #364e51;
+  font-size: 13px;
+}
+.qi .qi-options button[aria-pressed='true'] {
+  background: #e1f4ed;
+  color: var(--qi-a);
+}
+.qi .qi-options button:hover,
+.qi .qi-grid:hover,
+.qi .qi-trade:hover,
+.qi .qi-coach:hover {
+  background: #ecf1f2;
+  color: #092b2b;
+}
+.qi .qi-grid {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(78px, 1fr) 52px 1.4fr minmax(80px, 1fr) 15px;
+  align-items: center;
+  gap: 7px;
+  font: 12px/1.4 var(--qi-digit);
+  padding: 11px 3px;
+  border-top: 1px solid #dde4e4;
+  text-align: right;
+}
+.qi .qi-grid > span {
+  overflow-wrap: anywhere;
+}
+.qi .qi-grid > span:first-child {
+  text-align: left;
+  font-family: var(--font-sans, sans-serif);
+  font-size: 14px;
+}
+.qi .qi-grid > span:nth-child(2) {
+  color: #536667;
+  font-size: 11px;
+}
+.qi .qi-grid > span:nth-child(4) {
+  font-weight: 500;
+}
+.qi .qi-grid.qi-label,
+.qi .qi-grid.qi-label > span {
+  border: none;
+  font: 12px var(--font-sans, sans-serif);
+  color: #536667;
+  padding-block: 3px 5px;
+  background: none;
+}
+.qi .qi-grid[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.qi .qi-grid svg {
+  color: var(--qi-soft);
+}
+.qi .qi-bar {
+  height: 7px;
+  position: relative;
+  background: #86acb61e;
+  border-radius: 4px;
+}
+.qi .qi-bar:before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  width: 1px;
+  height: 15px;
+  top: -4px;
+  background: #94aaa9;
+}
+.qi .qi-bar i {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  background: currentColor;
+  border-radius: 3px;
+}
+.qi .qi-expanded {
+  padding: 12px;
+  border-radius: 10px;
+  background: #f8f9f7;
+  margin-bottom: 8px;
+}
+.qi .qi-expanded > p {
+  margin-bottom: 8px;
+}
+.qi .qi-trades {
+  display: flex;
+  flex-direction: column;
+}
+.qi .qi-line {
+  gap: 2px;
+  border-top: 1px solid var(--qi-line);
+  padding-block: 3px;
+}
+.qi .qi-trade {
+  flex: 1;
+  justify-content: space-between;
+  text-align: left;
+  padding: 8px 5px;
+  border-radius: 8px;
+}
+.qi .qi-trade span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.qi .qi-trade span:nth-child(2) {
+  text-align: right;
+  margin-left: auto;
+}
+.qi .qi-trade small {
+  font-size: 11.5px;
+  user-select: none;
+}
+.qi .qi-trade strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+}
+.qi .qi-trade svg {
+  flex: none;
+  color: var(--qi-soft);
+}
+.qi .qi-coach {
+  display: grid;
+  place-items: center;
+  color: var(--qi-a);
+  width: 31px;
+  flex: none;
+  aspect-ratio: 1;
+  border-radius: 7px;
+}
+.qi summary {
+  padding-block: 6px;
+  color: var(--qi-a);
+  font-size: 13px;
+}
+.qi .qi-all {
+  border-top: 1px solid var(--qi-line);
+  padding-top: 5px;
+}
+.qi .qi-replay {
+  display: grid;
+  gap: 13px;
+  min-width: 0;
+}
+.qi .qi-replay .qi-metrics {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.qi .qi-replay .qi-metrics strong {
+  font-size: clamp(13px, 3.6cqw, 20px);
+}
+@container qi (max-width:460px) {
+  .qi .qi-head {
+    gap: 9px;
+  }
+  .qi .qi-filters {
+    margin-left: 0;
+    width: 100%;
+  }
+  .qi .qi-filters select {
+    flex: 1;
+  }
+  .qi .qi-grid {
+    grid-template-columns: minmax(64px, 1fr) 45px 1fr minmax(68px, 1fr) 14px;
+    gap: 5px;
+    font-size: 11px;
+  }
+  .qi .qi-options button {
+    font-size: 12px;
+  }
+  .qi .qi-grid > span:first-child {
+    font-size: 13px;
+  }
+}
+@container qi (max-width:340px) {
+  .qi .qi-grid {
+    grid-template-columns: 1fr 45px 80px 14px;
+  }
+  .qi .qi-grid > span:nth-child(3) {
+    display: none;
+  }
+  .qi .qi-metrics,
+  .qi .qi-replay .qi-metrics {
+    grid-template-columns: 1fr 1fr;
+  }
+  .qi .qi-metrics span:last-child {
+    grid-column: 1 / -1;
+  }
+}

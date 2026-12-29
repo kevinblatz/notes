@@ -1,0 +1,83 @@
+/* "What you let go" on Trade insights (LetGo.tsx): the page's own boxes and lines (insights.css), and its counts. */
+.qi .qi-letgo {
+  scroll-margin-top: 12px;
+}
+.qi .qi-letgo:focus {
+  outline: none;
+}
+.qi .qi-letgo h3 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.qi .qi-letgo h3 svg {
+  color: var(--qi-a);
+}
+.qi .qi-letgo h4 {
+  margin: 6px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.qi .qi-letgo .qi-options {
+  align-self: flex-start;
+  margin: 0;
+}
+.qi .qi-letgo .qi-options button {
+  flex: none;
+  padding-inline: 14px;
+}
+.qi .qi-letgo-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) 44px minmax(40px, 1fr) 15px;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 9px 3px;
+  border-top: 1px solid var(--qi-line);
+  font: 13px/1.4 var(--qi-digit);
+  text-align: right;
+}
+.qi .qi-letgo-row > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: left;
+  font: 14px/1.4 var(--font-sans, sans-serif);
+}
+.qi .qi-letgo-row small {
+  user-select: none;
+}
+.qi button.qi-letgo-row:hover {
+  background: #ecf1f2;
+  color: #092b2b;
+}
+.qi .qi-letgo-row svg {
+  color: var(--qi-soft);
+}
+.qi .qi-letgo-row[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.qi .qi-letgo-label,
+.qi .qi-letgo-label > span:first-child {
+  border: none;
+  padding-block: 3px 5px;
+  font: 12px var(--font-sans, sans-serif);
+  color: var(--qi-soft);
+}
+.qi .qi-letgo-bar {
+  height: 7px;
+  border-radius: 4px;
+  background: #86acb61e;
+}
+.qi .qi-letgo-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--qi-a);
+  opacity: 0.55;
+}
+.qi .qi-letgo-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  align-items: start;
+  gap: 12px 28px;
+}

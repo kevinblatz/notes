@@ -1,0 +1,85 @@
+/* "Your notes around this trade" on a trade's page (AroundTrade.tsx): quiet, under the review. */
+.notes-around {
+  min-width: 0;
+  padding: 10px 0 6px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink);
+}
+.notes-around-title {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 500;
+}
+.notes-around-span {
+  margin: 2px 0 6px;
+  color: var(--ink-faint);
+  font-size: 12px;
+}
+.notes-around-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.notes-around-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  min-width: 0;
+}
+.notes-around-when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  grid-column: 1 / 2;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+}
+.notes-around-when time {
+  font-variant-numeric: tabular-nums;
+}
+.notes-around-later {
+  font-style: italic;
+}
+.notes-around-item {
+  --ni-when: 84px;
+  grid-column: 1 / 2;
+}
+.notes-around-words {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.notes-around-row .said {
+  grid-column: 1 / -1;
+}
+.notes-around-shot img {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.notes-around-picture figcaption {
+  color: var(--ink-soft);
+  font-size: 12.5px;
+}
+.notes-around-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  grid-column: 2 / 3;
+  grid-row: 1 / span 2;
+  align-self: start;
+  font-size: 12.5px;
+}
+.notes-around-more {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}

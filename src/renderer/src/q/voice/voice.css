@@ -1,0 +1,45 @@
+/* The rest of the card is qSettings.css. */
+.q-voices {
+  color-scheme: light;
+  display: grid;
+  gap: 13px;
+  min-width: 0;
+}
+.q-voices .qv-row,
+.q-voices :is(.qv-rate, .qv-style) {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  color: #263c40;
+}
+.q-voices select {
+  width: 0;
+  min-width: 0;
+  flex: 1;
+  padding: 8px 9px;
+  color: #263c40;
+  background: #f8f9f7;
+  font-size: 13px;
+  border-radius: 9px;
+  border: 1px solid #cad6d6;
+}
+.q-voices :is(select, input):focus-visible {
+  outline: 2px solid #00765f;
+  outline-offset: 2px;
+}
+.q-voices input {
+  accent-color: #00765f;
+}
+.q-voices input[type='range'] {
+  flex: 1;
+  min-width: 0;
+}
+.q-voices .qv-rate span {
+  font: 12px var(--font-mono, monospace);
+}
+.q-voices p {
+  margin: 0;
+  font-size: 13px;
+  color: #aa3a2a;
+}
