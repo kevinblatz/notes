@@ -5,11 +5,13 @@
  */
 type End = 'win' | 'loss' | 'breakeven'
 
-const FIGURE = '\\d{1,4}(?:\\.\\d{1,2})?(?: ?(?:pts?|points?|ticks?|handles?|r))?'
+/** Its sign right before it, as a dash parts one time or price from the next: "9:05 - 9:20", "long - 6910". */
+const FIGURE = '(?:\\$\\d{1,5}|\\d{1,3}(?:\\.\\d{1,2})?(?![\\d:])(?: ?(?:pts?|points?|ticks?|handles?|r))?)'
 const WORDS: Record<End, string> = {
-  win: `\\+ ?${FIGURE}|\\d(?:\\.\\d)?r|green|tp|held (?:it )?(?:to|till|until) (?:the |my )?(?:target|tp)`,
-  loss: `[-−] ?${FIGURE}|red|stopped|failed|chopped (?:me )?up|ran me over|got run over`,
-  breakeven: 'be|be stop|flat'
+  win: `\\+${FIGURE}|\\d(?:\\.\\d)?r|green|tp|held (?:it )?(?:to|till|until) (?:the |my )?(?:target|tp)`,
+  // ("It failed", "it stopped": the move did. "Then i stopped": he was done.)
+  loss: `[-−]${FIGURE}|red|(?<!\\b(?:it|i) )(?:stopped|failed)|chopped me up|got chopped(?: up)?|ran me over|got run over`,
+  breakeven: 'be|be stop'
 }
 const of = (words: string): RegExp =>
   new RegExp(`(?:^|[,.;:!\\n–—]|\\b(?:and|then|but|longs?|shorts?|\\d{1,2}:\\d{2}(?: ?[ap]m)?)(?=\\s))\\s*(?:(?:i|it|got|was|went|ended|just|full|then|and|out) )*(?:${words})(?: (?:on|out of|with) (?:it|that|this))?\\s*(?=$|[,.;:!\\n–—]|\\b(?:and|then|but)\\b)`, 'i')
